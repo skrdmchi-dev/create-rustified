@@ -1,4 +1,4 @@
-# Create for Horizon
+# Create Rustified
 
 A native Rust port of the **Create** mod (6.0.10) for **Horizon** — bringing rotational kinetics, cogwheels, shafts, water wheels, creative motors, mechanical presses, mechanical mixers, basins, blaze burners, engineer's goggles, placement helpers, and Create recipes directly to Horizon's native mod runtime.
 
