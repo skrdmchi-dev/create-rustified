@@ -470,6 +470,7 @@ impl CreateModels {
         crate::keepers::set_model(self.stock_parts[2]);
         crate::fixtures::resolve(get);
         crate::sliding_doors::resolve(get);
+        crate::ported::resolve(&mut get);
         crate::sticker::resolve(get);
         crate::bells::resolve(get);
         self.valves = crate::valves::model_ids().iter().map(|id| get(id)).collect();

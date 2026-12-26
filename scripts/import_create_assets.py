@@ -671,6 +671,19 @@ def import_steam(source: str, create_assets: str) -> int:
     return len(copies) + len(frames)
 
 
+def import_held_items(source: str, create_assets: str) -> int:
+    """`--held-items <Create source>`: the parts of items that move in the hand."""
+    main = os.path.join(source, "src", "main", "resources", "assets", "create")
+    count = 0
+    for item in ("extendo_grip", "potato_cannon"):
+        for path in glob.glob(os.path.join(main, "models", "item", item, "*.json")):
+            target = os.path.join(create_assets, "models", "item", item, os.path.basename(path))
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copy(path, target)
+            count += 1
+    return count
+
+
 def import_packages(source: str, create_assets: str) -> int:
     """`--packages <Create source>`: package models and textures, and the Packager's moving parts."""
     main = os.path.join(source, "src", "main", "resources", "assets", "create")
@@ -1345,6 +1358,10 @@ def main():
     if "--gauge" in sys.argv[1:]:
         n = import_gauge(sys.argv[sys.argv.index("--gauge") + 1], os.path.join(repo_root, "assets", "create"))
         print(f"Wrote {n} Factory Gauge files")
+        return
+    if "--held-items" in sys.argv[1:]:
+        n = import_held_items(sys.argv[sys.argv.index("--held-items") + 1], os.path.join(repo_root, "assets", "create"))
+        print(f"Wrote {n} parts of held items")
         return
     if "--packages" in sys.argv[1:]:
         n = import_packages(sys.argv[sys.argv.index("--packages") + 1], os.path.join(repo_root, "assets", "create"))

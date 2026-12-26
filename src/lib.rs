@@ -14,6 +14,10 @@ mod chutes;
 mod tracks;
 mod chassis;
 mod copycats;
+mod extendo;
+mod ported;
+mod potato;
+mod sandpaper;
 mod sliding_doors;
 mod sticker;
 mod crafter_hooks;
@@ -287,6 +291,7 @@ impl CreateState {
         valves::forget_world();
         copycats::forget_world();
         chassis::forget_world();
+        potato::client_clear();
         sticker::forget_world();
         tracks::forget_world();
         sliding_doors::forget_world();
@@ -2027,6 +2032,9 @@ impl Hooks for CreateMod {
         chassis::register(registrar);
         pillars::register(registrar);
         sticker::register(registrar);
+        sandpaper::register(registrar);
+        extendo::register(registrar);
+        potato::register(registrar);
         tracks::register(registrar);
         sliding_doors::register(registrar);
         seats::register(registrar);
@@ -2135,6 +2143,7 @@ impl Hooks for CreateMod {
 
     fn client_setup(&self, host: &mut dyn ClientHost, _event: &mut ClientSetupEvent) {
         copycats::load(host);
+        extendo::client_setup(&*host);
         dims::each(|| {
             if let Ok(mut st) = state().lock() {
                 st.models.resolve(host);
@@ -2545,6 +2554,7 @@ impl Hooks for CreateMod {
 
     fn entity_join_level(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> Flow {
         let _in = dims::enter(dims::named(event.dimension));
+        potato::join_level(host, event);
         if event.kind == "minecraft:item" && package_entity::replaces(host, event.entity, event.pos) {
             event.cancelled = true;
             return Flow::Cancel;
@@ -2567,6 +2577,7 @@ impl Hooks for CreateMod {
     }
 
     fn component_types(&self, _context: &RegistrationContext, event: &mut mod_api::ComponentTypesEvent<'_>) {
+        event.types.extend([potato::SHAPER_SWAP, sandpaper::POLISHING].map(str::to_owned));
         event.types.extend([packages::CONTENTS, packages::ADDRESS, packages::ORDER].map(str::to_owned));
         event.types.extend(filters::COMPONENTS.map(str::to_owned));
         event.types.push(clipboard::CONTENT.to_owned());
@@ -2585,6 +2596,7 @@ impl Hooks for CreateMod {
 
     /// `TurntableHandler.gameRenderFrame`
     fn render_frame_pre(&self, host: &mut dyn ClientHost, event: &mut mod_api::RenderFramePreEvent) {
+        potato::frame(&*host);
         let _in = dims::at(&*host);
         turntables::frame(host, event.elapsed.as_secs_f32() * 20.0, event.world_partial_tick);
     }
@@ -2596,11 +2608,68 @@ impl Hooks for CreateMod {
     /// `AbstractBellBlock.onProjectileHit`
     fn projectile_impact(&self, host: &mut dyn ServerHost, event: &mut mod_api::ProjectileImpactEvent<'_>) -> Flow {
         let _in = dims::at(&*host);
+        if potato::impact(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
         if let Some(level) = current_level(host).filter(|_| event.entity.is_none() && !event.cancelled) {
             let players = host.players().server_players();
             let owner = players.into_iter().find(|p| p.entity().id() == event.owner).map(|p| p.uuid());
             bells::hit(host, level, event.block, event.face, event.at, owner);
         }
+        Flow::Continue
+    }
+
+    fn register_entity_renderers(
+        &self,
+        _: &RegistrationContext,
+        event: &mut mod_api::RegisterEntityRenderersEvent<'_>,
+    ) {
+        potato::register_renderers(event);
+    }
+
+    fn get_arm_pose(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut mod_api::GetArmPoseEvent<'_>,
+    ) -> Option<mod_api::ArmPose> {
+        potato::arm_pose(host, event)
+    }
+
+    fn render_hand(&self, host: &dyn ClientHost, event: &mut mod_api::RenderHandEvent<'_, '_>) -> Flow {
+        if potato::render_hand(host, event) == Flow::Cancel || extendo::render_hand(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
+        sandpaper::render_hand(host, event)
+    }
+
+    fn living_entity_use_item_finish(
+        &self,
+        host: HostSide<'_>,
+        event: &mut mod_api::LivingEntityUseItemFinishEvent<'_>,
+    ) {
+        sandpaper::use_finish(host, event);
+    }
+
+    fn player_tick_post(&self, host: HostSide<'_>, event: &mut mod_api::PlayerTickPostEvent) {
+        let HostSide::Server(host) = host else { return };
+        extendo::player_tick(host, event.player);
+    }
+
+    fn living_incoming_damage(
+        &self,
+        _: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingIncomingDamageEvent<'_>,
+    ) -> Flow {
+        extendo::incoming_damage(event);
+        Flow::Continue
+    }
+
+    fn living_knockback(
+        &self,
+        _: &mut dyn mod_api::LevelRandomHost,
+        event: &mut mod_api::LivingKnockbackEvent<'_>,
+    ) -> Flow {
+        extendo::knockback(event);
         Flow::Continue
     }
 
@@ -2634,6 +2703,8 @@ impl Hooks for CreateMod {
         });
         chassis::client_tick(host, board);
         sticker::client_tick(host);
+        extendo::client_tick(&*host);
+        potato::client_tick(host);
         gearshifts::client_tick(host);
         tracks::client_tick(host);
         threshold_screen::client_tick(host);
@@ -5063,6 +5134,7 @@ impl Hooks for CreateMod {
             return;
         }
         if state().lock().is_ok_and(|st| st.world_running) {
+            potato::server_tick(host, event.level);
             redstone::tick(host, event.level);
             fixtures::tick(host, event.level);
             clipboard::tick(host, event.level);
@@ -5119,6 +5191,7 @@ impl Hooks for CreateMod {
         cloths::block_placed(host, event);
         clipboard::block_placed(host, event);
         frogport_hooks::block_placed(host, event);
+        extendo::placed(host, event);
         Flow::Continue
     }
 
@@ -5156,6 +5229,7 @@ impl Hooks for CreateMod {
         }
         conveyor_hooks::breaking(host, event.pos);
         clipboard::breaking(host, event.pos);
+        extendo::block_broken(host);
         Flow::Continue
     }
 
@@ -5165,6 +5239,7 @@ impl Hooks for CreateMod {
     }
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
+        potato::clear_server();
         dims::each(|| {
             if let Ok(mut st) = state().lock() {
                 st.forget_world();
