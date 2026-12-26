@@ -87,6 +87,8 @@ mod craftables;
 mod filter_screen;
 mod filters;
 mod fixtures;
+mod backtank;
+mod diving;
 mod nozzles;
 mod observers;
 mod seats;
@@ -292,6 +294,7 @@ impl CreateState {
         copycats::forget_world();
         chassis::forget_world();
         potato::client_clear();
+        diving::clear_client();
         sticker::forget_world();
         tracks::forget_world();
         sliding_doors::forget_world();
@@ -952,6 +955,8 @@ const PLACEMENT_BLOCKS: &[&str] = &[
     vaults::ID,
     windmills::ID,
     fixtures::CLOCK,
+    backtank::COPPER,
+    backtank::NETHERITE,
     fixtures::SURPRISE_CLOCK,
     windmills::MECHANICAL,
     windmills::CLOCKWORK,
@@ -1165,7 +1170,7 @@ impl BlockPart for CreatePlacementPart {
                     s = ns;
                 }
             }
-            fixtures::CLOCK | fixtures::SURPRISE_CLOCK => {
+            fixtures::CLOCK | fixtures::SURPRISE_CLOCK | backtank::COPPER | backtank::NETHERITE => {
                 // `getPreferredHorizontalFacing`
                 let mut sides = ports;
                 sides[Dir::Up as usize] = false;
@@ -2035,6 +2040,8 @@ impl Hooks for CreateMod {
         sandpaper::register(registrar);
         extendo::register(registrar);
         potato::register(registrar);
+        backtank::register(registrar);
+        diving::register(registrar);
         tracks::register(registrar);
         sliding_doors::register(registrar);
         seats::register(registrar);
@@ -2072,6 +2079,7 @@ impl Hooks for CreateMod {
         registrar.block_part(frogport, frogport_hooks::FrogportPart);
         gauge_hooks::register(registrar);
         let air_key = registrar.particle_key("create:air");
+        let _ = chute_hooks::PUFF.set(air_key);
         let fan_particles = fan_hooks::Particles::register(registrar);
         let crit_key = registrar.particle_key("minecraft:crit");
         let hit_key = registrar.particle_key("minecraft:enchanted_hit");
@@ -2144,6 +2152,7 @@ impl Hooks for CreateMod {
     fn client_setup(&self, host: &mut dyn ClientHost, _event: &mut ClientSetupEvent) {
         copycats::load(host);
         extendo::client_setup(&*host);
+        diving::client_setup(&*host);
         dims::each(|| {
             if let Ok(mut st) = state().lock() {
                 st.models.resolve(host);
@@ -2577,7 +2586,7 @@ impl Hooks for CreateMod {
     }
 
     fn component_types(&self, _context: &RegistrationContext, event: &mut mod_api::ComponentTypesEvent<'_>) {
-        event.types.extend([potato::SHAPER_SWAP, sandpaper::POLISHING].map(str::to_owned));
+        event.types.extend([potato::SHAPER_SWAP, sandpaper::POLISHING, backtank::AIR, backtank::LEGACY_AIR].map(str::to_owned));
         event.types.extend([packages::CONTENTS, packages::ADDRESS, packages::ORDER].map(str::to_owned));
         event.types.extend(filters::COMPONENTS.map(str::to_owned));
         event.types.push(clipboard::CONTENT.to_owned());
@@ -2627,6 +2636,60 @@ impl Hooks for CreateMod {
         potato::register_renderers(event);
     }
 
+    fn render_arm(&self, host: &dyn ClientHost, event: &mut mod_api::RenderArmEvent<'_>) -> Flow {
+        diving::render_arm(host, event)
+    }
+
+    fn movement_input(&self, _: &dyn ClientHost, event: &mut mod_api::MovementInputEvent) {
+        diving::movement_input(event);
+    }
+
+    fn player_tick_pre(&self, host: HostSide, event: &mut mod_api::PlayerTickPreEvent) {
+        let HostSide::Server(host) = host else { return };
+        diving::player_tick_pre(&*host, event.player);
+    }
+
+    fn living_breathe(&self, host: &mut dyn ServerHost, event: &mut mod_api::LivingBreatheEvent) {
+        diving::breathe(&*host, event);
+    }
+
+    fn entity_invulnerability_check(
+        &self,
+        _: mod_api::LevelSide,
+        event: &mut mod_api::EntityInvulnerabilityCheckEvent<'_>,
+    ) {
+        diving::invulnerability(event);
+    }
+
+    fn get_enchantment_level(&self, event: &mut mod_api::GetEnchantmentLevelEvent<'_>) {
+        diving::enchantment_level(event);
+    }
+
+    fn render_fog(&self, host: &dyn ClientHost, event: &mut mod_api::RenderFogEvent<'_>) {
+        diving::fog(host, event);
+    }
+
+    fn register_gui_layers(&self, _: &RegistrationContext, event: &mut mod_api::RegisterGuiLayersEvent<'_>) {
+        diving::register_layers(event.layers);
+    }
+
+    fn gui_layer_draw(&self, host: &dyn ClientHost, event: &mut mod_api::GuiLayerDrawEvent<'_>) {
+        diving::draw_layer(host, event.layer, &mut *event.draw);
+    }
+
+    fn entity_tick_pre(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPreEvent<'_>) -> Flow {
+        diving::mob_tick_pre(host, event.entity);
+        Flow::Continue
+    }
+
+    fn entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPostEvent<'_>) {
+        diving::mob_tick_post(host, event.entity);
+    }
+
+    fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut mod_api::LootDropsEvent<'_>) {
+        backtank::loot(host, event);
+    }
+
     fn get_arm_pose(
         &self,
         host: &dyn ClientHost,
@@ -2653,6 +2716,7 @@ impl Hooks for CreateMod {
     fn player_tick_post(&self, host: HostSide<'_>, event: &mut mod_api::PlayerTickPostEvent) {
         let HostSide::Server(host) = host else { return };
         extendo::player_tick(host, event.player);
+        diving::player_tick_post(host, event.player);
     }
 
     fn living_incoming_damage(
@@ -2705,6 +2769,8 @@ impl Hooks for CreateMod {
         sticker::client_tick(host);
         extendo::client_tick(&*host);
         potato::client_tick(host);
+        diving::client_tick(host);
+        diving::track_suits(host);
         gearshifts::client_tick(host);
         tracks::client_tick(host);
         threshold_screen::client_tick(host);
@@ -4031,6 +4097,10 @@ impl Hooks for CreateMod {
                     *event.cancellation_result = InteractionResult::Success;
                     return Flow::Cancel;
                 }
+                if backtank::click_client(client, &state_str) {
+                    *event.cancellation_result = InteractionResult::Success;
+                    return Flow::Cancel;
+                }
                 if let Some(click) = fixtures::classify(&state_str, held_id.as_deref(), sneaking) {
                     fixtures::click_client(client, event.click.pos, &state_str, click);
                     *event.cancellation_result = InteractionResult::Success;
@@ -4542,6 +4612,10 @@ impl Hooks for CreateMod {
                     let player = event.click.player;
                     st.pending_filters.push((pos, funnel_hooks::FilterChange::Item { player }));
                 }
+                *event.cancellation_result = InteractionResult::Success;
+                return Flow::Cancel;
+            }
+            if backtank::click_server(server, level, pos, &state_str, event.click.player) {
                 *event.cancellation_result = InteractionResult::Success;
                 return Flow::Cancel;
             }
@@ -5213,6 +5287,7 @@ impl Hooks for CreateMod {
         _: &mod_api::RegistrationContext,
         event: &mut mod_api::RegisterEntityLayersEvent<'_>,
     ) {
+        diving::register_entity_layers(event);
         keepers::register_layers(event.layers);
     }
 
@@ -5240,6 +5315,8 @@ impl Hooks for CreateMod {
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         potato::clear_server();
+        backtank::forget_world();
+        diving::clear_server();
         dims::each(|| {
             if let Ok(mut st) = state().lock() {
                 st.forget_world();

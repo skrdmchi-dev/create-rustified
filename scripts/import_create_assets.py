@@ -681,7 +681,16 @@ def import_held_items(source: str, create_assets: str) -> int:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.copy(path, target)
             count += 1
-    return count
+    # The Backtanks' moving parts, and how armour looks when worn.
+    worn = [f"models/block/{metal}_backtank/{part}.json" for metal in ("copper", "netherite")
+            for part in ("block", "block_shaft_input", "block_cogs")]
+    worn += [f"textures/models/armor/{os.path.basename(path)}"
+             for path in glob.glob(os.path.join(main, "textures", "models", "armor", "*.png"))]
+    for name in worn:
+        target = os.path.join(create_assets, *name.split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy(os.path.join(main, *name.split("/")), target)
+    return count + len(worn)
 
 
 def import_packages(source: str, create_assets: str) -> int:

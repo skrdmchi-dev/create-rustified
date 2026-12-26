@@ -680,13 +680,8 @@ impl Puffs {
     pub fn emit(self, host: &mut dyn ClientHost, air: Option<mod_api::ParticleKey>) {
         if let Some(options) = air.map(ParticleOptions::simple) {
             for air in self.air {
-                if let Ok(mut spawned) = SPAWNED.here().lock() {
-                    // Particles the settings hold back never collect theirs.
-                    if spawned.len() == 256 {
-                        spawned.pop_front();
-                    }
-                    spawned.push_back(air);
-                }
+                let (at, rise, drag, speed) = air;
+                announce((at, [0.0, f64::from(rise), 0.0], drag, speed));
                 host.add_particle(&options, air.0, [0.0; 3]);
             }
         }
@@ -700,7 +695,30 @@ impl Puffs {
 
 /// Air whose first tick is still to come, found again by where it starts: the game rescales the
 /// velocity a particle is spawned with, so that cannot carry anything.
-static SPAWNED: PerLevel<VecDeque<chutes::Air>> = PerLevel::new([const { Mutex::new(VecDeque::new()) }; crate::dims::SLOTS]);
+static SPAWNED: PerLevel<VecDeque<Spawned>> = PerLevel::new([const { Mutex::new(VecDeque::new()) }; crate::dims::SLOTS]);
+
+/// One `AirParticle`: where it starts, how far it goes, its drag and its speed.
+type Spawned = ([f64; 3], [f64; 3], f32, f32);
+
+fn announce(air: Spawned) {
+    if let Ok(mut spawned) = SPAWNED.here().lock() {
+        // Particles the settings hold back never collect theirs.
+        if spawned.len() == 256 {
+            spawned.pop_front();
+        }
+        spawned.push_back(air);
+    }
+}
+
+/// `AirParticleData`: a puff from `at` that goes as far as `travel`.
+pub fn puff(host: &mut dyn ClientHost, at: [f64; 3], travel: [f64; 3], drag: f32, speed: f32) {
+    if let Some(&key) = PUFF.get() {
+        announce((at, travel, drag, speed));
+        host.add_particle(&ParticleOptions::simple(key), at, [0.0; 3]);
+    }
+}
+
+pub static PUFF: std::sync::OnceLock<mod_api::ParticleKey> = std::sync::OnceLock::new();
 
 /// `AirParticle`. Its state holds where it started, and its travel and drag in one number.
 pub struct AirProvider;
@@ -714,7 +732,7 @@ impl ParticleProvider for AirProvider {
             (dot.sin() * 43758.5453).rem_euclid(1.0)
         };
         if p.age <= 1 {
-            let same = |a: &chutes::Air| (0..3).all(|i| (a.0[i] - p.position[i]).abs() < 1e-3);
+            let same = |a: &Spawned| (0..3).all(|i| (a.0[i] - p.position[i]).abs() < 1e-3);
             let air = SPAWNED.here().lock().ok().and_then(|mut spawned| {
                 let i = spawned.iter().position(same)?;
                 spawned.remove(i)
@@ -723,9 +741,10 @@ impl ParticleProvider for AirProvider {
                 p.removed = true;
                 return;
             };
-            let [travel, drag, speed] = [travel, drag, speed].map(f64::from);
+            let [drag, speed] = [drag, speed].map(f64::from);
+            let length = travel.iter().map(|v| v * v).sum::<f64>().sqrt();
             p.state = [p.position[0], p.position[1], p.position[2], chutes::pack_air(travel, drag)];
-            p.lifetime = ((travel.abs() / speed.max(1e-4)) as i32).min(60);
+            p.lifetime = ((length / speed.max(1e-4)) as i32).min(60);
             let origin = p.position;
             p.size = (0.1 * (noise(origin, 1.0) * 0.5 + 0.5) * 2.0 * 0.75) as f32;
             p.rgba = [1.0, 1.0, 1.0, 0.25];

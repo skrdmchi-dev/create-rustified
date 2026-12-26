@@ -501,7 +501,9 @@ fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemSta
             }
         }
     }
-        let _ = living.hurt_and_break(host, slot_of(hand), 1);
+        if !crate::backtank::can_absorb_damage(host, player, crate::backtank::CANNON_USES) {
+            let _ = living.hurt_and_break(host, slot_of(hand), 1);
+        }
     // `applyCooldown`.
     if ty.reload > 0 {
         let cd = if gun_in_other { ty.reload * 2 / 3 } else { ty.reload };
@@ -1082,7 +1084,6 @@ pub(crate) fn on_hit(msg: HitMsg) {
     });
 }
 
-static AIR: OnceLock<mod_api::ParticleKey> = OnceLock::new();
 
 fn right_hand(host: &dyn ClientHost, main: bool) -> bool {
     main != host.gui_options().main_hand_left
@@ -1116,9 +1117,7 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
                     let m = offset_randomly(motion * 0.1, 0.025);
                     host.add_particle(&opts, at.to_array(), m.to_array());
                     let m2 = offset_randomly(motion * 2.0, 0.5);
-                    if let Some(&k) = AIR.get() {
-                        host.add_particle(&mod_api::ParticleOptions::simple(k), at.to_array(), m2.to_array());
-                    }
+                    crate::chute_hooks::puff(host, at.to_array(), m2.to_array(), 1.0, 0.25);
                 }
             }
         }
@@ -1409,7 +1408,6 @@ impl mod_api::ItemPart for CannonPart {
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     let key = r.item_key(CANNON);
     r.item_part(key, CannonPart);
-    let _ = AIR.set(r.particle_key("create:air"));
     let mut payloads = r.payload_handlers();
     let mut view = payloads.registrar("1");
     let shot = view.play_to_client_typed::<ShotMsg>(PayloadId("create:potato_shot".into()), |msg, _| {

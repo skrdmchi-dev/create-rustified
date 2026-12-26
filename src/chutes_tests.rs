@@ -324,9 +324,9 @@ fn removing_a_chute_drops_its_item_and_wakes_its_neighbours() {
 
 #[test]
 fn air_particles_rise_to_their_target() {
-    let end = air_particle_at([0.0; 3], 2.0, 0.5, (0.0, 0.0, true), 20, 20);
+    let end = air_particle_at([0.0; 3], [0.0, 2.0, 0.0], 0.5, (0.0, 0.0, true), 20, 20);
     assert_eq!(end, ([0.0, 2.0, 0.0], 7));
-    let (at, frame) = air_particle_at([0.0; 3], 2.0, 0.5, (0.1, 90.0, false), 5, 20);
+    let (at, frame) = air_particle_at([0.0; 3], [0.0, 2.0, 0.0], 0.5, (0.1, 90.0, false), 5, 20);
     assert!((at[1] - 1.0).abs() < 0.1 && at[0].abs() <= 0.1 && frame == 1);
 
     let mut line = chutes(&[([0, 1, 0], ChuteState { shape: Shape::Window, ..PLAIN })]);
@@ -344,8 +344,8 @@ fn air_particles_rise_to_their_target() {
 fn air_survives_packing() {
     for travel in [-1.0, 1.0, 0.25, 3.0] {
         for drag in [0.5, 1.0, 2.0] {
-            let (t, d) = unpack_air(pack_air(travel, drag));
-            assert!((t - travel).abs() < 1e-9 && d == drag, "{travel} {drag}");
+            let all = [travel, -travel, 0.5];
+            assert_eq!(unpack_air(pack_air(all, drag)), (all, drag));
         }
     }
 }

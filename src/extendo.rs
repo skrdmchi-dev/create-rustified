@@ -137,7 +137,9 @@ fn find_and_damage(host: &mut dyn ServerHost, p: PlayerRef) {
     } else {
         return;
     };
-    let _ = living.hurt_and_break(host, slot, 1);
+    if !crate::backtank::can_absorb_damage(host, p, crate::backtank::GRIP_USES) {
+        let _ = living.hurt_and_break(host, slot, 1);
+    }
 }
 
 /// `consumeDurabilityOnBlockBreak`.

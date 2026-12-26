@@ -282,7 +282,7 @@ pub fn model_ref(id: &str) -> Option<ModelRef> {
 }
 
 pub fn resolve(mut get: impl FnMut(&str) -> Option<ModelRef>) {
-    let ids = crate::extendo::MODELS.iter().chain(&crate::potato::MODELS);
+    let ids = crate::extendo::MODELS.iter().chain(&crate::potato::MODELS).chain(&crate::backtank::MODELS);
     let found = ids.filter_map(|id| Some((*id, get(id)?))).collect();
     if let Ok(mut models) = MODELS.lock() {
         *models = Some(found);

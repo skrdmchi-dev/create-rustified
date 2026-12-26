@@ -3,7 +3,7 @@
 ## physblock
 
 Source: <https://github.com/peshkapeshka/physblock>, itself a port of Create 6.0.10 (MIT).
-Taken over and connected to this mod: `src/ported.rs`, `src/sandpaper.rs`, `src/extendo.rs`, `src/potato.rs`.
+Taken over and connected to this mod: `src/ported.rs`, `src/sandpaper.rs`, `src/extendo.rs`, `src/potato.rs`, `src/backtank.rs`, `src/backtank_air.rs`, `src/diving.rs`.
 None of its physics, which come from Sable, is used here.
 
 MIT License

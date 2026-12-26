@@ -807,21 +807,24 @@ pub fn air_particles<T: Clone + PartialEq + SameItem>(
     out
 }
 
-/// Travel (a few blocks) and drag (in halves) as one number.
-pub fn pack_air(travel: f64, drag: f64) -> f64 {
-    travel + drag * 100.0
+/// Travel (less than 8 blocks each way, in 1024ths) and drag (in halves) as one whole number, small
+/// enough for an `f64` to hold exactly.
+pub fn pack_air(travel: [f64; 3], drag: f64) -> f64 {
+    let whole = |v: f64| ((v + 8.0) * 1024.0).round().clamp(0.0, 16383.0);
+    travel.iter().fold((drag * 2.0).round(), |all, v| all * 16384.0 + whole(*v))
 }
 
-pub fn unpack_air(packed: f64) -> (f64, f64) {
-    let drag = (packed / 50.0).round() / 2.0;
-    (packed - drag * 100.0, drag)
+pub fn unpack_air(packed: f64) -> ([f64; 3], f64) {
+    let all = packed as u64;
+    let of = |shift: u32| (all >> shift & 16383) as f64 / 1024.0 - 8.0;
+    ([of(28), of(14), of(0)], (all >> 42) as f64 / 2.0)
 }
 
 /// `AirParticle.tick` after `age` ticks: the place and the sprite. `twirl` holds the radius, the
 /// starting angle in degrees and whether it turns about X instead of Z.
 pub fn air_particle_at(
     origin: [f64; 3],
-    rise: f64,
+    travel: [f64; 3],
     drag: f64,
     twirl: (f64, f64, bool),
     age: i32,
@@ -829,14 +832,14 @@ pub fn air_particle_at(
 ) -> ([f64; 3], u32) {
     let progress = (f64::from(age) / f64::from(lifetime.max(1))).powf(drag);
     let (sin, cos) = ((progress * 720.0 + twirl.1) % 360.0).to_radians().sin_cos();
-    let [mut x, y, mut z] = origin;
+    let [mut x, y, mut z]: [f64; 3] = std::array::from_fn(|i| origin[i] + travel[i] * progress);
     // `VecHelper.rotate` of (0, radius, 0).
     if twirl.2 {
         z += twirl.0 * sin;
     } else {
         x -= twirl.0 * sin;
     }
-    ([x, y + rise * progress + twirl.0 * cos, z], (age * 7 / lifetime.max(1)).clamp(0, 7) as u32)
+    ([x, y + twirl.0 * cos, z], (age * 7 / lifetime.max(1)).clamp(0, 7) as u32)
 }
 
 #[cfg(test)]

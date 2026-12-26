@@ -1,6 +1,6 @@
 {
   "template": "minecraft:glass",
-  "item": true,
+  "item": false,
   "properties": {
     "hardness": 1.5,
     "explosion_resistance": 6.0,
@@ -63,5 +63,6 @@
         0.6875
       ]
     ]
-  }
+  },
+  "pick_item": "create:netherite_backtank"
 }
