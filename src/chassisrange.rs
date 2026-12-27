@@ -12,7 +12,7 @@ const TEXTURES: [(&str, &str); 6] = [
     ("physblock:honey_faces", "simulated:special/honey_glue"),
     ("physblock:staff_faces", "create:special/checkerboard"),
     ("physblock:staff_lock", "simulated:gui/lock"),
-    ("physblock:end_sea", "minecraft:entity/end_portal"),
+    ("physblock:end_sea", "minecraft:entity/end_portal/end_portal"),
 ];
 pub(crate) const CHECKER: usize = 0;
 pub(crate) const GLUE: usize = 1;

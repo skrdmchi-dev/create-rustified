@@ -740,7 +740,7 @@
     },
     {
       "type": "minecraft:single",
-      "resource": "minecraft:entity/end_portal"
+      "resource": "minecraft:entity/end_portal/end_portal"
     }
   ]
 }
