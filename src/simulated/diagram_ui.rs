@@ -422,6 +422,21 @@ fn tr(host: &dyn ClientHost, key: &str) -> String {
     host.translate(key).unwrap_or_else(|| key.to_owned())
 }
 
+/// `ForceGroup.name`. The text belongs to Sable, so without it: the name in plain English.
+fn group_name(host: &dyn ClientHost, name: &str) -> String {
+    host.translate(&format!("force_group.sable.{name}")).unwrap_or_else(|| title(name))
+}
+
+fn title(name: &str) -> String {
+    let words = name.split('_').map(|w| w[..1].to_uppercase() + &w[1..]);
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// The centre of mass, which is where gravity pulls; the server always sends that one.
+fn middle(s: &Screen) -> Option<DVec3> {
+    s.forces.iter().find(|f| GROUPS[usize::from(f.group)].0 == crate::physics::ForceGroup::Gravity).map(|f| DVec3::new(f.x, f.y, f.z))
+}
+
 /// `%,.2f`.
 fn number(v: f64) -> String {
     let text = format!("{v:.2}");
@@ -518,7 +533,7 @@ fn arrow(host: &dyn ClientHost, draw: &mut dyn DrawContext, group: u8, c: &Clust
     let color = 0xFF00_0000 | rgb;
     let mouse = [f64::from((m[0] - o[0]).trunc()), f64::from((m[1] - o[1]).trunc())];
     let tip = |tips: &mut Vec<Line>| {
-        let name = (tr(host, &format!("force_group.sable.{name}")), color);
+        let name = (group_name(host, name), color);
         let size = filled(host, "force_arrow_magnitude", &[(number(strength), WHITE)]).into_iter().map(|p| p.0).collect::<String>();
         let size = (size, WHITE);
         tips.push(if c.count > 1 {
@@ -621,8 +636,8 @@ pub(super) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32;
         draw.sprite(PICTURES[1], [0.0, 0.0, VIEW, VIEW], [at[0], at[1], VIEW, VIEW], None);
         if let Some([_, view]) = &s.views {
             arrows(host, draw, s, at, m, view, [VIEW; 2], &mut tips);
-            if s.config.center_of_mass && let Some(pose) = crate::client::body_pose(s.body) {
-                tiny_center(draw, at, view.screen(pose.com_local, [f64::from(VIEW); 2]));
+            if s.config.center_of_mass && let Some(at_mass) = middle(s) {
+                tiny_center(draw, at, view.screen(at_mass, [f64::from(VIEW); 2]));
             }
         }
     }
@@ -638,7 +653,7 @@ pub(super) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32;
     for (i, g) in GROUPS.iter().enumerate() {
         let at = toggle_at(o, i);
         let at = [at[0] + PAPER - paper + 18.0, at[1] + 2.0];
-        let name = tr(host, &format!("force_group.sable.{}", g.1));
+        let name = group_name(host, g.1);
         let count = s.forces.iter().filter(|f| usize::from(f.group) == i).count();
         let count = if count > 0 { count.to_string() } else { String::new() };
         let right = [at[0] + (95.0 - draw.text_width(&count)) * 0.75, at[1]];
@@ -661,8 +676,8 @@ pub(super) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32;
     }
     if let Some([view, _]) = &s.views {
         arrows(host, draw, s, o, m, view, SIZE, &mut tips);
-        if s.config.center_of_mass && let Some(pose) = crate::client::body_pose(s.body) {
-            let [x, y] = view.screen(pose.com_local, SIZE.map(f64::from));
+        if s.config.center_of_mass && let Some(at_mass) = middle(s) {
+            let [x, y] = view.screen(at_mass, SIZE.map(f64::from));
             icon(draw, [48.0, 48.0, 16.0, 16.0], [o[0] + x as f32 - 8.0, o[1] + y as f32 - 8.0], None);
         }
     }
