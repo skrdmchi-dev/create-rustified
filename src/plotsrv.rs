@@ -16,7 +16,7 @@ pub(crate) fn run_logged(host: &mut dyn ServerHost, line: &str) -> bool {
     static FAILED: AtomicU32 = AtomicU32::new(0);
     let ok = host.commands().run_command(line);
     if !ok && FAILED.fetch_add(1, Ordering::Relaxed) < 100 {
-        eprintln!("physblock: команда не выполнена: {line}");
+        eprintln!("physblock: command failed: {line}");
     }
     ok
 }
@@ -477,19 +477,19 @@ pub(crate) enum Used {
 /// Поставить блок `state` на участок тела в клетку `cell` (если там пусто): запасной
 /// путь, когда ванильная установка через фейкового игрока не сработала.
 pub(crate) fn place_plain(host: &mut dyn ServerHost, st:&State, dim:&str, id:u64, cell:IVec3, state:BlockState) -> Result<(),String> {
-    let level = level_of(host, dim).ok_or("нет уровня")?;
-    let sub = st.worlds.get(dim).and_then(|w|w.subs.get(&id)).ok_or("нет тела")?;
-    let base = sub.plot.filter(|_|sub.plot_ready).ok_or("участок не готов")?;
-    let pos = base.checked_add(cell).ok_or("нет координаты")?;
+    let level = level_of(host, dim).ok_or("no level")?;
+    let sub = st.worlds.get(dim).and_then(|w|w.subs.get(&id)).ok_or("no body")?;
+    let base = sub.plot.filter(|_|sub.plot_ready).ok_or("plot not ready")?;
+    let pos = base.checked_add(cell).ok_or("no coordinate")?;
     if let Some(train) = sub.train && !railway::train::cells::can_place(dim,train,id,base,cell,1) {
-        return Err(format!("участок {pos:?}: нет права роста вагона"));
+        return Err(format!("plot {pos:?}: carriage may not grow"));
     }
-    let before = level.block_state(host,pos.to_array()).ok_or_else(||format!("участок {pos:?}: не загружен"))?;
-    if !is_air(&block_id(host,before)) {return Err(format!("участок {pos:?} занят {}",block_id(host,before)));}
+    let before = level.block_state(host,pos.to_array()).ok_or_else(||format!("plot {pos:?}: not loaded"))?;
+    if !is_air(&block_id(host,before)) {return Err(format!("plot {pos:?} is taken by {}",block_id(host,before)));}
     let wrote=level.set_block(host,pos.to_array(),state,BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS);
-    if !matches!(wrote,Ok(true)) {return Err(format!("участок {pos:?}: запись {wrote:?}"));}
+    if !matches!(wrote,Ok(true)) {return Err(format!("plot {pos:?}: write {wrote:?}"));}
     if sub.train.is_some() && level.block_state(host,pos.to_array())!=Some(state) {
-        return Err(format!("участок {pos:?}: чтение после записи отличается"));
+        return Err(format!("plot {pos:?}: reads back differently"));
     }
     plot::push_change(pos);
     Ok(())
@@ -529,10 +529,10 @@ fn use_on_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, di
     if let Some(train) = sub.train
         && stack.as_ref().is_some_and(|s|host.item_block(s.item()).is_some())
         && !railway::train::cells::can_place(dim,train,id,base,local+face,2)
-    { return Used::Refused("за пределами вагона".into()); }
+    { return Used::Refused("outside the carriage".into()); }
     let sneaking = e.is_shift_key_down(&*host).unwrap_or(false);
     let pos = base + local;
-    let Some(fake) = host.fake_player(level, FAKE, "physblock") else { return Used::Refused("фейковый игрок не создан".into()) };
+    let Some(fake) = host.fake_player(level, FAKE, "physblock") else { return Used::Refused("no fake player".into()) };
     let setup = mod_api::PlayerActionSetup::new(stack.clone(), arr(to_plot(eye)), yaw, pitch, sneaking);
     let action = mod_api::PlayerAction::UseOn {
         hand: Hand::Main,
@@ -567,7 +567,7 @@ fn use_on_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, di
         // Ничего не произошло: если в руке блок и рядом пусто — поставить его по-старому.
         let placed = level.block_state(&*host, arr_i(pos + face)) != before;
         if !placed && stack.as_ref().is_some_and(|s| host.item_block(s.item()).is_some()) {
-            return Used::Refused("ваниль не поставила блок (Passed)".into());
+            return Used::Refused("vanilla did not place the block (Passed)".into());
         }
         return Used::Done;
     }

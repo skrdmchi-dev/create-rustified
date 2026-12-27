@@ -1347,7 +1347,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     }
 
     // 2. Мир вокруг тел.
-    prof("tw: начало (debris, загрузка тел)", tp);
+    prof("tw: start (debris, loading bodies)", tp);
     tp = std::time::Instant::now();
     // Секция перечитывается, только когда её ещё нет, в ней менялись блоки или она была
     // не загружена (тогда раз в секунду). Раньше все секции у тел перечитывались каждые
@@ -1377,13 +1377,13 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     }
 
     // 3. Вода и лава: плавучесть и сопротивление каждого блока тел.
-    prof("tw: секции мира", tp);
+    prof("tw: world sections", tp);
     tp = std::time::Instant::now();
     // (Сама сила — в каждом подшаге физики, ниже; здесь только кэш жидкостей мира.)
     let mut fluids: HashMap<IVec3, Option<(physics::Fluid, f64)>> = HashMap::new();
 
     // 3. Паруса Create на телах — крылья (подъёмная сила и сопротивление, как в Sable).
-    prof("tw: жидкости", tp);
+    prof("tw: fluids", tp);
     tp = std::time::Instant::now();
     let top = world.top_y;
     for id in world.scene.body_ids() {
@@ -1402,7 +1402,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         world.subs.iter().map(|(id, sub)| (*id, floating_cells(&*host, sub))).filter(|(_, c)| !c.is_empty()).collect();
 
     // 3a. Шаг физики.
-    prof("tw: паруса", tp);
+    prof("tw: sails", tp);
     tp = std::time::Instant::now();
     let before: HashMap<u64, BodyPose> = world.scene.body_ids().into_iter().filter_map(|id| world.scene.pose(id).map(|p| (id, p))).collect();
 
@@ -1432,11 +1432,11 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         spring::physics_substep(scene, dim, dt);
         docking::physics_substep(scene, dim, dt);
     }));
-    prof("физика (rapier)", ts);
+    prof("physics (rapier)", ts);
     for id in fell {
         remove_visuals(host, dim, world, id);
     }
-    prof("tw: шаг физики + упавшие", tp);
+    prof("tw: physics step + fallen", tp);
     tp = std::time::Instant::now();
     let impacts = world.scene.take_impacts();
 
@@ -1446,7 +1446,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     // 3a. Выброшенные предметы сталкиваются с телами и едут на них.
     push_items(host, level, world, &before);
     // 3c. Тела для столкновений мобов (их ходы — в хуке entity_move).
-    prof("tw: предметы", tp);
+    prof("tw: items", tp);
     tp = std::time::Instant::now();
     let mut solid = Vec::new();
     for id in world.scene.body_ids() {
@@ -1467,16 +1467,16 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
 
     // 3b. Участки: загрузить новые, вернуть к телам выпавшие там предметы, сообщить меню,
     // где тела.
-    prof("tw: мобы", tp);
+    prof("tw: mobs", tp);
     tp = std::time::Instant::now();
     plotsrv::run_jobs(host, dim, level, world);
-    prof("tw: задачи участков", tp);
+    prof("tw: plot tasks", tp);
     tp = std::time::Instant::now();
     plotsrv::pull_items(host, level, world);
-    prof("tw: предметы участков", tp);
+    prof("tw: plot items", tp);
     tp = std::time::Instant::now();
     plotsrv::publish_reach(dim, world);
-    prof("tw: досягаемость", tp);
+    prof("tw: reach", tp);
     tp = std::time::Instant::now();
     plotsrv::ambient_particles(host, dim, world);
 
@@ -1517,7 +1517,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     // невидимые display нужны только для сохранения: по ним тело собирается после загрузки.
     // Поэтому они догоняют тело раз в секунду и когда оно уснуло, а не каждый тик, — это
     // тысячи пакетов в тик у большого тела.
-    prof("tw: частицы участков/pending", tp);
+    prof("tw: plot particles/pending", tp);
     tp = std::time::Instant::now();
     let ids = world.scene.body_ids();
     for id in &ids {
@@ -1567,7 +1567,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         sub.last_pose = Some(pose);
     }
     // Уезжающие с тел блоки.
-    prof("tw: тела: display и пр.", tp);
+    prof("tw: bodies: display etc.", tp);
     tp = std::time::Instant::now();
     let mut ghosts = std::mem::take(&mut world.ghosts);
     ghosts.retain_mut(|g| {
@@ -1600,10 +1600,10 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         true
     });
     world.ghosts = ghosts;
-    prof("tw: призраки", tp);
+    prof("tw: ghosts", tp);
     tp = std::time::Instant::now();
     handle_impacts(host, dim, level, st, impacts);
-    prof("tw: удары", tp);
+    prof("tw: impacts", tp);
 }
 
 /// Давление воздуха на высоте `y` (Sable `DimensionPhysics`, кривая по умолчанию):
@@ -3273,7 +3273,7 @@ fn run_action_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef
                     return;
                 }
                 plotsrv::Used::Refused(why) => {
-                    eprintln!("physblock: клик по телу на участке не выполнен: {why}");
+                    eprintln!("physblock: click on a body failed: {why}");
                     if st.settings.debug {
                         tell(host, Some(player), &format!("the plot refused: {why}"));
                     }
@@ -4736,7 +4736,7 @@ impl Hooks for Mod {
                 native_use::rerun(false);
             }
         }
-        prof("клики", t0);
+        prof("clicks", t0);
         let t = std::time::Instant::now();
         // Действия из интерфейса Create (установка, мотор, клей, ручка сборщика).
         create::run_ui(host, &mut st, event.level);
@@ -4750,22 +4750,22 @@ impl Hooks for Mod {
         stockticker::server_tick(host, event.level);
         // Физические сборщики: собрать или разобрать.
         assembler::run(host, &mut st);
-        prof("create ui/сборка", t);
+        prof("create ui/assembly", t);
         let t = std::time::Instant::now();
         // Блоки участков, изменившиеся с прошлого тика (редстоун, поршни, печи), — на тела.
         plotsrv::apply_changes(host, &mut st);
         plotsrv::send_lids(host, &st);
-        prof("правки участков", t);
+        prof("plot edits", t);
         let dims: Vec<String> = st.worlds.keys().cloned().collect();
         for dim in dims {
             if level_of(&*host, &dim) == Some(event.level) {
                 let t = std::time::Instant::now();
                 create::server_tick(host, &mut st, &dim, event.level);
-                prof("create (кинетика, машины)", t);
+                prof("create (kinetics, machines)", t);
                 let t = std::time::Instant::now();
                 tick_world(host, &dim, event.level, &mut st);
                 pfi::after_movement(&*host,st.world(&dim),&dim,event.level);
-                prof("тик тел всего", t);
+                prof("all bodies", t);
                 plotsrv::mining_tick(host, &mut st, &dim);
                 let t = std::time::Instant::now();
                 let enabled = st.settings.carry_players;
@@ -4773,14 +4773,14 @@ impl Hooks for Mod {
                 if let Some(world) = worlds.get(&dim) {
                     sync_players(host, &dim, event.level, world, seen, enabled);
                 }
-                prof("рассылка клиентам", t);
+                prof("sending to clients", t);
             }
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         if ms > 45.0 && st.worlds.values().all(|w| w.tick > 100) {
             let parts = PROF.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, v)| *v >= 1.0).map(|(n, v)| format!("{n} {v:.0}")).collect::<Vec<_>>().join(", ");
             let bodies: usize = st.worlds.values().map(|w| w.scene.body_count()).sum();
-            eprintln!("physblock diag: сервер: тик мода {ms:.0} мс, тел {bodies}: {parts}");
+            eprintln!("physblock diag: server: mod tick {ms:.0} ms, bodies {bodies}: {parts}");
         }
         // Забыть ушедших игроков.
         if st.worlds.values().next().is_some_and(|w| w.tick % 200 == 0) {

@@ -21,7 +21,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         .shape(|s| Shape::split(cross_axis(s), modifier(s.is("left_powered"), s.is("right_powered"))))
         .register(r);
     if let Err(e) = r.block_entity_part(&shift, Gearshift) {
-        eprintln!("physblock: направленный реверс не подключён: {e:?}");
+        eprintln!("physblock: directional gearshift not registered: {e:?}");
     }
     // Силу сигнала состояние не хранит: точное отношение каждый тик задаёт `Analog`.
     let analog = KineticBlock::new(ANALOG)
@@ -29,7 +29,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         .part(Part::along_axis("simulated:block/analog_transmission/gear").outer())
         .register(r);
     if let Err(e) = r.block_entity_part(&analog, Analog) {
-        eprintln!("physblock: аналоговая передача не подключена: {e:?}");
+        eprintln!("physblock: analog transmission not registered: {e:?}");
     }
     crate::api::goggles::hover(ANALOG, |host, t, tip| {
         let signal = t.data(host).map_or(0, |d| signal_of(&d));

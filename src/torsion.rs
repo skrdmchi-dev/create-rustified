@@ -23,7 +23,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         .part(Part::south("create:block/shaft_half").second())
         .register(r);
     if let Err(e) = r.block_entity_part(&key, Torsion) {
-        eprintln!("physblock: торсионная пружина не подключена: {e:?}");
+        eprintln!("physblock: торсионная spring not registered: {e:?}");
     }
     Amount {
         key: VALUE,
@@ -308,6 +308,9 @@ impl BlockEntityPart for Torsion {
         }
         // Между началом и концом поворота клиент крутит пружину сам.
         if (spring.turning, spring.queued, spring.target) != (old.turning, old.queued, old.target) {
+            if spring.turning && spring.target == 0.0 && spring.input == 0.0 {
+                crate::simulated::awards::nearby(host, level, pos, "rewind_time", 10.0);
+            }
             host.block_entity_sync(e.pos);
         }
     }

@@ -193,6 +193,8 @@ struct Spin {
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Smart {
+    /// Ticks a loaded one may still wait for its shaft to turn again.
+    wait: u8,
     rpm: f64,
     age: u8,
 }
@@ -200,8 +202,21 @@ struct Smart {
 #[derive(Default)]
 struct World {
     spins: BTreeMap<[i32; 3], Spin>,
+    /// Bearings met since they were loaded: their saved speed is taken up once.
+    met: BTreeMap<[i32; 3], Met>,
     smart: BTreeMap<[i32; 3], Smart>,
 }
+
+/// First and last tick a bearing was seen, and whether its propeller has turned up.
+#[derive(Clone, Copy, Default)]
+struct Met {
+    first: i64,
+    last: i64,
+    spun: bool,
+}
+
+/// Ticks in which a loaded bearing may still get its propeller back.
+const BACK: i64 = 100;
 
 static WORLDS: Mutex<BTreeMap<String, World>> = Mutex::new(BTreeMap::new());
 
@@ -368,23 +383,44 @@ impl BlockEntityPart for Machine {
         if block_of(&state) == SMART {
             let goal = f64::from(crate::api::kinetics::speed(&*host, e.pos));
             let mut all = worlds();
-            let s = all.entry(dim).or_default().smart.entry(e.pos).or_default();
-            s.rpm = ease(s.rpm, goal);
+            let saved = numbers(nbt, RATE).first().copied().unwrap_or(0.0);
+            let s = all.entry(dim).or_default().smart.entry(e.pos).or_insert_with(|| Smart { rpm: saved, wait: 20, ..Smart::default() });
+            if goal == 0.0 && s.wait > 0 {
+                s.wait -= 1;
+            } else {
+                s.wait = 0;
+                s.rpm = ease(s.rpm, goal);
+            }
             s.age = 0;
+            if (s.rpm - saved).abs() >= 0.005 {
+                nbt.insert(RATE.into(), list(&[s.rpm]));
+                *e.reply = BlockEntityTickReply::Changed;
+            }
             return;
         }
         let powered = level.best_neighbor_signal(&*host, e.pos).unwrap_or(0) > 0;
+        let now = level.game_time(&*host).unwrap_or(0);
+        let saved = numbers(nbt, RATE);
         let (told, sails, impact) = {
             let mut all = worlds();
             let w = all.entry(dim).or_default();
+            let met = w.met.entry(e.pos).or_insert(Met { first: now, last: now, spun: false });
+            if (now - met.last).abs() > 20 {
+                *met = Met { first: now, last: now, spun: false };
+            }
+            met.last = now;
             match w.spins.get_mut(&e.pos) {
                 Some(s) => {
+                    if !std::mem::replace(&mut met.spun, true) && let Some(v) = saved.first().filter(|v| **v != 0.0) {
+                        (s.rate, s.felt) = (*v, *v);
+                    }
                     s.powered = powered;
                     let flat: Vec<f64> = s.sails.iter().flatten().map(|v| f64::from(*v)).collect();
                     // `calculateStressApplied`: at least two sails, nothing while it stops.
                     let impact = if s.slow.is_some() { 0.0 } else { s.sails.len().max(2) as f64 * SAIL_IMPACT };
                     ([(s.felt * 100.0).round() / 100.0, 1.0], flat, impact)
                 }
+                None if !met.spun && now - met.first < BACK && saved.len() == 2 => ([saved[0], saved[1]], numbers(nbt, SAILS), 0.0),
                 None => ([0.0; 2], Vec::new(), 0.0),
             }
         };

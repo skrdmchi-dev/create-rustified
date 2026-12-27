@@ -427,6 +427,9 @@ fn pair_up(host: &mut dyn ServerHost, world: &mut LevelWorld, level: LevelRef, d
     let was = x.phase == Phase::Locked && y.phase == Phase::Locked;
     if !force && was != locked {
         clack(host, level, (a.at(TIP) + b.at(TIP)) / 2.0, locked);
+        for r in [p, q].into_iter().filter(|_| locked) {
+            crate::simulated::awards::nearby(host, level, r, "a_calculated_connection", 16.0);
+        }
     }
     // Связь считает стык на теле; между двумя телами — первый.
     let (key, own, other) = if a.body.is_some() { (p, a, b) } else { (q, b, a) };
@@ -869,7 +872,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     r.block_capability_before_game(&FLUIDS, &key, |_, side, _, be| Some(Box::new(Tank { own: be?, pos: IVec3::from_array(side.pos), level: side.level }) as Box<dyn ResourceHandler<FluidResource>>));
     let ty = r.block_entity_type(ID).blocks(&[ID]).build();
     if let Err(e) = r.block_entity_part(&ty, Connector) {
-        eprintln!("physblock: стыковочный узел не подключён: {e:?}");
+        eprintln!("physblock: docking connector not registered: {e:?}");
     }
     let plate = r.block_key(PAIRED);
     r.block_part(plate, Plate);

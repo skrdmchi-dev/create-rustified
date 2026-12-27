@@ -387,7 +387,7 @@ impl Show {
         }
         let b = h.block_state_id(state);
         if b.is_none() {
-            eprintln!("physblock: Ponder {}: нет состояния {state}", self.stage.script.id);
+            eprintln!("physblock: Ponder {}: no state {state}", self.stage.script.id);
         }
         self.known.insert(state.to_owned(), b);
         b
@@ -1210,7 +1210,7 @@ mod state_tests {
                     bad.entry(why).or_default().insert(s.id.clone());
                 };
                 let Some(def) = known.get(id) else {
-                    note(format!("нет блока {id}"));
+                    note(format!("no block {id}"));
                     continue;
                 };
                 let Some((_, list)) = state.trim_end_matches(']').split_once('[') else { continue };
@@ -1220,7 +1220,7 @@ mod state_tests {
                         Value::Null if def["state_properties"].is_null() => {}
                         // Свойства ванильного образца.
                         Value::Null if matches!(k, "waterlogged" | "facing" | "axis" | "shape" | "powered") => {}
-                        Value::Null => note(format!("{id}: нет свойства {k}={v}")),
+                        Value::Null => note(format!("{id}: no property {k}={v}")),
                         p => {
                             let ok = match p["type"].as_str() {
                                 Some("int") => v.parse::<i64>().is_ok_and(|v| p["min"].as_i64().is_none_or(|m| v >= m) && p["max"].as_i64().is_none_or(|m| v <= m)),
@@ -1228,7 +1228,7 @@ mod state_tests {
                                 _ => p["values"].as_array().is_none_or(|a| a.iter().any(|x| x.as_str() == Some(v))),
                             };
                             if !ok {
-                                note(format!("{id}: {k}={v} вне значений"));
+                                note(format!("{id}: {k}={v} is not a value"));
                             }
                         }
                     }

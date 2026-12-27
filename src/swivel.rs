@@ -53,11 +53,11 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(ID).blocks(&[ID]).build();
     attach(r, &ty);
     if let Err(e) = r.block_entity_part(&ty, Bearing) {
-        eprintln!("physblock: поворотный подшипник не подключён: {e:?}");
+        eprintln!("physblock: swivel bearing not registered: {e:?}");
     }
     let plate = KineticBlock::new(PLATE).front_shaft().hide_shafts().part(Part::south(SHAFT)).register(r);
     if let Err(e) = r.block_entity_part(&plate, Plate) {
-        eprintln!("physblock: пластина подшипника не подключена: {e:?}");
+        eprintln!("physblock: bearing plate not registered: {e:?}");
     }
     Modes::icons("locking", "simulated.scroll_option.swivel_default_locked")
         .mode("locked_always", "simulated.generic.swivel_default_always_locked", [1, 10])
