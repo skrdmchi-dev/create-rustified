@@ -1526,14 +1526,21 @@ impl Scene {
         if spin.w < 0.0 {
             spin = -spin;
         }
-        let ang = self.angvel(parent);
-        let slow = (goal - com) / dt - (self.point_velocity(child, com) - self.point_velocity(parent, com));
+        // Поворот делится по моментам инерции, сдвиг — по массам: лёгкое тело идёт к тяжёлому.
+        let turning = spin.to_scaled_axis() / dt;
+        let (wp, wc) = (self.angvel(parent), self.angvel(child));
+        let axis = if turning.length() > 1e-6 { turning } else { wc - wp };
+        let axis = axis.try_normalize().unwrap_or(DVec3::Y);
+        let (ip, ic) = (1.0 / self.inverse_inertia(parent, axis).max(1e-9), 1.0 / self.inverse_inertia(child, axis).max(1e-9));
+        let ang = (wp * ip + wc * ic - turning * ic) / (ip + ic);
         let (mp, mc) = (self.mass(parent), self.mass(child));
         let all = (mp + mc).max(1e-9);
-        let own = self.point_velocity(parent, p.com_world()) - slow * (mc / all);
-        let other = self.point_velocity(child, com) + slow * (mp / all);
-        self.set_velocity(parent, own, ang);
-        self.set_velocity(child, other, ang + spin.to_scaled_axis() / dt);
+        let own = p.com_world();
+        let apart = ang.cross(com - own) + (goal - com) / dt;
+        let total = self.point_velocity(parent, own) * mp + self.point_velocity(child, com) * mc;
+        let vel = (total - apart * mc) / all;
+        self.set_velocity(parent, vel, ang);
+        self.set_velocity(child, vel + apart, ang + turning);
         let joint = GenericJointBuilder::new(JointAxesMask::empty()).contacts_enabled(false).build();
         let joint = self.world.insert_impulse_joint(a, b, joint);
         self.holds.push(joint);
@@ -2548,6 +2555,37 @@ mod tests {
         assert!(scene.point_velocity(one, a.com_world()).x.abs() < 0.2);
         scene.step(0.05, crate::SUBSTEPS);
         assert!(scene.holds.is_empty() && scene.world.impulse_joints.is_empty());
+    }
+
+    /// Лёгкое тело поворачивается к тяжёлому, в каком бы порядке их ни назвали, и пара не улетает.
+    #[test]
+    fn the_light_body_does_the_turning() {
+        let turn = DQuat::from_rotation_y(0.4);
+        for heavy_first in [true, false] {
+            let mut scene = Scene::new();
+            scene.set_gravity(0.0);
+            let big: Vec<BlockSpec> = (0..27).map(|i| BlockSpec::full(IVec3::new(i % 3, i / 9, i / 3 % 3), Material::DEFAULT)).collect();
+            let big = scene.add_body(&big, DVec3::new(0.0, 100.0, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+            let small = scene.add_body(&[BlockSpec::full(IVec3::ZERO, Material::DEFAULT)], DVec3::new(5.0, 100.0, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+            let (parent, child, to, at) = if heavy_first {
+                (big, small, DVec3::new(3.0, 0.5, 0.5), DVec3::new(0.0, 0.5, 0.5))
+            } else {
+                (small, big, DVec3::new(0.0, 0.5, 0.5), DVec3::new(3.0, 0.5, 0.5))
+            };
+            let from = scene.pose(parent).unwrap().to_local(scene.pose(child).unwrap().to_world(at));
+            for t in 1..=14 {
+                let part = (f64::from(t) / 10.0).powi(5).min(1.0);
+                assert!(scene.hold(parent, child, from.lerp(to, part), at, DQuat::IDENTITY.slerp(turn, (part * 2.0).min(1.0)), 0.05));
+                scene.step(0.05, crate::SUBSTEPS);
+            }
+            let (p, c) = (scene.pose(parent).unwrap(), scene.pose(child).unwrap());
+            assert!(p.to_local(c.to_world(at)).distance(to) < 0.05, "{:?}", p.to_local(c.to_world(at)));
+            assert!(scene.pose(big).unwrap().rotation.to_scaled_axis().length() < 0.1);
+            for id in [big, small] {
+                let com = scene.pose(id).unwrap().com_world();
+                assert!(scene.point_velocity(id, com).length() < 0.3, "{:?}", scene.point_velocity(id, com));
+            }
+        }
     }
 
     /// Подшипник: крест из блоков на горизонтальной оси крутится мотором шарнира, не падает

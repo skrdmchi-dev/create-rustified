@@ -144,13 +144,13 @@ impl Stress {
     pub const fn impact(block: &str) -> Self {
         match stress_at("impact", block) {
             Some(i) => Self(i),
-            None => panic!("у блока нет настройки impact"),
+            None => panic!("the block has no impact setting"),
         }
     }
     pub const fn capacity(block: &str) -> Self {
         match stress_at("capacity", block) {
             Some(i) => Self(i),
-            None => panic!("у блока нет настройки capacity"),
+            None => panic!("the block has no capacity setting"),
         }
     }
     pub fn get(self) -> f64 {

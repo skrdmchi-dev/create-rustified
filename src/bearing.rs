@@ -1471,6 +1471,9 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
         create::remove_glue(host, dim, b);
     }
     play_at_machine(host, dim, pos, on_body, "create:contraption_assemble");
+    if swivel.is_some() {
+        crate::simulated::awards::nearby(host, level, pos, "you_spin_me_right_round", 10.0);
+    }
     reset_state(dim, pos);
     joint_now(st, dim, mach, pos, f, child, start - min, [0.0, 0.0], on_body);
     if on_body.is_none() {
@@ -1929,7 +1932,7 @@ pub(crate) fn disassemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     let carrier = if plot::in_area(bp.x, bp.z) { parent_of(world, bp, child) } else { None };
     let ok = if plot::in_area(bp.x, bp.z) {
         match carrier {
-            Some((pid, base)) => merge_into(host, dim, world, level, child, pid, base, force),
+            Some((pid, base)) => merge_into(host, dim, world, level, child, pid, base, force, false),
             None => false,
         }
     } else {
@@ -1967,9 +1970,10 @@ pub(crate) fn disassemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
 }
 
 /// Вернуть тело `child` на участок тела `parent` (начало участка `base`) — туда, где его
-/// блоки сейчас видны относительно `parent`, с поворотом до 90°.
+/// блоки сейчас видны относительно `parent`, с поворотом до 90°. `over` — поверх чужих блоков, как
+/// `SubLevelAssemblyHelper.moveBlocks`; иначе занятая клетка всё отменяет (`force` — пропускается).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn merge_into(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, level: LevelRef, child: u64, parent: u64, base: IVec3, force: bool) -> bool {
+pub(crate) fn merge_into(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, level: LevelRef, child: u64, parent: u64, base: IVec3, force: bool, over: bool) -> bool {
     let (Some(cp), Some(pp)) = (world.scene.pose(child), world.scene.pose(parent)) else { return false };
     let rel = pp.rotation.inverse() * cp.rotation;
     let (q, angle) = Scene::snapped_rotation(rel);
@@ -1996,8 +2000,8 @@ pub(crate) fn merge_into(host: &mut dyn ServerHost, dim: &str, world: &mut Level
         if Some(cell) == sub.skip {
             continue;
         }
-        if !free(&*host, cell) || !taken.insert(cell) {
-            if force {
+        if !over && !free(&*host, cell) || !taken.insert(cell) {
+            if force || over {
                 continue;
             }
             return false;

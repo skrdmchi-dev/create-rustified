@@ -548,7 +548,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let _ = client::DUST.set(r.particle_key("minecraft:dust"));
     let ty = r.block_entity_type(ID).blocks(&[ID]).build();
     if let Err(e) = r.block_entity_part(&ty, Spring) {
-        eprintln!("physblock: пружина не подключена: {e:?}");
+        eprintln!("physblock: spring not registered: {e:?}");
     }
     crate::api::contraptions::BlockRules::new().immovable().brittle().register(ID);
     crate::api::wrench::on_use(ID, wrenched);

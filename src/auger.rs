@@ -59,7 +59,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(SHAFT).blocks(&[SHAFT, COG]).build();
     attach(r, &ty);
     if let Err(e) = r.block_entity_part(&ty, Auger) {
-        eprintln!("physblock: шнек не подключён: {e:?}");
+        eprintln!("physblock: auger not registered: {e:?}");
     }
 }
 

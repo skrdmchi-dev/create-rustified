@@ -36,7 +36,7 @@ pub struct Library {
 static LIBRARY: LazyLock<RwLock<&'static Library>> = LazyLock::new(|| {
     let mut l = Library::default();
     if let Err(e) = l.add(OWN, OWN_INDEX).and_then(|()| l.add(OWN, FLYING_INDEX)) {
-        eprintln!("physblock: указатель Ponder: {e}");
+        eprintln!("physblock: Ponder index: {e}");
     }
     RwLock::new(Box::leak(Box::new(l)))
 });

@@ -364,6 +364,7 @@ fn link_ends(host: &mut dyn ServerHost, world: &LevelWorld, dim: &str, level: Le
         s.ropes.insert((dim.to_owned(), owner), Rope { other, length: d.max(0.1), stretched: false, next_sound: 0, save: true, grace: 0 });
         s.dirty.insert(dim.to_owned());
     });
+    crate::simulated::awards::award(host, l.player, "learning_the_ropes");
     play(host, level, "minecraft:block.wool.place", ea.world, 0.5, 1.0);
     play(host, level, "minecraft:block.wool.place", eb.world, 0.5, 1.0);
     Some(())

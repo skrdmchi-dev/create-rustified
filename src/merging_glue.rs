@@ -38,6 +38,8 @@ struct Pair {
     /// Каким станет поворот второго тела в сетке первого.
     turn: DQuat,
     broken: bool,
+    /// `startPartnerPosition`, `startPartnerOrientation`: в сетке первого тела.
+    start: Option<(DVec3, DQuat)>,
 }
 
 static PAIRS: LazyLock<Mutex<HashMap<String, Vec<Pair>>>> = LazyLock::new(Default::default);
@@ -67,11 +69,6 @@ fn end_turn(facing: IVec3, other: IVec3, now: DQuat) -> DQuat {
 fn progress(age: u32) -> (f64, f64) {
     let at = (f64::from(age) / DURATION).powi(5).clamp(0.0, 1.0);
     (at, (at * 2.0).clamp(0.0, 1.0))
-}
-
-/// Какая доля остатка проходится за тик: от `a` пути к `b`.
-fn share(a: f64, b: f64) -> f64 {
-    if a >= 1.0 { 1.0 } else { ((b - a) / (1.0 - a)).clamp(0.0, 1.0) }
 }
 
 fn is_glue(host: &dyn Host, level: LevelRef, p: IVec3) -> bool {
@@ -111,21 +108,15 @@ fn step(host: &mut dyn ServerHost, b: &mut crate::api::bodies::Bodies<'_>, p: &m
         return false;
     }
     let (to, at) = (center(p.own, p.facing).to_array(), center(p.other, p.other_facing).to_array());
-    let (was, now) = (progress(p.age), progress(p.age + 1));
+    // Путь отсчитан от начала, а не от того, где тела оказались: вес и толчки его не сбивают.
+    if p.start.is_none() {
+        p.start = b.relative(other, own, at).map(|(at, turn)| (DVec3::from_array(at), DQuat::from_array(turn)));
+    }
     p.age += 1;
-    // Поворот и сдвиг идут с разной скоростью: общий вызов ведёт сдвиг, поворот задан целью тика.
-    let turn = match b.rotation(own).zip(b.rotation(other)) {
-        Some((a, c)) => {
-            let rel = DQuat::from_array(a).inverse() * DQuat::from_array(c);
-            let goal = if rel.dot(p.turn) < 0.0 { -p.turn } else { p.turn };
-            let (moved, turned) = (share(was.0, now.0), share(was.1, now.1));
-            // `draw_together` пройдёт `moved` пути к `turn` — цель сдвинута так, чтобы вышло `turned`.
-            if moved > 1e-9 && moved < 1.0 { Some(beyond(rel, goal, turned / moved)) } else { Some(goal) }
-        }
-        None => None,
-    };
-    if let Some(turn) = turn {
-        b.draw_together(other, own, at, to, turn.to_array(), share(was.0, now.0));
+    if let Some((from, spin)) = p.start {
+        let (moved, turned) = progress(p.age);
+        let goal = from.lerp(DVec3::from_array(to), moved);
+        b.draw_together(other, own, at, goal.to_array(), spin.slerp(p.turn, turned).to_array());
     }
     if p.age <= DURATION as u32 + WAIT {
         return true;
@@ -146,15 +137,6 @@ fn step(host: &mut dyn ServerHost, b: &mut crate::api::bodies::Bodies<'_>, p: &m
         b.merge(host, own, other, to, at, p.turn.inverse().to_array());
     }
     false
-}
-
-/// Поворот на дуге от `from` через `to`, в `times` раз дальше.
-fn beyond(from: DQuat, to: DQuat, times: f64) -> DQuat {
-    let step = (from.inverse() * to).normalize();
-    let step = if step.w < 0.0 { -step } else { step };
-    // Дальше половины оборота дуга пошла бы в другую сторону.
-    let arc = step.to_scaled_axis() * times;
-    from * DQuat::from_scaled_axis(arc.clamp_length_max(std::f64::consts::PI - 1e-3))
 }
 
 /// `PlaceMergingGluePacket.handle`; слизь при этом не тратится, как и у Simulated.
@@ -199,7 +181,7 @@ pub(crate) fn from_player(host: &mut dyn ServerHost, world: &LevelWorld, level: 
     let _ = p.award_stat(host, mod_api::StatType::Used, ITEM, 1);
     let (Some(x), Some(y)) = (world.scene.pose(own), world.scene.pose(other)) else { return };
     let turn = end_turn(near, far, x.rotation.inverse() * y.rotation);
-    with(|all| all.entry(dim.to_owned()).or_default().push(Pair { own: a, facing: near, other: b, other_facing: far, age: 0, turn, broken: false }));
+    with(|all| all.entry(dim.to_owned()).or_default().push(Pair { own: a, facing: near, other: b, other_facing: far, age: 0, turn, broken: false, start: None }));
 }
 
 struct Glue;
@@ -263,7 +245,7 @@ impl BlockEntityPart for Glue {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(ID).blocks(&[ID]).build();
     if let Err(e) = r.block_entity_part(&ty, Glue) {
-        eprintln!("physblock: соединяющая слизь не подключена: {e:?}");
+        eprintln!("physblock: merging glue not registered: {e:?}");
     }
     crate::api::bodies::on_tick(tick);
 }
@@ -501,15 +483,5 @@ mod tests {
         assert_eq!(progress(0), (0.0, 0.0));
         assert!(progress(5).0 < 0.04);
         assert_eq!(progress(10), (1.0, 1.0));
-        // Доли остатка складываются в весь путь.
-        let left = (0..10).fold(1.0, |l, t| l * (1.0 - share(progress(t).0, progress(t + 1).0)));
-        assert!(left.abs() < 1e-9);
-    }
-
-    #[test]
-    fn rotation_goal_makes_up_for_the_slower_pull() {
-        let goal = DQuat::from_rotation_y(0.4);
-        let far = beyond(DQuat::IDENTITY, goal, 2.0);
-        assert!(DQuat::IDENTITY.slerp(far, 0.5).dot(goal) > 1.0 - 1e-9);
     }
 }

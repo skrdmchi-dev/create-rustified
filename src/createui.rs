@@ -1892,37 +1892,76 @@ pub(crate) fn wears_goggles(host: &dyn ClientHost) -> bool {
     head.is_some_and(|s| crate::api::goggles::is_goggles(&s.item().id(host)))
 }
 
-/// Стрелка у прицела к месту, куда встанет блок подсказки (как у Create: видно, куда
-/// поставится, даже если это далеко или за краем экрана).
-fn ghost_arrow(host: &dyn ClientHost, draw: &mut dyn DrawContext, size: [f32; 2]) {
-    let Some((body, q, from)) = with(|u| {
-        let (body, q) = u.ghost.map(|g| (g.0, g.1)).or(u.sail.map(|g| (g.0, g.1))).or(u.pole.as_ref().map(|g| (g.0, g.1)))?;
-        Some((body, q, u.aim.as_ref()?.pos))
-    }) else {
-        return;
-    };
-    let Some(fr) = frame(body) else { return };
-    let c = [size[0] / 2.0, size[1] / 2.0];
-    let to_screen = |p: DVec3| host.project(p.to_array()).map(|v| [(v[0] + 1.0) / 2.0 * size[0], (1.0 - v[1]) / 2.0 * size[1]]);
-    // Направление на экране — от цели на шаг к месту установки (видно, даже если место
-    // далеко или за краем экрана).
-    let f = from.as_dvec3() + 0.5;
-    let step = f + (q - from).as_dvec3().normalize_or_zero() * 0.75;
-    let (Some(a), Some(b)) = (to_screen(to_world(&fr, f)), to_screen(to_world(&fr, step))) else { return };
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let len = (dx * dx + dy * dy).sqrt();
-    if len < 1.0 {
-        return;
+/// `PlacementClient`: указатель у прицела поворачивается к месту, куда встанет блок.
+struct Pointer {
+    /// `animationTick`: 0–10.
+    shown: i32,
+    /// Градусы по часовой стрелке от направления вверх.
+    angle: f32,
+    tick: i64,
+}
+
+static POINTER: std::sync::Mutex<Pointer> = std::sync::Mutex::new(Pointer { shown: 0, angle: 0.0, tick: 0 });
+
+impl Pointer {
+    fn step(&mut self, goal: Option<f32>, placing: bool) {
+        self.shown = if placing { (self.shown + 1).min(10) } else { (self.shown - 2).max(0) };
+        if let Some(goal) = goal {
+            if self.shown < 10 {
+                self.angle = goal;
+            } else {
+                let turn = (goal - self.angle + 180.0).rem_euclid(360.0) - 180.0;
+                self.angle = (self.angle + turn * 0.25).rem_euclid(360.0);
+            }
+        }
     }
-    let (ux, uy) = (dx / len, dy / len);
-    let (px, py) = (-uy, ux);
-    let tip = [c[0] + ux * 22.0, c[1] + uy * 22.0];
-    let base = [c[0] + ux * 13.0, c[1] + uy * 13.0];
-    let l = [base[0] + px * 5.0, base[1] + py * 5.0];
-    let r = [base[0] - px * 5.0, base[1] - py * 5.0];
-    let t = host.clock().map_or(0.0, |k| k.game_time as f32);
-    let alpha = (0xB0 as f32 + (t * 0.3).sin() * 0x40 as f32) as u32;
-    draw.quad([tip, l, base, r], (alpha << 24) | 0xFF_FFFF);
+
+    /// Кадр листа: по 22,5°.
+    fn row(&self) -> f32 {
+        (self.angle / 22.5).round().rem_euclid(16.0)
+    }
+
+    fn alpha(&self) -> f32 {
+        (self.shown as f32 / 10.0).powi(2)
+    }
+}
+
+/// `PlacementClient.onRenderCrosshairOverlay`, вид `TEXTURE`.
+fn ghost_arrow(host: &dyn ClientHost, draw: &mut dyn DrawContext, size: [f32; 2]) {
+    let to = with(|u| u.ghost.map(|g| (g.0, g.1)).or(u.sail.map(|g| (g.0, g.1))).or(u.pole.as_ref().map(|g| (g.0, g.1))));
+    let goal = to.and_then(|(body, q)| {
+        let v = host.project(to_world(&frame(body)?, q.as_dvec3() + 0.5).to_array())?;
+        let (x, y) = (v[0] * size[0], v[1] * size[1]);
+        (x * x + y * y > 1e-4).then(|| x.atan2(y).to_degrees().rem_euclid(360.0))
+    });
+    let tick = host.clock().map_or(0, |k| k.game_time);
+    let (row, alpha) = {
+        let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
+        for _ in 0..(tick - p.tick).clamp(0, 10) {
+            p.step(goal, to.is_some());
+        }
+        p.tick = tick;
+        (p.row(), p.alpha())
+    };
+    if alpha > 0.0 {
+        // 12 × 0,75 в каждую сторону от прицела.
+        let at = [size[0] / 2.0 - 9.0, size[1] / 2.0 - 9.0, 18.0, 18.0];
+        draw.sprite("ponder:gui/placement_indicator", [0.0, row * 16.0, 16.0, 16.0], at, Some(((alpha * 255.0) as u32) << 24 | 0xFF_FFFF));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn placement_pointer_fades_in_and_turns_the_short_way() {
+    let mut p = Pointer { shown: 0, angle: 0.0, tick: 0 };
+    p.step(Some(90.0), true);
+    assert_eq!((p.shown, p.row()), (1, 4.0));
+    (0..20).for_each(|_| p.step(Some(350.0), true));
+    p.step(Some(10.0), true);
+    assert!((p.angle - 355.0).abs() < 1.0, "{}", p.angle);
+    assert_eq!(p.alpha(), 1.0);
+    (0..5).for_each(|_| p.step(None, false));
+    assert_eq!(p.alpha(), 0.0);
 }
 
 // ───────────────────────── геометрия в мире ─────────────────────────
@@ -1976,10 +2015,10 @@ pub fn sail_offset(pos: IVec3, hit: DVec3, axis: usize, free: impl Fn(IVec3) -> 
 pub(crate) mod ghost;
 
 /// Модель-призрак в клетке `q` сетки `body` с поворотом блокстейта (x, y), мерцающая.
-fn ghost_model(draw: &mut dyn WorldDrawContext, name: &str, camera: DVec3, model: mod_api::ModelRef, body: &(DVec3, [DVec3; 3]), q: IVec3, x: i32, y: i32, white: u8) {
-    if ghost::draw(draw,name,body,q,x,y,white,camera) { return; }
+fn ghost_model(draw: &mut dyn WorldDrawContext, name: &str, camera: DVec3, model: mod_api::ModelRef, body: &(DVec3, [DVec3; 3]), q: IVec3, x: i32, y: i32) {
+    if ghost::draw(draw,name,body,q,x,y,camera) { return; }
     let b = body.1;
-    let m = kinetics::turn_matrix(x, y);
+    let m = kinetics::turn_matrix(x, y).map(|r| r.map(|v| v * ghost::SCALE));
     // Поворот вокруг середины клетки: t = c − M·c.
     let c = [0.5f32; 3];
     let t: Vec<f32> = (0..3).map(|i| c[i] - (0..3).map(|k| m[i][k] * c[k]).sum::<f32>()).collect();
@@ -1991,7 +2030,7 @@ fn ghost_model(draw: &mut dyn WorldDrawContext, name: &str, camera: DVec3, model
         }
         tr[i * 4 + 3] = (0..3).map(|k| b[k][i] as f32 * t[k]).sum();
     }
-    let inst = ModelInstance::new(to_world(body, q.as_dvec3()).to_array(), tr, 0xFFFF_FFFF, LightCoords::FULL_BRIGHT, Overlay::new(white, false).unwrap_or(Overlay::NONE));
+    let inst = ModelInstance::new(to_world(body, q.as_dvec3()).to_array(), tr, ghost::now(), LightCoords::FULL_BRIGHT, Overlay::NONE);
     let _ = draw.draw_model_instances(model, &[inst]);
 }
 
@@ -2006,7 +2045,6 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     crate::wheel::draw_world(host, draw, partial);
     let mut lines = Vec::new();
     let mut quads = Vec::new();
-    let white = (2.0 + breath * 6.0) as u8;
     with(|u| {
         if let Some(e) = &u.crafter_edge {
             let (lo, hi) = (e.center - e.half, e.center + e.half);
@@ -2019,7 +2057,7 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
         let (axis, sign) = kinetics::axis_sign(f);
         let (x, y) = kinetics::facing_turns_up(axis, sign);
         if let Some(model) = crate::create::model_ref(if frame_ { SAIL_FRAME_MODEL } else { SAIL_MODEL }) {
-            ghost_model(draw, if frame_ { SAIL_FRAME_MODEL } else { SAIL_MODEL }, cam, model, &body, q, x, y, white);
+            ghost_model(draw, if frame_ { SAIL_FRAME_MODEL } else { SAIL_MODEL }, cam, model, &body, q, x, y);
         }
     }
 
@@ -2032,7 +2070,7 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
             let (x, y) = if roller { (0, kinetics::horizontal_turn(axis, sign)) } else { (x, y) };
             let model = if let Some(m) = auger { m } else if roller { crate::roller::BASE } else if kinetics::block_of(&state) == "create:gantry_shaft" { "create:block/gantry_shaft/block_middle" } else { "create:block/piston_extension_pole" };
             if let Some(key) = crate::create::model_ref(model) {
-                ghost_model(draw, model, cam, key, &body, q, x, y, white);
+                ghost_model(draw, model, cam, key, &body, q, x, y);
             }
         }
     }
@@ -2040,7 +2078,7 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     if let Some((body, q, n)) = ghost.and_then(|g| Some((frame(g.0)?, g.1, g.2))) {
         for (name, (x, y)) in kinetics::models(&n) {
             let Some(model) = crate::create::model_ref(name) else { continue };
-            ghost_model(draw, name, cam, model, &body, q, x, y, white);
+            ghost_model(draw, name, cam, model, &body, q, x, y);
         }
     }
 
