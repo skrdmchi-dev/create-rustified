@@ -12,7 +12,7 @@ use crate::transport::state_at;
 use kinetics::{block_of, prop};
 use mod_api::{BlockEntityPart, BlockEntityTickReply, BlockPart, BlockState, ClipBlock, ClipFluid, Compound, InteractionResult, ParticleOptions, SoundPlay, SoundSource, Tag};
 use rapier3d_f64::glamx::DMat3;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
 
 pub(crate) const BURNER: &str = "aeronautics:adjustable_burner";
@@ -160,6 +160,8 @@ struct Balloon {
     goal: [f64; 2],
     change: [f64; 2],
     heaters: BTreeMap<[i32; 3], (usize, f64)>,
+    /// Emitters that went out: they still save their share of the gas.
+    keepers: BTreeSet<[i32; 3]>,
 }
 
 impl Balloon {
@@ -196,7 +198,11 @@ struct Report {
     /// Gas it kept in its own data: from before the world was saved or the body assembled.
     held: [f64; 2],
     age: u32,
+    /// Ticks left in which an emitter that is off may give back the gas it kept: only after it was loaded.
+    back: u32,
 }
+
+const BACK: u32 = 100;
 
 /// What a balloon tells its emitters.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -344,8 +350,23 @@ fn server_tick(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodie
             if r.output <= 0.0 {
                 if let Some(b) = home.map(|i| &mut w.balloons[i]) {
                     b.heaters.remove(p);
+                    b.keepers.insert(*p);
                 }
-                continue;
+                if home.is_some() || r.held == [0.0; 2] || w.balloons.iter().any(|b| b.keepers.contains(p)) {
+                    r.back = 0;
+                }
+                if r.back == 0 {
+                    continue;
+                }
+                r.back -= 1;
+            } else {
+                r.back = 0;
+                // Lit again: the balloon still has the gas.
+                for b in &mut w.balloons {
+                    if b.keepers.remove(p) {
+                        r.held = [0.0; 2];
+                    }
+                }
             }
             if let Some(i) = home {
                 w.balloons[i].heaters.insert(*p, (r.gas, r.output));
@@ -376,7 +397,12 @@ fn server_tick(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodie
             for gas in 0..2 {
                 b.amount[gas] += r.held[gas];
             }
-            b.heaters.insert(*p, (r.gas, r.output));
+            if r.output > 0.0 {
+                b.heaters.insert(*p, (r.gas, r.output));
+            } else {
+                b.keepers.insert(*p);
+                r.back = 0;
+            }
         }
         merge(&mut w.balloons);
     }
@@ -384,9 +410,13 @@ fn server_tick(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodie
     w.info.clear();
     for b in &mut w.balloons {
         b.heaters.retain(|p, _| w.emitters.contains_key(p));
+        b.keepers.retain(|p| w.emitters.contains_key(p));
         b.tick();
         push(b, bodies);
-        let share = 1.0 / b.heaters.len().max(1) as f64;
+        let share = 1.0 / (b.heaters.len() + b.keepers.len()).max(1) as f64;
+        for p in &b.keepers {
+            w.info.insert(*p, Info { held: b.amount.map(|a| a * share), ..Info::default() });
+        }
         for p in b.heaters.keys() {
             w.info.insert(*p, Info {
                 held: b.amount.map(|a| a * share),
@@ -413,6 +443,7 @@ fn merge(all: &mut Vec<Balloon>) {
                     all[j].amount[gas] += b.amount[gas];
                 }
                 all[j].heaters.extend(b.heaters);
+                all[j].keepers.extend(b.keepers);
                 all.swap_remove(i);
             }
             None => i += 1,
@@ -566,8 +597,10 @@ impl BlockEntityPart for Emitter {
             let w = all.entry(dim).or_default();
             let held = numbers(nbt, HELD);
             let held = [held.first().copied().unwrap_or(0.0), held.get(1).copied().unwrap_or(0.0)];
-            w.emitters.insert(e.pos, Report { gas: usize::from(vent), output: output(nbt, vent), held, age: 0 });
-            w.info.get(&e.pos).copied().unwrap_or_default()
+            let back = w.emitters.get(&e.pos).map_or(BACK, |r| r.back);
+            w.emitters.insert(e.pos, Report { gas: usize::from(vent), output: output(nbt, vent), held, age: 0, back });
+            // One that waits for its balloon to load keeps what it has saved.
+            w.info.get(&e.pos).copied().unwrap_or(Info { held: if back > 0 { held } else { [0.0; 2] }, ..Info::default() })
         };
         if lazy || dirty {
             let told = [f64::from(info.volume), info.filled, info.goal, info.lift];

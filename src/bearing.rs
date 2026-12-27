@@ -606,6 +606,14 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             }
             continue;
         };
+        // `LinearActuatorBlockEntity.remove`: поршень с постройкой всегда «едет». Другое состояние —
+        // за один тик его сменил новый, а постройка осталась от прежнего.
+        if matches!(mach, Mach::Piston { .. }) && kinetics::prop(&state_at(&*host, level, bp), "state") != Some("moving") {
+            if !on_body || parent_of(st.world(dim), bp, child).is_some() {
+                disassemble(host, st, dim, level, child, true);
+            }
+            continue;
+        }
         if with(|b| b.facing.get(&key).is_some_and(|old| *old != f)) {
             // Механизм повернули ключом.
             if let Some(m) = minute {
