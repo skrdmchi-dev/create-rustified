@@ -42,6 +42,10 @@ A server and all its players need the same version.
 Everything works as in Create, so its guides apply. Start with `/ponder index`. The goggles button in the title and pause menus
 opens the settings; so does `/catnip config`. `/physblock` commands control the physics.
 
+## Other mods inside
+
+Falling Trees and the first part of Create Crafts & Additions are built in. Each has its own switch in the settings, under `addons`.
+
 ## Addons
 
 An addon is a native Horizon mod that depends on this one; its internal id is still `physblock`. See
@@ -54,6 +58,8 @@ An addon is a native Horizon mod that depends on this one; its internal id is st
 | **[physblock](https://github.com/peshkapeshka/physblock)** by the physblock contributors | The base of this mod, and most of its code | MIT |
 | **[Create](https://github.com/Creators-of-Create/Create)** and Ponder/Catnip | The original mod: machines, contraptions, trains, scenes | MIT (code) |
 | **Create Simulated, Aeronautics and Offroad** by The Simulated Team / The Creators of Aeronautics | Flying and driving: the original blocks and their behaviour | MIT (code) |
+| **[Create Crafts & Additions](https://github.com/mrh0/createaddition)** by MRH | Electricity: wires, motor, alternator, rolling mill (still growing), with its pictures and models | MIT |
+| **[Falling Trees](https://github.com/PhillXD/Falling-Trees)** by Phillip | Trees that fall when they are cut | MIT |
 | **[Sable](https://github.com/ryanhcode/sable)** by RyanHCode | Parts of the block physics | MIT with attribution |
 | **[Rapier](https://rapier.rs)** | The physics engine | Apache-2.0 |
 
