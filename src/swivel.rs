@@ -19,6 +19,30 @@ const FASTEST: f64 = 96.0;
 
 static CRIT: OnceLock<mod_api::ParticleKey> = OnceLock::new();
 
+/// Разобранные ключом: ось поворота и сколько тиков ещё ждать, пока постройка встанет блоками.
+type Wrenched = std::collections::HashMap<(String, IVec3), (Axis, u32)>;
+static WRENCHED: std::sync::LazyLock<std::sync::Mutex<Wrenched>> = std::sync::LazyLock::new(Default::default);
+
+/// Пора ли повернуть подшипник, и вокруг какой оси.
+fn wrenched(dim: &str, pos: IVec3, assembled: bool) -> Option<usize> {
+    let mut all = WRENCHED.lock().unwrap_or_else(|e| e.into_inner());
+    if all.is_empty() {
+        return None;
+    }
+    let key = (dim.to_owned(), pos);
+    let (axis, left) = all.get_mut(&key)?;
+    *left -= 1;
+    let (axis, late) = (*axis, *left == 0);
+    if late || !assembled {
+        all.remove(&key);
+    }
+    (!assembled).then_some(match axis {
+        Axis::X => 0,
+        Axis::Y => 1,
+        Axis::Z => 2,
+    })
+}
+
 fn facing(s: &State<'_>) -> Direction {
     s.facing().unwrap_or(Direction::Up)
 }
@@ -83,6 +107,9 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         if assembled {
             let who = u.player.uuid();
             bearings::toggle(&*host, u.pos, who);
+            // `onWrenched`: разобранный тут же поворачивается.
+            let key = (host.dimension().to_owned(), IVec3::from_array(u.pos));
+            WRENCHED.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (Axis::of(u.face), 200));
         }
         assembled
     });
@@ -129,6 +156,15 @@ impl BlockEntityPart for Bearing {
         let state = crate::transport::state_at(&*host, level, IVec3::from_array(e.pos));
         if kinetics::block_of(&state) != ID {
             return;
+        }
+        if let Some(axis) = wrenched(host.dimension(), IVec3::from_array(e.pos), kinetics::prop(&state, "assembled") == Some("true")) {
+            let next = crate::mech::wrench_rotated(&state, axis);
+            if next != state
+                && let Some(s) = host.block_state_id(&next)
+            {
+                let _ = level.set_block(host, e.pos, s, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS);
+                return;
+            }
         }
         let lock = locks(kinetics::prop(&state, "locking"), level.has_neighbor_signal(&*host, e.pos));
         if lock != (kinetics::prop(&state, "powered") == Some("true")) {
