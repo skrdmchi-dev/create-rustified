@@ -130,8 +130,9 @@ pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef) {
             let there = p.level(&*host).and_then(|l| l.dimension().id(&*host)).is_some_and(|d| d.as_str() == "minecraft:the_end");
             if !there {
                 let who = crate::create::uuid_text(p.uuid());
+                // `spawnpoint` takes no id, so the player is made `@s` first.
                 for c in ["tp", "spawnpoint"] {
-                    let r = host.commands().run_command_with_output(&format!("execute in minecraft:the_end run {c} {who} 0 -30 0"));
+                    let r = host.commands().run_command_with_output(&format!("execute as {who} in minecraft:the_end run {c} @s 0 -30 0"));
                     if !r.success {
                         eprintln!("physblock: End sea world: {c}: {}", r.feedback.join(" "));
                     }
