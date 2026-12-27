@@ -82,6 +82,8 @@ enum Out {
     /// Результат рецепта (JSON).
     Json(String),
     Fixed(ItemStack),
+    /// Шаг сборки по порядку: каждый предмет бросает свой итог.
+    Assembly(ItemStack),
 }
 
 struct Rec {
@@ -98,6 +100,12 @@ fn test(host: &dyn ServerHost, ing: String, s: &ItemStack) -> bool {
 
 /// `SawBlockEntity.getRecipes`: распил и камнерез для `input`, прошедшие фильтр.
 fn recipes(host: &dyn ServerHost, input: &ItemStack, filter: &Option<ItemStack>) -> Vec<Rec> {
+    if let Some((first, time)) = crate::materials::assembly::cutting(host, input) {
+        let passes = filter.is_none() || level_of(host, host.dimension()).is_some_and(|l| crate::filters::test(host, l, filter.as_ref(), &first));
+        if passes {
+            return vec![Rec { first: id_of(host, &first), first_stack: Some(first), out: vec![Out::Assembly(input.clone())], time }];
+        }
+    }
     let mut list = Vec::new();
     for r in host.recipes_of_type("create:cutting").iter() {
         let j = &r.json;
@@ -141,6 +149,7 @@ fn roll(host: &dyn ServerHost, rec: &Rec) -> Vec<ItemStack> {
     for o in &rec.out {
         match o {
             Out::Fixed(s) => out.push(s.clone()),
+            Out::Assembly(s) => out.extend(crate::materials::assembly::cut(host, s)),
             Out::Json(v) => {
                 let chance = chance_of(v);
                 if let Ok(Some(mut s)) = host.recipe_result(v) {
