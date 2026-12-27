@@ -18,7 +18,8 @@ pub(crate) const MOUNT: &str = "offroad:wheel_mount";
 const MAX_EXT: f64 = 0.65;
 
 fn logs() -> bool {
-    std::env::var_os("PB_WHEEL_LOG").is_some()
+    static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("PB_WHEEL_LOG").is_some());
+    *ON
 }
 
 /// `NO_WHEEL_EXTENSION`: где висит пустое крепление.
@@ -568,7 +569,9 @@ pub fn on_msg(msg: WheelMsg) {
             e.net = w;
             e.mark = mark;
         }
-        c.wheels.retain(|_, w| w.mark == mark);
+        // Between a mount leaving the world and coming back on a contraption lies a tick without it:
+        // it stays that long, or the wheels blink when a car is put together.
+        c.wheels.retain(|_, w| w.mark + 1 >= mark);
     });
 }
 
