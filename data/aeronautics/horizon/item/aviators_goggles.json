@@ -4,7 +4,8 @@
   "components": {
     "minecraft:equippable": {
       "slot": "head",
-      "equip_sound": "minecraft:item.armor.equip_leather"
+      "equip_sound": "minecraft:item.armor.equip_leather",
+      "asset_id": "aeronautics:aviators_goggles"
     },
     "minecraft:enchantable": {
       "value": 15
