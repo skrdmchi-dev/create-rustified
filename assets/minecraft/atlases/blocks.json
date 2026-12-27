@@ -741,6 +741,14 @@
     {
       "type": "minecraft:single",
       "resource": "minecraft:entity/end_portal/end_portal"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "aeronautics:special/heat_overlay"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "aeronautics:special/lava_still"
     }
   ]
 }

@@ -219,6 +219,7 @@ mod controller;
 mod lectern;
 pub mod api;
 mod balloon;
+mod hotair;
 mod aerosound;
 mod bigcannon;
 mod bigprops;
@@ -3900,6 +3901,7 @@ impl Hooks for Mod {
         symmetry::draw_world(host, &mut *e.draw, e.view.game_time, e.view.partial_tick);
         schematic_ui::preview(e.draw);
         simulated::draw_world(host, &mut *e.draw, e.view.partial_tick);
+        hotair::draw_world(&mut *e.draw, e.view.partial_tick);
         potato::frame(host);
     }
 
@@ -4475,6 +4477,7 @@ impl Hooks for Mod {
     fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
         let p = host.player(event.player);
         if let Some(p) = p { cfg::sync(host, p); }
+        simulated::presets::joined(event.player);
     }
 
     fn block_changed(&self, _level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockChangedEvent) {
@@ -4721,6 +4724,9 @@ impl Hooks for Mod {
     fn level_tick_pre(&self, host: HostSide, event: &mut LevelTickPreEvent) {
         let HostSide::Server(host) = host else { return };
         if level_of(&*host, "minecraft:overworld") == Some(event.level) {
+        }
+        if level_of(&*host, "minecraft:overworld") == Some(event.level) {
+            simulated::presets::tick(host, event.level);
         }
         railway::network::tick(host,event.level);
         sticker::resolve_states(&*host);

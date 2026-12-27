@@ -31,6 +31,7 @@ mod optical;
 pub(crate) mod plunger;
 pub(crate) mod staff;
 pub(crate) mod endsea;
+pub(crate) mod presets;
 mod pointer;
 mod receivers;
 pub(crate) mod sensors;
@@ -390,6 +391,7 @@ pub(crate) fn clear_server() {
     diagram::clear_server();
     plunger::clear_server();
     staff::clear_server();
+    presets::clear_server();
 }
 
 /// `submit_custom_geometry`: the beams of the optical sensors.

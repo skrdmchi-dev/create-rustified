@@ -643,6 +643,7 @@ impl BlockEntityPart for Emitter {
         let given = output(&e.entity.nbt, vent);
         let signal = int(&e.entity.nbt, "SignalStrength") as f32 / 15.0;
         looks(|m| m.entry(e.pos).or_default().tick(if vent && given <= 0.0 { 0.0 } else { signal }));
+        show(&*host, level, pos, &numbers(&e.entity.nbt, INFO));
         let strength = looks(|m| m.get(&e.pos).map_or(0.0, |l| l.intensity.now));
         if given > 0.0 {
             let at = DVec3::from_array(crate::api::bodies::shown((pos.as_dvec3() + 0.5).to_array()));
@@ -835,6 +836,33 @@ impl Look {
     }
 }
 
+/// `ClientBalloon`: the balloon over an emitter, worked out again when its size changes, and now and then.
+fn show(host: &dyn Host, level: LevelRef, pos: IVec3, told: &[f64]) {
+    let (capacity, filled) = (told.first().copied().unwrap_or(0.0), told.get(1).copied().unwrap_or(0.0));
+    let known = crate::hotair::regions(|m| {
+        if capacity <= 0.0 || filled <= 0.05 {
+            m.remove(&pos.to_array());
+            return true;
+        }
+        let Some(r) = m.get_mut(&pos.to_array()) else { return false };
+        r.age += 1;
+        // `getClientPredictedVolume`: what the server says every half second, reached smoothly.
+        r.filled += (filled - r.filled) * 0.1;
+        r.capacity == capacity && r.age < 200
+    });
+    if known {
+        return;
+    }
+    let Some(start) = look_up(host, level, pos) else { return };
+    let mut cell = |p: IVec3| Some(cell_of(&state_at(host, level, p)));
+    let Some(cells) = build(start, start.y + RANGE as i32, &mut cell) else { return };
+    let mut r = crate::hotair::Region::new(cells, capacity, &mut |p| cell(p) == Some(Cell::Airtight));
+    crate::hotair::regions(|m| {
+        r.filled = m.get(&pos.to_array()).map_or(filled, |o| o.filled);
+        m.insert(pos.to_array(), r);
+    });
+}
+
 static LOOKS: Mutex<BTreeMap<[i32; 3], Look>> = Mutex::new(BTreeMap::new());
 
 fn looks<T>(f: impl FnOnce(&mut BTreeMap<[i32; 3], Look>) -> T) -> T {
@@ -843,6 +871,7 @@ fn looks<T>(f: impl FnOnce(&mut BTreeMap<[i32; 3], Look>) -> T) -> T {
 
 pub(crate) fn clear_client() {
     looks(BTreeMap::clear);
+    crate::hotair::regions(BTreeMap::clear);
     *PALETTE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 

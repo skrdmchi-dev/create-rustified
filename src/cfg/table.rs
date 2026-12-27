@@ -260,8 +260,10 @@ pub(crate) const POWERED_TRAIN_TOP_SPEED: Float = Float(174);
 pub(crate) const POWERED_TRAIN_TURNING_TOP_SPEED: Float = Float(175);
 /// trains.poweredTrainStats.poweredTrainAcceleration
 pub(crate) const POWERED_TRAIN_ACCELERATION: Float = Float(176);
+/// client.hotAirRendering (`AeroClient.enableHotAirRendering`)
+pub(crate) const HOT_AIR_RENDERING: Bool = Bool(177);
 
-pub(crate) static VALUES: [AtomicU32; 177] = [
+pub(crate) static VALUES: [AtomicU32; 178] = [
     AtomicU32::new(1),
     AtomicU32::new(1),
     AtomicU32::new(0),
@@ -439,6 +441,7 @@ pub(crate) static VALUES: [AtomicU32; 177] = [
     AtomicU32::new(40.0f32.to_bits()),
     AtomicU32::new(20.0f32.to_bits()),
     AtomicU32::new(3.0f32.to_bits()),
+    AtomicU32::new(1),
 ];
 
 pub(crate) static SPECS: &[Spec] = &[
@@ -619,6 +622,7 @@ pub(crate) static SPECS: &[Spec] = &[
     Spec { kind: Kind::Server, path: &["trains", "poweredTrainStats", "poweredTrainTopSpeed"], ty: Type::Float(40.0, 0.0, f32::MAX), comment: &["[in Blocks/Second]", "The top speed of powered Trains."] },
     Spec { kind: Kind::Server, path: &["trains", "poweredTrainStats", "poweredTrainTurningTopSpeed"], ty: Type::Float(20.0, 0.0, f32::MAX), comment: &["[in Blocks/Second]", "The top speed of powered Trains during a turn."] },
     Spec { kind: Kind::Server, path: &["trains", "poweredTrainStats", "poweredTrainAcceleration"], ty: Type::Float(3.0, 0.0, f32::MAX), comment: &["[in Blocks/Second²]", "The acceleration of powered Trains."] },
+    Spec { kind: Kind::Client, path: &["client", "hotAirRendering"], ty: Type::Bool(true), comment: &["If the wiggly hot air effect inside of balloons should be rendered"] },
 ];
 
 pub(crate) static GROUPS: &[Group] = &[
