@@ -603,6 +603,7 @@ pub(crate) fn applies(host: &dyn ServerHost, level: LevelRef, a: &Attr, s: &Item
         "has_name" => custom_name(host, s) == a.value,
         "book_author" => book_author(host, s) == a.value,
         "book_copy" => a.value.parse::<i32>().is_ok_and(|g| book_generation(host, s) == g),
+        k if crate::blockprops::ATTRIBUTES.contains(&k) => crate::blockprops::applies(host, k, &a.value, s),
         k => singleton(host, level, k, s),
     }
 }
@@ -648,6 +649,11 @@ pub(crate) fn all_attributes(host: &dyn ServerHost, level: LevelRef, s: &ItemSta
     let generation = book_generation(host, s);
     if generation >= 0 {
         out.push(at("book_copy", generation.to_string()));
+    }
+    for k in crate::blockprops::ATTRIBUTES {
+        if let Some(v) = crate::blockprops::attribute(host, k, s) {
+            out.push(at(k, v));
+        }
     }
     out
 }
@@ -706,7 +712,7 @@ pub(crate) fn format_attr(host: &dyn ClientHost, a: &Attr, inverted: bool) -> St
             };
             (k.into(), String::new())
         }
-        k => (k.into(), String::new()),
+        k => (k.into(), a.value.clone()),
     };
     let full = format!("create.item_attributes.{key}{}", if inverted { ".inverted" } else { "" });
     tr(host, &full).replace("%1$s", &param).replace("%s", &param)

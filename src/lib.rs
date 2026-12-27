@@ -96,6 +96,7 @@ mod advancements;
 pub mod manual_application;
 mod super_glue;
 mod symsail;
+mod blockprops;
 mod assembler;
 mod glue_removal;
 mod honey;
@@ -3897,8 +3898,13 @@ impl Hooks for Mod {
         }
     }
 
+    fn music(&self, h: &dyn ClientHost, e: &mut mod_api::MusicEvent<'_>) {
+        blockprops::music(h, e.music);
+    }
+
     fn render_tooltip_gather_components(&self, h: &dyn ClientHost, e: &mut mod_api::RenderTooltipGatherComponentsEvent<'_>) -> Flow {
         item_tips::gather(h, e);
+        blockprops::tooltip(h, e);
         ponder_hover::tooltip(h, e);
         Flow::Continue
     }

@@ -67,6 +67,7 @@ impl View {
         let suffix = match self.st.reading.kind {
             Kind::Unsupported => return String::new(),
             Kind::Fluid => "buckets",
+            Kind::Rope => return host.translate("simulated.gui.threshold_switch.rope_winch_length").unwrap_or_default().replace("%1$s", &n.to_string()),
             Kind::Pulley => return arg(host, "gui.threshold_switch.pulley_y_level", &[&n.to_string()]),
             Kind::Items if self.st.stacks => "stacks",
             Kind::Items => "items",
