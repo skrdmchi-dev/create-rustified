@@ -96,13 +96,22 @@ pub(crate) fn resolve(h:&dyn ClientHost) {
 
 // Same breathing amplitude as the original preview; let a little more of
 // the surface behind it show through. Only the placement pipeline sees this.
-fn preview_color(white: u8) -> u32 {
-    let alpha = 184 + 2 * u32::from(white.min(8));
-    (alpha << 24) | 0x00ff_ffff
+/// `TransparentGhostBlockRenderer`: призрак чуть меньше блока.
+pub(super) const SCALE: f32 = 0.85;
+
+/// `GhostBlocks.getBreathingAlpha` × 0.75 в момент `ms`: белый с прозрачностью.
+pub(super) fn breathing(ms: u128) -> u32 {
+    let at = (ms % 2500) as f64 / 2500.0 * std::f64::consts::TAU;
+    let alpha = (0.55 - 0.2 * at.cos()) * 0.75;
+    ((alpha * 255.0) as u32) << 24 | 0x00ff_ffff
+}
+
+pub(super) fn now() -> u32 {
+    breathing(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis()))
 }
 
 pub(super) fn draw(out:&mut dyn WorldDrawContext,name:&str,frame:&(DVec3,[DVec3;3]),pos:IVec3,
-                   x:i32,y:i32,white:u8,camera:DVec3) -> bool {
+                   x:i32,y:i32,camera:DVec3) -> bool {
     let guard=CACHE.lock().unwrap_or_else(|e|e.into_inner());
     let Some(resources)=guard.as_ref() else {return false};
     let Some((_,faces))=resources.models.iter().find(|(path,_)|path==name) else {return false};
@@ -114,9 +123,9 @@ pub(super) fn draw(out:&mut dyn WorldDrawContext,name:&str,frame:&(DVec3,[DVec3;
         frame.1[0]*r[0]+frame.1[1]*r[1]+frame.1[2]*r[2]
     };
     let mut batch=Vec::with_capacity(faces.len());
-    let color = preview_color(white);
+    let color = now();
     for face in faces {
-        let points=face.corners.map(|v|center+rotate(v));
+        let points=face.corners.map(|v|center+rotate(v.map(|x| x*SCALE)));
         let n=rotate(face.normal);
         if n.dot(camera-points[0])<=0. { continue; }
         let depth=points.iter().map(|p|p.distance_squared(camera)).sum::<f64>();
@@ -149,11 +158,8 @@ fn placement_preview_resolves_original_faces() {
 
 #[cfg(test)]
 #[test]
-fn placement_opacity_preserves_texture_rgb_and_pulse() {
-    for white in 2..=8 {
-        let argb = preview_color(white);
-        assert_eq!(argb & 0x00ff_ffff, 0x00ff_ffff);
-        assert_eq!(argb >> 24, 188 + 2 * u32::from(white - 2));
-    }
-    assert_eq!(preview_color(u8::MAX), preview_color(8));
+fn ghost_breathes_like_catnip() {
+    assert_eq!(breathing(0) >> 24, 66);
+    assert_eq!(breathing(1250) >> 24, 143);
+    assert_eq!(breathing(2500), breathing(0));
 }
