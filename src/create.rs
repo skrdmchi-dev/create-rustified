@@ -765,6 +765,7 @@ impl BlockEntityPart for Kinetic {
                 b if crate::backtank::is_tank(b) => Some(crate::backtank::be_tick(host, &dim.to_owned(), level, pos, &s, &mut e.entity.nbt)),
                 crate::fluids::VALVE => Some(crate::valve::valve_tick(host, &dim.to_owned(), pos, &s, &mut e.entity.nbt)),
                 b if crate::valve::is_handle(b) => Some(crate::valve::handle_tick(host, &dim.to_owned(), pos, &mut e.entity.nbt)),
+                "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" => Some(crate::propellers::be_tick(dim, pos, &mut e.entity.nbt)),
                 crate::wheel::MOUNT => Some(crate::wheel::be_tick(dim, pos, &mut e.entity.nbt)),
                 crate::chainconv::CONVEYOR => Some(crate::chainconv::be_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt)),
                 crate::crushing::WHEEL => {
