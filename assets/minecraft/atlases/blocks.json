@@ -26,6 +26,10 @@
     },
     {
       "type": "minecraft:single",
+      "resource": "aeronautics:models/armor/aviators_goggles_layer_1"
+    },
+    {
+      "type": "minecraft:single",
       "resource": "create:models/armor/cardboard_layer_2"
     },
     {

@@ -193,6 +193,8 @@ struct Spin {
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Smart {
+    /// Ticks a loaded one may still wait for its shaft to turn again.
+    wait: u8,
     rpm: f64,
     age: u8,
 }
@@ -382,8 +384,13 @@ impl BlockEntityPart for Machine {
             let goal = f64::from(crate::api::kinetics::speed(&*host, e.pos));
             let mut all = worlds();
             let saved = numbers(nbt, RATE).first().copied().unwrap_or(0.0);
-            let s = all.entry(dim).or_default().smart.entry(e.pos).or_insert_with(|| Smart { rpm: saved, ..Smart::default() });
-            s.rpm = ease(s.rpm, goal);
+            let s = all.entry(dim).or_default().smart.entry(e.pos).or_insert_with(|| Smart { rpm: saved, wait: 20, ..Smart::default() });
+            if goal == 0.0 && s.wait > 0 {
+                s.wait -= 1;
+            } else {
+                s.wait = 0;
+                s.rpm = ease(s.rpm, goal);
+            }
             s.age = 0;
             if (s.rpm - saved).abs() >= 0.005 {
                 nbt.insert(RATE.into(), list(&[s.rpm]));
