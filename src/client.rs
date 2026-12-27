@@ -1677,6 +1677,11 @@ pub fn seated_render_feet(anchor: u32, offset: f64, world_alpha: f64) -> Option<
     with(|st| seated_frame_in(st, anchor, offset, world_alpha))
 }
 
+/// `sable$getTrackingSubLevel`: is the player on any contraption.
+pub fn riding_any() -> bool {
+    with(|st| !st.riding.is_empty())
+}
+
 /// Стоит ли игрок на этом теле.
 pub fn rides(body: u64) -> bool {
     with(|st| st.riding.contains(&body))

@@ -87,6 +87,11 @@ pub(crate) fn clear_server() {
     *SERVER.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// `getCurrentExtension` of the rope this winch holds.
+pub(crate) fn length_at(dim: &str, owner: IVec3) -> f64 {
+    with(|s| s.ropes.get(&(dim.to_owned(), owner)).map_or(0.0, |r| r.length))
+}
+
 fn rope_key(dim: &str, owner: IVec3) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
