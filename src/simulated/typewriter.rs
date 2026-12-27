@@ -254,7 +254,7 @@ fn press(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3, code
 
 fn text(data: &Compound) -> String {
     match data.get(&TYPED.into()) {
-        Some(Tag::String(s)) => s.to_string_lossy().into_owned(),
+        Some(Tag::String(s)) => s.to_string_lossy().to_string(),
         _ => String::new(),
     }
 }
@@ -335,7 +335,7 @@ pub(super) fn tick(t: &mut Ticked<'_>) {
     let on = uses(|m| m.contains_key(&cell));
     if State::new(t.state).is("powered") != on {
         let s = t.state.replace(if on { "powered=false" } else { "powered=true" }, if on { "powered=true" } else { "powered=false" });
-        set_state(t.host, t.level, t.pos, &s, BlockUpdateFlags::ALL);
+        set_state(t.host, t.level, t.pos, &s, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS);
     }
 }
 
@@ -365,7 +365,7 @@ pub(super) fn broken(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], 
         && (bound || custom_name(&data).is_some())
         && let Some(stack) = clone(&*host, &data)
     {
-        let _ = level.drop_stack(host, (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(), stack);
+        let _ = level.spawn_item(host, f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5, stack, 10);
     }
 }
 
@@ -669,7 +669,7 @@ impl mod_api::ItemPart for Item {
         if count > 0 {
             let mut gold = mod_api::text::TextStyle::default();
             gold.color = Some("gold".to_owned());
-            e.lines.push(Text::translate("simulated.linked_typewriter.key_count", vec![Text::literal(count.to_string())]).with_style(gold));
+            e.lines.push((Text::translate("simulated.linked_typewriter.key_count", vec![Text::literal(count.to_string())]).with_style(gold), 0xFFFF_AA00));
         }
     }
 
@@ -698,7 +698,7 @@ impl mod_api::ItemPart for Item {
 
 pub(super) fn register(r: &mut dyn Registrar) {
     for m in [KEY, SPACEBAR] {
-        crate::api::kinetics::model(m);
+        crate::api::draw::load_model(m);
     }
     let k = r.item_key(ID);
     r.item_part(k, Item);

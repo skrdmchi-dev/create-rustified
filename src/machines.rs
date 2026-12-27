@@ -581,7 +581,11 @@ pub(crate) fn prepare(host: &mut dyn ServerHost, dim: &str, level: LevelRef, nod
         create::set_state_pub(host, dim, p.to_array(), &state);
     }
     for (p, in_use) in sounds {
-        play(host, level, "create:cranking", wpoint(bodies, p, DVec3::splat(0.5)), in_use as f32 / 2.5, 0.65 + (10 - in_use) as f32 / 10.0);
+        // `CRANKING`: two sounds, each with its own share of the volume and pitch.
+        let (volume, pitch) = (in_use as f32 / 2.5, 0.65 + (10 - in_use) as f32 / 10.0);
+        for (sound, share) in [("create:cranking", 0.075), ("create:cranking_compounded_1", 0.025)] {
+            play(host, level, sound, wpoint(bodies, p, DVec3::splat(0.5)), volume * share, pitch * 0.5);
+        }
     }
 }
 
