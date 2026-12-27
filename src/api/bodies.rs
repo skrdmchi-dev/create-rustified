@@ -135,6 +135,11 @@ impl Bodies<'_> {
         self.world.scene.apply_angular_impulse(body, DVec3::from_array(impulse) * SABLE_MASS);
     }
 
+    /// The body right under someone's feet.
+    pub(crate) fn standing(&self, feet: [f64; 3]) -> Option<u64> {
+        self.world.scene.body_at(DVec3::from_array(feet) - DVec3::Y * 0.2)
+    }
+
     /// A point of the body's own grid in the world.
     pub(crate) fn local_to_world(&self, body: u64, point: [f64; 3]) -> Option<[f64; 3]> {
         Some(self.world.scene.pose(body)?.to_world(DVec3::from_array(point)).to_array())

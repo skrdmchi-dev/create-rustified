@@ -1678,6 +1678,11 @@ pub fn seated_render_feet(anchor: u32, offset: f64, world_alpha: f64) -> Option<
 }
 
 /// Стоит ли игрок на этом теле.
+/// The cells of every contraption that is shown.
+pub(crate) fn all_cells() -> Vec<(u64, Vec<IVec3>)> {
+    with(|st| st.looks.iter().map(|(id, cells)| (*id, cells.keys().copied().collect())).collect())
+}
+
 pub fn rides(body: u64) -> bool {
     with(|st| st.riding.contains(&body))
 }

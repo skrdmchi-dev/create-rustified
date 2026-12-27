@@ -1076,6 +1076,26 @@ impl Scene {
         }
     }
 
+    /// `EndSeaPhysics`: from `start` down the void holds with one gravity for each block of depth, and brakes.
+    pub fn end_sea(&mut self, id: u64, dt: f64, start: f64) {
+        let gravity = self.world.gravity;
+        let Some(b) = self.bodies.get(&id).filter(|b| !b.carried && b.track.is_none()) else { return };
+        let Some(rb) = self.world.bodies.get_mut(b.handle) else { return };
+        let depth = start - rb.center_of_mass().y;
+        if depth < 0.0 || rb.is_sleeping() || !rb.is_dynamic() {
+            return;
+        }
+        let (v, w) = (rb.linvel(), rb.angvel());
+        let (lift, drag) = (-gravity * depth * dt, -v * (3.5 * dt));
+        rb.set_linvel(v + lift + drag, true);
+        rb.set_angvel(w * (1.0 - 3.0 * dt), true);
+        let mass = rb.mass();
+        if let Some(pose) = self.pose(id) {
+            let show = |group, force: DVec3| PointForce { group, at: pose.com_local, force: pose.rotation.inverse() * force, brief: false };
+            self.note(id, [show(ForceGroup::Levitation, lift * mass), show(ForceGroup::Drag, drag * mass)]);
+        }
+    }
+
     pub fn weightless(&mut self, id: u64, on: bool) {
         let Some(b) = self.bodies.get(&id).filter(|b| !b.carried) else { return };
         if let Some(rb) = self.world.bodies.get_mut(b.handle) {

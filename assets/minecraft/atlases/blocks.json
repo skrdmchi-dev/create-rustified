@@ -737,6 +737,10 @@
     {
       "type": "minecraft:single",
       "resource": "create:special/checkerboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:entity/end_portal"
     }
   ]
 }

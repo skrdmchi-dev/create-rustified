@@ -1431,6 +1431,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         wheel::physics_substep(scene, dim, dt, &mut friction);
         spring::physics_substep(scene, dim, dt);
         docking::physics_substep(scene, dim, dt);
+        simulated::endsea::physics_substep(scene, dim, dt);
     }));
     prof("physics (rapier)", ts);
     for id in fell {

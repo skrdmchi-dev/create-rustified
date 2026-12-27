@@ -30,6 +30,7 @@ pub(crate) mod nameplate;
 mod optical;
 pub(crate) mod plunger;
 pub(crate) mod staff;
+pub(crate) mod endsea;
 mod pointer;
 mod receivers;
 pub(crate) mod sensors;
@@ -363,6 +364,7 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
     diagram::client_tick(host);
     plunger::client_tick(host);
     staff::client_tick(host);
+    endsea::client_tick();
 }
 
 pub(crate) fn client_clear() {
@@ -395,6 +397,7 @@ pub(crate) fn draw_world(host: &dyn ClientHost, draw: &mut dyn mod_api::WorldDra
     optical::draw_world(draw, partial);
     plunger::draw_world(host, draw, partial);
     staff::draw_world(host, draw, partial);
+    endsea::draw_world(host, draw, partial);
 }
 
 /// `Quaternion` of `Direction.getRotation` as turns about the middle of the block: a model made facing
@@ -860,6 +863,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     diagram::register(r);
     plunger::register(r);
     staff::register(r);
+    endsea::register(r);
     weights();
 }
 

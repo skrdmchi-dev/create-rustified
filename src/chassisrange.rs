@@ -6,20 +6,22 @@ use crate::create_outlines::{Prism, draw_prisms, opacity};
 use mod_api::{ClientHost, Identifier, LivingRef, PipelineBlend, PipelineQuad, PipelineTexture, RenderPipeline, RenderPipelineRef, WorldDepth, WorldDrawContext};
 
 /// Текстуры граней рамок (`AllSpecialTextures`): имя конвейера и спрайт.
-const TEXTURES: [(&str, &str); 5] = [
+const TEXTURES: [(&str, &str); 6] = [
     ("physblock:chassis_range", "create:special/highlighted_checkerboard"),
     ("physblock:glue_faces", "create:special/glue"),
     ("physblock:honey_faces", "simulated:special/honey_glue"),
     ("physblock:staff_faces", "create:special/checkerboard"),
     ("physblock:staff_lock", "simulated:gui/lock"),
+    ("physblock:end_sea", "minecraft:entity/end_portal"),
 ];
 pub(crate) const CHECKER: usize = 0;
 pub(crate) const GLUE: usize = 1;
 pub(crate) const HONEY: usize = 2;
 pub(crate) const PLAIN_CHECKER: usize = 3;
 const LOCK: usize = 4;
+const SEA: usize = 5;
 const DISPLAY_TIME: i32 = 200;
-static PIPELINES: Mutex<[Option<RenderPipelineRef>; 5]> = Mutex::new([None; 5]);
+static PIPELINES: Mutex<[Option<RenderPipelineRef>; 6]> = Mutex::new([None; 6]);
 
 pub(crate) fn register(event: &mut mod_api::RegisterRenderPipelinesEvent<'_>) {
     for (i, (id, texture)) in TEXTURES.into_iter().enumerate() {
@@ -27,7 +29,7 @@ pub(crate) fn register(event: &mut mod_api::RegisterRenderPipelinesEvent<'_>) {
         let depth = if i == LOCK { WorldDepth::ThroughWalls } else { WorldDepth::Tested };
         let id = Identifier::parse(id).unwrap();
         event.pipelines.push(
-            RenderPipeline::new(id.clone(), id, PipelineBlend::Translucent, depth)
+            RenderPipeline::new(id.clone(), id, if i == SEA { PipelineBlend::Additive } else { PipelineBlend::Translucent }, depth)
                 .textured(PipelineTexture::Sprite(Identifier::parse(texture).unwrap()))
                 .optional(),
         );
@@ -37,6 +39,16 @@ pub(crate) fn register(event: &mut mod_api::RegisterRenderPipelinesEvent<'_>) {
 pub(crate) fn resolve(host: &dyn ClientHost) {
     *PIPELINES.lock().unwrap_or_else(|e| e.into_inner()) =
         TEXTURES.map(|(id, _)| host.render_assets().render_pipeline(&Identifier::parse(id).unwrap()).ok());
+}
+
+/// The layers of the End sea.
+pub(crate) fn sea(draw: &mut dyn WorldDrawContext, quads: &[PipelineQuad]) {
+    if let Some(pipeline) = PIPELINES.lock().unwrap_or_else(|e| e.into_inner())[SEA].filter(|_| !quads.is_empty())
+        && let Err(e) = draw.pipeline_quads(pipeline, quads)
+    {
+        static TOLD: std::sync::Once = std::sync::Once::new();
+        TOLD.call_once(|| eprintln!("physblock: end sea not drawn: {e:?}"));
+    }
 }
 
 /// `renderAllLocks`: the sign of a lock, a block wide, facing the camera.
