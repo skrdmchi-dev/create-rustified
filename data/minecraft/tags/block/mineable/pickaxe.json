@@ -559,6 +559,8 @@
     "simulated:paired_docking_connector",
     "simulated:steering_wheel",
     "simulated:auger_shaft",
-    "simulated:auger_cog"
+    "simulated:auger_cog",
+    "offroad:borehead_bearing",
+    "offroad:rockcutting_wheel"
   ]
 }

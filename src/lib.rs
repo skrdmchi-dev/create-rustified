@@ -230,6 +230,7 @@ mod displaylink;
 mod nixie;
 mod frogport;
 mod auger;
+mod borehead;
 mod docking;
 mod merging_glue;
 mod spring;
@@ -4244,7 +4245,7 @@ impl Hooks for Mod {
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
-        spring::client::clear(); docking::client::clear(); merging_glue::client::clear(); steering::client_clear();
+        spring::client::clear(); docking::client::clear(); merging_glue::client::clear(); steering::client_clear(); borehead::client_clear();
         assembler::client::clear();
         api::hold::clear();
         railway::curve_break::clear();
@@ -4325,7 +4326,7 @@ impl Hooks for Mod {
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
-        spring::client::clear(); docking::client::clear(); merging_glue::client::clear(); steering::client_clear();
+        spring::client::clear(); docking::client::clear(); merging_glue::client::clear(); steering::client_clear(); borehead::client_clear();
         assembler::client::clear();
         api::hold::clear();
         railway::curve_break::clear();
@@ -5248,6 +5249,7 @@ impl Hooks for Mod {
         docking::clear_server();
         merging_glue::clear_server();
         auger::clear_server();
+        borehead::clear_server();
         steering::clear();
         frogport::clear_server();
         chainpkg::clear_server();

@@ -1484,6 +1484,14 @@ pub(crate) fn bearing_child(body: u64, cell: IVec3) -> Option<u64> {
     with(|k| k.bearings.get(&(body, cell)).map(|b| b.0))
 }
 
+/// Клиент: подшипник, который вращает тело `body`: его ключ, клетка тела перед ним и куда он смотрит.
+pub(crate) fn bearing_of(body: u64) -> Option<((u64, IVec3), IVec3, IVec3)> {
+    with(|k| {
+        let f = *k.turning.get(&body)?;
+        k.bearings.iter().find(|(_, b)| b.0 == body).map(|(key, b)| (*key, b.1, f))
+    })
+}
+
 /// Клиент: стоит ли блок `pos` на постройке механизма Create.
 pub(crate) fn client_rides(pos: IVec3) -> bool {
     let (body, _) = client_key(pos);

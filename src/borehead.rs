@@ -488,7 +488,7 @@ struct Hold {
 }
 
 impl Hold {
-    fn find(&self, host: &mut dyn ServerHost, index: usize) -> Option<(Box<dyn ResourceHandler<ItemResource>>, usize)> {
+    fn find(&self, host: &mut dyn ServerHost, index: usize) -> Option<(mod_api::Capability<dyn ResourceHandler<ItemResource>>, usize)> {
         let level = level_of(&*host, &self.dim)?;
         let mut i = index;
         for c in drills(|d| d.get(&(self.dim.clone(), self.at)).map(|d| d.stores.clone()))? {

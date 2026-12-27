@@ -525,6 +525,11 @@ impl Search<'_> {
                         push(&mut frontier, &mut queued, seen, pos + f);
                     }
                 }
+                crate::borehead::ID => {
+                    if let Some(f) = facing(&state) {
+                        push(&mut frontier, &mut queued, seen, pos + f);
+                    }
+                }
                 bearing::PULLEY => {
                     // Канат и магнит едут с ним; то, что под ними, — тоже.
                     let mut q = pos;

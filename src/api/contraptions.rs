@@ -121,8 +121,10 @@ pub struct ActorContext<'a> {
     pub facing: [f64; 3],
     /// Перемещение рабочей точки за тик, в блоках.
     pub motion: [f64; 3],
+    /// Подшипник или другой механизм Create, который везёт постройку.
+    pub bearing: Option<[i32; 3]>,
     stall: bool,
-    cells: &'a [IVec3],
+    pub(crate) cells: &'a [IVec3],
     carts: &'a [u128],
 }
 
@@ -203,6 +205,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &crate::LevelWorld, 
                 point: point.to_array(),
                 facing: facing.to_array(),
                 motion: motion.to_array(),
+                bearing: sub.bearing.map(|b| b.0.to_array()),
                 stall: false,
                 cells,
                 carts,

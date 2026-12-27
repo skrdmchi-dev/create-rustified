@@ -6,7 +6,7 @@
     "occludes": false,
     "requires_tool": false,
     "map_color": 34,
-    "sounds": "minecraft:wood"
+    "sounds": "minecraft:oak_planks"
   },
   "state_properties": {
     "facing": {
