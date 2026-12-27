@@ -4,9 +4,9 @@
 use super::*;
 use mod_api::{Identifier, PlayerRef};
 
-/// `awardTo`; `name` is the file in `data/simulated/advancement`.
+/// `awardTo`; `name` is the file in `data/simulated/advancement`, or an id of another namespace.
 pub(crate) fn award(host: &mut dyn ServerHost, player: PlayerRef, name: &str) {
-    if let Ok(id) = Identifier::parse(&format!("simulated:{name}")) {
+    if let Ok(id) = Identifier::parse(&if name.contains(':') { name.to_owned() } else { format!("simulated:{name}") }) {
         let _ = player.award_advancement(host, &id, Some("0"));
     }
 }

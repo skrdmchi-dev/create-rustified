@@ -59,6 +59,7 @@ fn wind<'a>(n: &Node, pos: IVec3, rpm: f64, layers: &'a [airflow::Layer]) -> Flo
 
 /// Тяга винтов на телах и ветер за всеми винтами.
 pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim: &str, level: LevelRef, nodes: &HashMap<IVec3, Node>, speeds: &HashMap<IVec3, f64>, on_body: &HashMap<IVec3, (u64, IVec3)>) {
+    let mut started = Vec::new();
     let list: Vec<(IVec3, f64)> = {
         let mut all = SERVER.lock().unwrap_or_else(|e| e.into_inner());
         let old = all.remove(dim).unwrap_or_default();
@@ -67,10 +68,15 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
             .filter(|(_, n)| matches!(n.kind, Kind::Propeller { .. }))
             .map(|(p, _)| (p.to_array(), old.get(&p.to_array()).map_or(f64::NAN, |v| ease(*v, speeds.get(p).copied().unwrap_or(0.0)))))
             .collect();
+        // `onSpeedChanged` of a propeller at rest.
+        started.extend(now.iter().filter(|(p, v)| v.abs() >= 0.005 && old.get(*p).is_some_and(|o| o.abs() < 0.005)).map(|(p, _)| IVec3::from_array(*p)));
         let list = now.iter().filter(|(_, v)| !v.is_nan()).map(|(p, v)| (IVec3::from_array(*p), *v)).collect();
         all.insert(dim.to_owned(), now);
         list
     };
+    for p in started {
+        crate::simulated::awards::nearby(host, level, p, "aeronautics:for_every_action", 10.0);
+    }
     for (p, rpm) in list {
         if rpm.abs() <= STILL {
             continue;

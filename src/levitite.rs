@@ -228,6 +228,8 @@ fn harden(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, kind: Kind) {
     }
     let _ = level.play_sound(host, "aeronautics:fluid.levitite_blend.crystallize", (pos.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, 1.0, 1.0);
     puff(host, level, pos, Some(kind), 30);
+    let name = if matches!(kind, Kind::Soul) { "aeronautics:now_available_in_pink" } else { "aeronautics:unidentified_floating_object" };
+    crate::simulated::awards::nearby(host, level, pos, name, 10.0);
 }
 
 /// `LevititeClientCatalyzerHandler` and its packet: fire used on the blend itself. `true` — the
