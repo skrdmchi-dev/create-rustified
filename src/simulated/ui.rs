@@ -68,6 +68,7 @@ fn message(v: &View) -> UiMsg {
 }
 
 pub(crate) fn closing() {
+    diagram_ui::closing();
     let mut u = state();
     if let Some(v) = u.view.take() {
         u.out.push(message(&v));
@@ -207,6 +208,9 @@ pub(crate) fn scroll(host: &dyn ClientHost, m: [f32; 2], dy: f64) -> bool {
 }
 
 pub(crate) fn mouse(host: &dyn ClientHost, m: [f32; 2], button: i32, up: bool) -> bool {
+    if diagram_ui::mouse(host, m, button, !up) {
+        return true;
+    }
     let mut u = state();
     let Some(v) = &mut u.view else { return false };
     let origin = v.origin;
@@ -248,6 +252,9 @@ fn keep_short(host: &dyn ClientHost, line: &mut Address, old: Address) {
 }
 
 pub(crate) fn key(host: &dyn ClientHost, k: &str, mods: u32) -> bool {
+    if k == "key.keyboard.e" && diagram_ui::close() {
+        return true;
+    }
     let mut u = state();
     if u.view.is_none() || k == "key.keyboard.escape" {
         return false;
@@ -278,6 +285,7 @@ fn drag(value: &mut [f32; 2], held: usize, at: f32, both: bool) -> bool {
 }
 
 pub(crate) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32; 2]) {
+    diagram_ui::render(host, draw, m);
     let mut u = state();
     let Some(v) = &mut u.view else { return };
     let [w, h] = draw.size();

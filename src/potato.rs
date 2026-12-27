@@ -217,11 +217,11 @@ fn is_cannon(host: &dyn Host, stack: Option<&ItemStack>) -> bool {
     stack.is_some_and(|s| s.item().id(host).as_str() == CANNON)
 }
 
-fn other(hand: Hand) -> Hand {
+pub(crate) fn other(hand: Hand) -> Hand {
     if hand == Hand::Main { Hand::Off } else { Hand::Main }
 }
 
-fn slot_of(hand: Hand) -> EquipmentSlot {
+pub(crate) fn slot_of(hand: Hand) -> EquipmentSlot {
     if hand == Hand::Main { EquipmentSlot::MainHand } else { EquipmentSlot::OffHand }
 }
 
@@ -275,7 +275,7 @@ pub(crate) fn enchant_level(stack: &ItemStack, id: &str) -> i32 {
 // ───────────────────────── геометрия ─────────────────────────
 
 /// `ShootableGadgetItemMethods.getGunBarrelVec`.
-fn barrel_vec(eye: DVec3, yaw: f32, pitch: f32, flip: f64, v: DVec3) -> DVec3 {
+pub(crate) fn barrel_vec(eye: DVec3, yaw: f32, pitch: f32, flip: f64, v: DVec3) -> DVec3 {
     let yaw = yaw as f64 / -180.0 * std::f64::consts::PI;
     let pitch = pitch as f64 / -180.0 * std::f64::consts::PI;
     let p = DVec3::new(flip * v.x, v.y, v.z);
@@ -474,17 +474,15 @@ pub(crate) fn launch(host: &mut dyn ServerHost, dim: &str, at: DVec3, motion: DV
     }
 }
 
-/// `PotatoCannonItem.use` на сервере.
-fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemStack) -> Option<InteractionResult> {
-    let ent = player.entity();
-    let living = LivingRef::new(ent);
+/// `ShootableGadgetItemMethods.shouldSwap`: is it the other hand's turn, where there are two of `gun`.
+pub(crate) fn should_swap(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemStack, gun: &str) -> bool {
+    let living = LivingRef::new(player.entity());
     let mut held = held.clone();
-    // `ShootableGadgetItemMethods.shouldSwap`.
     let main = hand == Hand::Main;
     let is_swap = crate::package::own(&held, SHAPER_SWAP).is_some();
-    let gun_in_other = is_cannon(&*host, living.hand_item(&*host, other(hand)).as_ref());
+    let gun_in_other = living.hand_item(&*host, other(hand)).is_some_and(|s| s.item().id(&*host).as_str() == gun);
     if main && is_swap && gun_in_other {
-        return Some(InteractionResult::Fail);
+        return true;
     }
     if main && !is_swap && gun_in_other {
         crate::package::set_component(&mut held, SHAPER_SWAP, Some(Tag::Compound(Compound::new())));
@@ -498,8 +496,20 @@ fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemSta
             let _ = living.set_hand_item(host, Hand::Main, Some(m));
         }
     }
-    let _ = living.set_hand_item(host, hand, Some(held.clone()));
+    let _ = living.set_hand_item(host, hand, Some(held));
+    false
+}
 
+/// `PotatoCannonItem.use` на сервере.
+fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemStack) -> Option<InteractionResult> {
+    let ent = player.entity();
+    let living = LivingRef::new(ent);
+    let gun_in_other = is_cannon(&*host, living.hand_item(&*host, other(hand)).as_ref());
+    if should_swap(host, player, hand, held, CANNON) {
+        return Some(InteractionResult::Fail);
+    }
+    let main = hand == Hand::Main;
+    let held = living.hand_item(&*host, hand)?;
     let Some((ammo_stack, ti, from)) = ammo(&*host, player) else { return None };
     let ty = TYPES[ti];
     let level = ent.level(&*host)?;
@@ -1161,7 +1171,11 @@ pub(crate) fn on_hit(msg: HitMsg) {
 
 static AIR: OnceLock<mod_api::ParticleKey> = OnceLock::new();
 
-fn right_hand(host: &dyn ClientHost, main: bool) -> bool {
+pub(crate) fn air() -> Option<mod_api::ParticleKey> {
+    AIR.get().copied()
+}
+
+pub(crate) fn right_hand(host: &dyn ClientHost, main: bool) -> bool {
     main != host.gui_options().main_hand_left
 }
 

@@ -1723,6 +1723,11 @@ pub fn frame_pose(id: u64, partial: f64) -> Option<BodyPose> {
     with(|st| st.bodies.get(&id).and_then(|b| frame_pose_of(b, partial)))
 }
 
+/// The blocks of a body as it is seen, and what changes when they do.
+pub(crate) fn seen_cells(id: u64) -> Option<(u64, Vec<(IVec3, Arc<str>)>)> {
+    with(|st| st.looks.get(&id).map(|c| (c.version, c.iter().map(|(&p, v)| (p, v.state.clone())).collect())))
+}
+
 pub(crate) fn rail_model_cells(id:u64)->Vec<(IVec3,Arc<str>)>{
  with(|st|st.looks.get(&id).into_iter().flatten().filter(|(_,v)| { let id=crate::kinetics::block_of(&v.state); crate::sliding_doors::is_door(id) || id==crate::railway::train::controls::ID }).map(|(&p,v)|(p,v.state.clone())).collect())
 }

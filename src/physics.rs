@@ -319,6 +319,60 @@ pub struct Scene {
     aligns: HashMap<u64, (RigidBodyHandle, ImpulseJointHandle)>,
     /// Удары за последний шаг.
     hooks: ImpactHooks,
+    /// Forces of the bodies a Contraption Diagram looks at, since [`Scene::take_forces`].
+    forces: HashMap<u64, Vec<PointForce>>,
+}
+
+/// `ForceGroups` of Sable, in its order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ForceGroup {
+    Gravity,
+    Drag,
+    Levitation,
+    BalloonLift,
+    Propulsion,
+    Lift,
+    Magnetic,
+}
+
+/// A force on a body, in its own grid and in pixel newtons.
+#[derive(Clone, Copy, Debug)]
+pub struct PointForce {
+    pub group: ForceGroup,
+    pub at: DVec3,
+    pub force: DVec3,
+    /// Worked out anew in every part of a tick.
+    pub brief: bool,
+}
+
+/// Which cells touch each other: a number for each cell, the same for all of one heap.
+fn heaps(cells: &[IVec3]) -> Vec<usize> {
+    let at: HashMap<IVec3, usize> = cells.iter().enumerate().map(|(i, c)| (*c, i)).collect();
+    let mut heap = vec![usize::MAX; cells.len()];
+    for i in 0..cells.len() {
+        let mut next = vec![i];
+        while let Some(n) = next.pop() {
+            if heap[n] != usize::MAX {
+                continue;
+            }
+            heap[n] = i;
+            let sides = [IVec3::X, IVec3::Y, IVec3::Z].into_iter().flat_map(|a| [a, -a]);
+            next.extend(sides.filter_map(|d| at.get(&(cells[n] + d)).copied()));
+        }
+    }
+    heap
+}
+
+/// `LiftProviderGroup`: the forces of touching blocks as one, at their weighted middle.
+fn gathered(cells: &[IVec3], forces: &[DVec3]) -> Vec<(DVec3, DVec3)> {
+    let mut sums: HashMap<usize, (DVec3, DVec3, f64)> = HashMap::new();
+    for ((heap, cell), f) in heaps(cells).into_iter().zip(cells).zip(forces) {
+        let s = sums.entry(heap).or_default();
+        s.0 += *f;
+        s.1 += (cell.as_dvec3() + 0.5) * f.length();
+        s.2 += f.length();
+    }
+    sums.into_values().filter(|s| s.0.length_squared() >= 1e-6 && s.2 > 0.0).map(|s| (s.1 / s.2, s.0)).collect()
 }
 
 /// Верёвка между двумя телами, телом и миром или двумя точками мира — как в Sable
@@ -460,6 +514,39 @@ impl Scene {
             ropes: HashMap::new(),
             aligns: HashMap::new(),
             hooks: ImpactHooks::default(),
+            forces: HashMap::new(),
+        }
+    }
+
+    /// Record the forces on a body until [`take_forces`](Self::take_forces).
+    pub fn watch_forces(&mut self, id: u64) {
+        self.forces.entry(id).or_default();
+    }
+
+    pub fn take_forces(&mut self, id: u64) -> Vec<PointForce> {
+        self.forces.remove(&id).unwrap_or_default()
+    }
+
+    pub fn watches_forces(&self, id: u64) -> bool {
+        self.forces.contains_key(&id)
+    }
+
+    /// `applyAndRecordPointForce`: an impulse over `dt` that a diagram shows.
+    pub fn apply_named_impulse(&mut self, group: ForceGroup, id: u64, impulse: DVec3, point: DVec3, dt: f64) {
+        self.note_impulse(group, id, impulse, point, dt);
+        self.apply_impulse(id, impulse, point);
+    }
+
+    /// `recordPointForce`, point and impulse in the world.
+    pub fn note_impulse(&mut self, group: ForceGroup, id: u64, impulse: DVec3, point: DVec3, dt: f64) {
+        let Some(pose) = self.pose(id).filter(|_| self.watches_forces(id)) else { return };
+        let force = pose.rotation.inverse() * impulse / (SABLE_MASS * dt);
+        self.note(id, [PointForce { group, at: pose.to_local(point), force, brief: false }]);
+    }
+
+    fn note(&mut self, id: u64, forces: impl IntoIterator<Item = PointForce>) {
+        if let Some(all) = self.forces.get_mut(&id) {
+            all.extend(forces);
         }
     }
 
@@ -1327,6 +1414,16 @@ impl Scene {
             gravity,
         };
         let (force, torque) = forces(&clusters, &body);
+        if self.forces.contains_key(&id) {
+            // One arrow for each material, against gravity; only the last part of the tick counts.
+            let all = self.forces.entry(id).or_default();
+            all.retain(|f| !f.brief);
+            for (middle, lift, drag) in clusters.iter().map(|c| c.shown(&body)) {
+                for (group, force) in [(ForceGroup::Levitation, gravity * -lift), (ForceGroup::Drag, drag)] {
+                    all.push(PointForce { group, at: pose.to_local(middle + com), force: pose.rotation.inverse() * force, brief: true });
+                }
+            }
+        }
         rb.apply_impulse(force * dt * SABLE_MASS, false);
         rb.apply_torque_impulse(torque * dt * SABLE_MASS, false);
     }
@@ -1935,6 +2032,17 @@ impl Scene {
         if total.length_squared() + torque.length_squared() > 1e-16 {
             self.apply_impulse(id, total, com);
             self.apply_angular_impulse(id, torque);
+            if self.watches_forces(id) {
+                let back = pose.rotation.inverse();
+                let (at, forces): (Vec<_>, Vec<_>) = cells
+                    .iter()
+                    .map(|(cell, drag)| {
+                        let q = pose.to_world(cell.as_dvec3() + 0.5);
+                        (*cell, back * ((lin + ang.cross(q - com)) * -(drag * pressure(q))))
+                    })
+                    .unzip();
+                self.note(id, gathered(&at, &forces).into_iter().map(|(at, force)| PointForce { group: ForceGroup::Drag, at, force, brief: false }));
+            }
         }
     }
 
@@ -1952,6 +2060,7 @@ impl Scene {
         let com = pose.com_world();
         let mut total = DVec3::ZERO;
         let mut torque = DVec3::ZERO;
+        let mut shown: [(Vec<IVec3>, Vec<DVec3>); 2] = Default::default();
         for wing in sails {
             let local = wing.cell.as_dvec3() + 0.5;
             let at = pose.to_world(local);
@@ -1969,6 +2078,15 @@ impl Scene {
             let f = -(pose.rotation * (drag + free + lift)) * SABLE_MASS;
             total += f;
             torque += (at - com).cross(f);
+            if self.forces.contains_key(&id) {
+                for ((cells, forces), f) in shown.iter_mut().zip([lift, drag + free]) {
+                    cells.push(wing.cell);
+                    forces.push(-f / dt);
+                }
+            }
+        }
+        for ((cells, forces), group) in shown.iter().zip([ForceGroup::Lift, ForceGroup::Drag]) {
+            self.note(id, gathered(cells, forces).into_iter().map(|(at, force)| PointForce { group, at, force, brief: false }));
         }
         if total.length_squared() < 1e-12 && torque.length_squared() < 1e-12 {
             return;

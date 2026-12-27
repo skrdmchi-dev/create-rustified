@@ -17,6 +17,10 @@ use rapier3d_f64::glamx::{DMat3, DQuat};
 use std::sync::OnceLock;
 
 pub(crate) mod awards;
+mod block_states;
+pub(crate) mod diagram;
+pub(crate) mod diagram_draw;
+mod diagram_ui;
 mod diodes;
 mod gimbal;
 mod handles;
@@ -24,6 +28,7 @@ mod magnet;
 mod nav;
 pub(crate) mod nameplate;
 mod optical;
+pub(crate) mod plunger;
 mod pointer;
 mod receivers;
 mod sensors;
@@ -354,6 +359,8 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
     handles::client_tick(host);
     typewriter::client_tick(host);
     ui::tick(host);
+    diagram::client_tick(host);
+    plunger::client_tick(host);
 }
 
 pub(crate) fn client_clear() {
@@ -362,6 +369,8 @@ pub(crate) fn client_clear() {
     throttle::clear();
     handles::clear();
     typewriter::clear();
+    diagram::clear();
+    plunger::clear();
 }
 
 pub(crate) fn clear_server() {
@@ -373,11 +382,14 @@ pub(crate) fn clear_server() {
     receivers::clear_server();
     handles::clear_server();
     typewriter::clear_server();
+    diagram::clear_server();
+    plunger::clear_server();
 }
 
 /// `submit_custom_geometry`: the beams of the optical sensors.
-pub(crate) fn draw_world(draw: &mut dyn mod_api::WorldDrawContext, partial: f32) {
+pub(crate) fn draw_world(host: &dyn ClientHost, draw: &mut dyn mod_api::WorldDrawContext, partial: f32) {
     optical::draw_world(draw, partial);
+    plunger::draw_world(host, draw, partial);
 }
 
 /// `Quaternion` of `Direction.getRotation` as turns about the middle of the block: a model made facing
@@ -840,6 +852,8 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     handles::register();
     nameplate::register();
     typewriter::register(r);
+    diagram::register(r);
+    plunger::register(r);
 }
 
 #[cfg(test)]

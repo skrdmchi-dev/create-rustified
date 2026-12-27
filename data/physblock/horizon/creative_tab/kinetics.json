@@ -722,6 +722,8 @@
     "simulated:laser_pointer",
     "simulated:laser_sensor",
     "simulated:navigation_table",
-    "simulated:linked_typewriter"
+    "simulated:linked_typewriter",
+    "simulated:contraption_diagram",
+    "simulated:plunger_launcher"
   ]
 }

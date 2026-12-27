@@ -125,6 +125,11 @@ impl Bodies<'_> {
         self.world.scene.apply_impulse(body, DVec3::from_array(impulse) * SABLE_MASS, DVec3::from_array(point));
     }
 
+    /// The same, with an arrow of `group` on Contraption Diagrams.
+    pub(crate) fn push_named(&mut self, group: crate::physics::ForceGroup, body: u64, impulse: [f64; 3], point: [f64; 3]) {
+        self.world.scene.apply_named_impulse(group, body, DVec3::from_array(impulse) * SABLE_MASS, DVec3::from_array(point), TICK);
+    }
+
     /// Закрутить тело (момент импульса в осях мира).
     pub fn twist(&mut self, body: u64, impulse: [f64; 3]) {
         self.world.scene.apply_angular_impulse(body, DVec3::from_array(impulse) * SABLE_MASS);

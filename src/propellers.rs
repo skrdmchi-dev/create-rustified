@@ -65,7 +65,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
             // мира винт не тянет.
             let f = kinetics::thrust(&node, rpm, air) * air_pressure(point.y, world.top_y) * physics::SABLE_MASS;
             if f != 0.0 {
-                world.scene.apply_impulse(id, dir * f * DT, point);
+                world.scene.apply_named_impulse(physics::ForceGroup::Propulsion, id, dir * f * DT, point, DT);
             }
         } else if plot::in_area(p.x, p.z) {
             continue;
