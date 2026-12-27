@@ -2685,19 +2685,44 @@ pub(crate) const TAB_ITEMS: &[(&str, u16)] = &[
     ("minecraft:zombie_spawn_egg", 512),
     ("minecraft:zombie_villager_spawn_egg", 512),
     ("minecraft:zombified_piglin_spawn_egg", 512),
+    ("offroad:borehead_bearing", 1024),
     ("offroad:large_tire", 1024),
     ("offroad:monstrous_tire", 1024),
+    ("offroad:rockcutting_wheel", 1024),
     ("offroad:small_tire", 1024),
     ("offroad:tire", 1024),
     ("offroad:wheel_mount", 1024),
     ("simulated:analog_transmission", 1024),
-    ("simulated:torsion_spring", 1024),
+    ("simulated:auger_cog", 1024),
+    ("simulated:auger_shaft", 1024),
+    ("simulated:black_portable_engine", 1024),
+    ("simulated:blue_portable_engine", 1024),
+    ("simulated:brown_portable_engine", 1024),
+    ("simulated:cyan_portable_engine", 1024),
     ("simulated:directional_gearshift", 1024),
+    ("simulated:docking_connector", 1024),
+    ("simulated:engine_assembly", 1024),
+    ("simulated:gray_portable_engine", 1024),
+    ("simulated:green_portable_engine", 1024),
     ("simulated:honey_glue", 1024),
+    ("simulated:light_blue_portable_engine", 1024),
+    ("simulated:light_gray_portable_engine", 1024),
+    ("simulated:lime_portable_engine", 1024),
+    ("simulated:magenta_portable_engine", 1024),
+    ("simulated:orange_portable_engine", 1024),
     ("simulated:physics_assembler", 1024),
+    ("simulated:pink_portable_engine", 1024),
+    ("simulated:purple_portable_engine", 1024),
+    ("simulated:red_portable_engine", 1024),
     ("simulated:rope_connector", 1024),
     ("simulated:rope_coupling", 1024),
     ("simulated:rope_winch", 1024),
+    ("simulated:spring", 1024),
+    ("simulated:steering_wheel", 1024),
+    ("simulated:swivel_bearing", 1024),
+    ("simulated:torsion_spring", 1024),
+    ("simulated:white_portable_engine", 1024),
+    ("simulated:yellow_portable_engine", 1024),
 ];
 
 pub(crate) const MAX_LEVELS: &[(&str, u32)] = &[
@@ -2745,3 +2770,18 @@ pub(crate) const MAX_LEVELS: &[(&str, u32)] = &[
     ("minecraft:vanishing_curse", 1),
     ("minecraft:wind_burst", 3),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::TAB_ITEMS;
+
+    /// Список ищут делением пополам: вписанное не по порядку не нашлось бы.
+    #[test]
+    fn tab_items_are_sorted_and_know_every_addon_block() {
+        assert!(TAB_ITEMS.windows(2).all(|w| w[0].0 < w[1].0));
+        let tab = include_str!("../data/physblock/horizon/creative_tab/kinetics.json");
+        for id in tab.split('"').filter(|s| s.starts_with("simulated:") || s.starts_with("offroad:")) {
+            assert!(TAB_ITEMS.binary_search_by(|(i, _)| (*i).cmp(id)).is_ok(), "{id}");
+        }
+    }
+}

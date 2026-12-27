@@ -300,6 +300,8 @@ struct Ui {
     stress_seen: Option<(IVec3, Option<[u32; 3]>, std::time::Instant)>,
     sneaking: bool,
     aim: Option<Aim>,
+    /// Обычный блок тела под прицелом (`aim` тогда пуст).
+    plain: Option<Aim>,
     crafter_edge: Option<crate::crafter::Edge>,
     /// Ключ в руке нацелен на верёвку (клетка её первого конца, доля пути).
     /// Призрак установки: тело (0 — мир), клетка, блок.
@@ -477,9 +479,14 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
     let use_down = host.mapping("key.use").ok().flatten().is_some_and(|m| m.down);
     let screen_open = host.mod_screen().is_some();
 
+    let mut plain = None;
     let aim = if let Some(h) = body_hit {
         let state = kinetics::client_block(h.body, h.cell);
         let pose = crate::client::body_pose(h.body);
+        // Пружину и слизь ставят и на обычный блок тела — о нём таблицы Create не знают.
+        plain = crate::client::cell_state(h.body, h.cell)
+            .filter(|_| state.is_none() && pose.is_some())
+            .map(|s| Aim { body: h.body, pos: h.cell, state: s.to_string(), point: h.local.to_array(), face: h.normal.to_array() });
         match (state, pose) {
             (Some(state), Some(_)) => Some(Aim { body: h.body, pos: h.cell, state, point: h.local.to_array(), face: h.normal.to_array() }),
             _ => None,
@@ -919,6 +926,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         crate::factory_ui::set_aimed(aim.as_ref().filter(|a| kinetics::block_of(&a.state) == crate::factory::GAUGE).and_then(Aim::real_pos));
         u.crafter_edge = crafter_edge;
         u.aim = aim;
+        u.plain = plain;
     });
     // Удержание ПКМ на окошке (`ValueSettingsClient.tick`): отпустили раньше 5 тиков —
     // короткий клик, иначе — доска.
@@ -1081,7 +1089,7 @@ pub(crate) fn honey_tick(host: &mut dyn ClientHost) {
 /// Грань под прицелом для пружины и состояние её блока.
 fn spring_spot() -> Option<(crate::spring::client::Spot, String)> {
     with(|u| {
-        let a = u.aim.as_ref()?;
+        let a = u.aim.as_ref().or(u.plain.as_ref())?;
         Some((crate::spring::client::Spot { body: a.body, cell: a.pos, real: a.real_pos()?, face: IVec3::from_array(a.face) }, a.state.clone()))
     })
 }

@@ -370,6 +370,10 @@ impl BlockEntityPart for Wheel {
         Some(c)
     }
 
+    fn block_entity_client_ticks(&self, _: &dyn mod_api::ClientHost, e: &mut mod_api::BlockEntityClientTicksEvent<'_>) {
+        e.ticks = true;
+    }
+
     fn block_entity_client_tick(&self, host: &mut dyn ClientHost, e: &mut mod_api::BlockEntityClientTickEvent<'_>) {
         let Some(state) = host.block_state_string(e.state) else { return };
         let s = State::new(&state);
