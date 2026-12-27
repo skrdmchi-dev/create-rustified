@@ -626,6 +626,9 @@ pub fn on_msg(msg: RopeMsg) {
 
 /// Привязана ли к держателю `pos` верёвка (моток лебёдки, узел крепления).
 pub fn client_has_rope(pos: IVec3) -> bool {
+    if let Some((f, p)) = crate::ponder::show::at(pos.to_array()) {
+        return f.stage.cells.get(&p).is_some_and(|c| c.data.get("Attached") == Some(&mod_api::serde_json::Value::Bool(true)));
+    }
     with_client(|c| c.holders.contains(&pos))
 }
 
@@ -681,7 +684,7 @@ fn light_at(host: &dyn ClientHost, p: DVec3) -> mod_api::LightCoords {
 
 /// Поворот звена, идущего вдоль `d`: от вертикали кратчайшей дугой; у звена вниз — от низа,
 /// чтобы у отвесной верёвки грани не крутились.
-fn turn(d: DVec3) -> DQuat {
+pub(crate) fn turn(d: DVec3) -> DQuat {
     if d.y < -0.15 {
         DQuat::from_rotation_arc(DVec3::NEG_Y, d) * DQuat::from_rotation_z(std::f64::consts::PI)
     } else {

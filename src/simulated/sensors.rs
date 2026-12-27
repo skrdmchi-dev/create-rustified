@@ -181,6 +181,12 @@ pub(super) fn draw_altitude(host: &dyn ClientHost, draw: &mut dyn mod_api::Block
     let value = altitude_share(y, room, float(data, LOW, 0.0), float(data, HIGH, 1.0));
     let facing = s.facing().unwrap_or(Direction::North);
     let radial = s.get("dial") == Some("radial");
+    // `setVirtualHeight` of a Ponder scene.
+    let (since, shown, value) = match crate::ponder::show::anim(pos.to_array(), crate::ponder::script::Anim::Height) {
+        Some(v) if radial => (100.0, v, altitude_share(f64::from(v), room, 0.0, 1.0)),
+        Some(v) => (100.0, v, v.clamp(0.0, 1.0)),
+        None => (since, shown, value),
+    };
     let wobble = (-(since * 0.8).sin() * (-since / 3.5).exp() * 0.7).to_degrees();
     let yaw = 180.0 + if axis_of(facing) == 2 { y_rot(facing) } else { y_rot(crate::api::opposite(facing)) };
 

@@ -38,7 +38,7 @@ const SAILS: &str = "PbSails";
 
 /// `BearingSlowdownController`: glides to the nearest angle where the propeller fits the grid.
 #[derive(Clone, Copy, Debug)]
-struct Slowdown {
+pub(crate) struct Slowdown {
     total: f64,
     time: f64,
     left: f64,
@@ -52,7 +52,11 @@ struct Slowdown {
 impl Slowdown {
     /// `symmetry`: the propeller looks the same after this many degrees.
     fn new(sails: f64, angle: f64, speed: f64, symmetry: f64) -> Slowdown {
-        let total = (1.0 + 3.5 * sails.sqrt()).min(30.0) * (symmetry / 90.0).sqrt();
+        Slowdown::lasting(1.0 + 3.5 * sails.sqrt(), angle, speed, symmetry)
+    }
+    /// `generate`: about `ticks` long.
+    pub(crate) fn lasting(ticks: f64, angle: f64, speed: f64, symmetry: f64) -> Slowdown {
+        let total = ticks.min(30.0) * (symmetry / 90.0).sqrt();
         let mut distance = total * speed;
         let goal = symmetry * ((angle + distance / 2.5) / symmetry).round();
         let offset = angle - goal;
@@ -74,7 +78,7 @@ impl Slowdown {
     }
 
     /// One tick; `true` when it has stopped.
-    fn step(&mut self) -> bool {
+    pub(crate) fn step(&mut self) -> bool {
         if self.left <= 0.0 {
             return true;
         }
@@ -85,7 +89,7 @@ impl Slowdown {
         self.left == 0.0
     }
 
-    fn angle(&self) -> f64 {
+    pub(crate) fn angle(&self) -> f64 {
         let t = (self.time - self.left) / self.time;
         if t >= 1.0 {
             return self.goal;
@@ -93,7 +97,7 @@ impl Slowdown {
         self.goal + (self.offset + t * self.scaled) * (1.0 - t).powf(2.5)
     }
 
-    fn speed(&self) -> f64 {
+    pub(crate) fn speed(&self) -> f64 {
         let t = (self.time - self.left) / self.time;
         if t >= 1.0 {
             return 0.0;
@@ -518,10 +522,25 @@ fn orientation(n: DVec3) -> DQuat {
     }
 }
 
+/// The turn and lean of a bearing in a Ponder scene.
+fn scene_rotation(pos: [i32; 3], n: DVec3) -> Option<DQuat> {
+    let (f, p) = crate::ponder::show::at(pos)?;
+    let angle = crate::ponder::show::anim(pos, crate::ponder::script::Anim::Bearing)?;
+    let spin = DQuat::from_axis_angle(n.abs(), f64::from(angle).to_radians());
+    let lean = f.stage.cells.get(&p)?.lean.map(|l| {
+        let to = l.0.map(f64::from);
+        let next = l.1.map(f64::from);
+        let t = f64::from(f.partial);
+        let up = DVec3::from_array(std::array::from_fn(|i| to[i] + (next[i] - to[i]) * t));
+        DQuat::from_rotation_arc(DVec3::Y, up.normalize_or(DVec3::Y))
+    });
+    Some(lean.unwrap_or(DQuat::IDENTITY) * spin)
+}
+
 fn draw_bearing(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, gyro: bool, pos: [i32; 3]) {
     let n = normal_of(state);
     let facing = crate::api::State::new(state).facing().unwrap_or(Direction::Up);
-    let q = bearings::client_rotation(pos).map_or(DQuat::IDENTITY, DQuat::from_array);
+    let q = scene_rotation(pos, n).or_else(|| bearings::client_rotation(pos).map(DQuat::from_array)).unwrap_or(DQuat::IDENTITY);
     let middle = DVec3::splat(0.5);
     draw.push();
     turn(draw, q, middle + if gyro { n * 0.25 } else { DVec3::ZERO });
@@ -553,9 +572,10 @@ fn draw_bearing(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, gyr
 
 fn draw_smart(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, pos: [i32; 3]) {
     let (x, ceiling, way) = smart_shape(state);
-    let angle = hinge(shown_rotation(pos), x, ceiling).to_radians();
+    let shown = if crate::ponder::show::at(pos).is_some() { None } else { shown_rotation(pos) };
+    let angle = hinge(shown, x, ceiling).to_radians();
     let blade = blades(|m| m.get(&pos).copied()).unwrap_or_default();
-    let spun = blade.before + (blade.angle - blade.before) * f64::from(draw.partial());
+    let spun = crate::ponder::show::look(pos, 0).map_or_else(|| blade.before + (blade.angle - blade.before) * f64::from(draw.partial()), f64::from);
     let middle = DVec3::splat(0.5);
     draw.push();
     turn(draw, DQuat::from_axis_angle(hinge_axis(x), -angle), middle);

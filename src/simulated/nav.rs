@@ -269,7 +269,7 @@ pub(super) fn sent(data: &Compound, out: &mut Compound) {
 pub(super) fn draw(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext, pos: IVec3, s: &State<'_>, data: &Compound) {
     let facing = s.facing().unwrap_or(Direction::Up);
     let partial = draw.partial();
-    let arrow = -ease_angle(pos, 0, float(data, ANGLE, 0.0), 0.8, partial) - 90.0;
+    let arrow = -crate::ponder::show::anim(pos.to_array(), crate::ponder::script::Anim::Needle).unwrap_or_else(|| ease_angle(pos, 0, float(data, ANGLE, 0.0), 0.8, partial)) - 90.0;
     let power = match data.get(&POWERS.into()) {
         Some(Tag::IntArray(p)) if p.len() == 6 => [p[0], p[1], p[2], p[3], p[4], p[5]],
         _ => [0; 6],

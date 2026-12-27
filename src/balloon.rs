@@ -630,7 +630,13 @@ impl BlockEntityPart for Emitter {
         let pos = IVec3::from_array(e.pos);
         let state = state_at(host, level, pos);
         let signal = int(&e.entity.nbt, "SignalStrength") as f32 / 15.0;
-        let look = looks(|m| m.get(&e.pos).copied()).unwrap_or_default();
+        let look = match crate::ponder::show::at(e.pos) {
+            Some((f, p)) => {
+                let eased = |i: usize| f.stage.cells.get(&p).map_or_else(Eased::default, |c| Eased { old: c.looks[i].0, now: c.looks[i].1 });
+                Look { intensity: eased(0), time: eased(1), position: eased(2), fade: eased(3) }
+            }
+            None => looks(|m| m.get(&e.pos).copied()).unwrap_or_default(),
+        };
         let draw = &mut *e.draw;
         let partial = draw.partial();
         let lamp = 0xFF00_0000 | crate::nixie::mix(0x560101, 0xCD0000, signal);
@@ -938,7 +944,7 @@ fn flame(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext, 
     let shown = |p: DVec3| DVec3::from_array(crate::api::bodies::shown(p.to_array()));
     let middle = pos.as_dvec3() + 0.5;
     let at = shown(middle);
-    let away = DVec3::from_array(crate::look::camera().0) - at;
+    let away = crate::ponder::show::frame().map_or_else(|| DVec3::from_array(crate::look::camera().0) - at, |f| DVec3::from_array(f.toward()));
     let (dx, dz) = (away.dot(shown(middle + DVec3::X) - at), away.dot(shown(middle + DVec3::Z) - at));
     let far = (dx * dx + dz * dz).sqrt().max(1e-6);
     // The way to the right as the viewer sees it.

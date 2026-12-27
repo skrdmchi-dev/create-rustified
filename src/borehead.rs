@@ -113,7 +113,7 @@ fn wrap(a: f64) -> f64 {
 }
 
 /// `updateSpeed`: градусы за тик, к которым тянется тяжёлая постройка.
-fn spin_up(now: f32, shaft: f32, wheels: usize, stalled: bool) -> f32 {
+pub(crate) fn spin_up(now: f32, shaft: f32, wheels: usize, stalled: bool) -> f32 {
     let wheels = wheels.max(10) as f32;
     let target = shaft * 0.3 / DIVISOR;
     let (target, mass) = if stalled {
@@ -787,6 +787,15 @@ fn reversed(bearing: Axis, forward: bool, f: Direction, first: bool, p: IVec3) -
 }
 
 fn wheel_angle(pos: IVec3, f: Direction, first: bool, partial: f32) -> f32 {
+    if let Some((frame, p)) = crate::ponder::show::at(pos.to_array()) {
+        let Some((at, facing)) = crate::ponder::looks::drill(&frame.stage).and_then(|(at, c)| Some((IVec3::from_array(at), vec_of(State::new(&c.state).facing()?)))) else { return 0.0 };
+        let look = |i| crate::ponder::show::look(pos.to_array(), i).unwrap_or(0.0);
+        let axis = [Axis::X, Axis::Y, Axis::Z][net::axis_sign(facing).0];
+        let cell = IVec3::from_array(p) - at - facing;
+        let (ahead, back) = (reversed(axis, true, f, first, cell), reversed(axis, false, f, first, cell));
+        let angle = look(usize::from(ahead != back));
+        return if ahead { -angle } else { angle };
+    }
     let (body, cell) = net::client_key(pos);
     if body == 0 {
         return 0.0;

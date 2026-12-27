@@ -304,7 +304,7 @@ impl mod_api::BlockEntityPart for Assembler {
         let Some(model) = create::model_ref(kinetics::LEVER_MODEL) else { return };
         let (x, y) = kinetics::lever_turns(kinetics::prop(&s, "face").unwrap_or("floor"), kinetics::prop(&s, "facing").unwrap_or("north"));
         let draw = &mut *e.draw;
-        let angle = client::angle((0, IVec3::from_array(e.pos)), draw.partial());
+        let angle = crate::ponder::show::look(e.pos, 0).map_or_else(|| client::angle((0, IVec3::from_array(e.pos)), draw.partial()), |v| v * client::FLICKED);
         draw.push();
         draw.rotate_about([0.0, 1.0, 0.0], -(y as f32), [0.5; 3]);
         draw.rotate_about([1.0, 0.0, 0.0], -(x as f32), [0.5; 3]);
@@ -322,7 +322,7 @@ pub(crate) mod client {
     /// Тело (0 — мир) и клетка в его сетке.
     pub(crate) type Key = (u64, IVec3);
 
-    const FLICKED: f32 = 45.0;
+    pub(super) const FLICKED: f32 = 45.0;
     const PULLED: f32 = 0.015;
 
     /// `LerpedFloat`: прошлое и нынешнее положение (0..1), цель, держать ли.

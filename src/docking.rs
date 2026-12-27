@@ -948,6 +948,10 @@ pub(crate) mod client {
 
     pub(super) fn draw(draw: &mut dyn mod_api::BlockEntityDrawContext, pos: IVec3, facing: IVec3, d: Data) {
         let l = LOOKS.lock().unwrap_or_else(|e| e.into_inner()).get(&pos).copied().unwrap_or_else(|| start(d));
+        let l = match (crate::ponder::show::look(pos.to_array(), 0), crate::ponder::show::look(pos.to_array(), 1)) {
+            (Some(a), Some(b)) => Look { out: (a, a), feet: (b, b), ..l },
+            _ => l,
+        };
         let pt = draw.partial();
         let mix = |(a, b): (f32, f32)| a + (b - a) * pt;
         let t = mix(l.out);

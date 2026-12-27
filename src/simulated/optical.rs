@@ -113,12 +113,15 @@ pub(in crate::simulated) struct Laser {
     seen: u64,
 }
 
-pub(super) fn seen(host: &dyn ClientHost, pos: IVec3, s: &State<'_>, data: &Compound) {
+pub(super) fn seen(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext, pos: IVec3, s: &State<'_>, data: &Compound) {
     let reach = length(data);
     let fluids = filters::item(host, data).is_some_and(|f| filters::fluid(host, &f).is_some());
     // The original passes green for blue, so a lit beam is green.
     let rgb = if s.is("powered") { 0x00_CC0D } else { 0xBF_2626 };
     let alpha = 0.4 * float(data, OPACITY, 1.0).clamp(0.0, 1.0);
+    if scene(draw, pos, vec(target(s)), reach, rgb, alpha, 0.378) {
+        return;
+    }
     client(|c| {
         let seen = c.ticks;
         let shown = c.lasers.get(&pos).map_or(reach, |l| l.shown);
@@ -126,8 +129,51 @@ pub(super) fn seen(host: &dyn ClientHost, pos: IVec3, s: &State<'_>, data: &Comp
     });
 }
 
+/// The beam inside a Ponder scene, as far as the point the story gives (`setVirtualHitPos`).
+fn scene(draw: &mut dyn mod_api::BlockEntityDrawContext, pos: IVec3, dir: IVec3, reach: f64, rgb: u32, alpha: f32, scale: f64) -> bool {
+    let Some((f, p)) = crate::ponder::show::at(pos.to_array()) else { return false };
+    let center = DVec3::splat(0.5);
+    let hit = f.stage.cells.get(&p).and_then(|c| c.data.get("Hit")).and_then(|v| v.as_array()).filter(|v| v.len() == 3);
+    let length = hit.map_or(reach, |v| {
+        let to = DVec3::from_array(std::array::from_fn(|i| v[i].as_f64().unwrap_or(0.0) - f64::from(p[i])));
+        (to - center).dot(dir.as_dvec3()) - 0.5
+    });
+    draw.unlit(true);
+    for (points, color) in sides(center, dir.as_dvec3(), length.max(0.0), reach, scale, f64::from(alpha)) {
+        draw.quad("physblock:ponder/outline_white", points.map(|p| p.map(|v| v as f32)), [4.0, 4.0, 12.0, 12.0], color << 24 | rgb);
+    }
+    draw.unlit(false);
+    true
+}
+
+/// The four sides of a beam in its own cell, cut where it fades; the alpha of each piece.
+fn sides(center: DVec3, ahead: DVec3, length: f64, reach: f64, scale: f64, alpha: f64) -> Vec<([[f64; 3]; 4], u32)> {
+    let (u, v) = (ahead.any_orthonormal_vector(), ahead.cross(ahead.any_orthonormal_vector()));
+    let start = center + ahead * 0.4375;
+    let share = length / reach;
+    let half = |z: f64| scale * (0.5 + share / 10.0 * (z / (length + 0.5)));
+    let fade = |z: f64| (1.0 - share * (z / (length + 0.5))) * (1.0 - ((z - length) * 2.0).clamp(0.0, 1.0));
+    let steps = 8 + (length / 2.0) as usize;
+    let cuts: Vec<f64> = (0..=steps).map(|i| length * i as f64 / steps as f64).chain((1..=5).map(|i| length + 0.1 * f64::from(i))).collect();
+    let mut out = vec![];
+    for w in cuts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let color = (alpha * fade((a + b) / 2.0) * 255.0).clamp(0.0, 255.0) as u32;
+        for (side, across) in [(u, v), (v, -u), (-u, -v), (-v, u)] {
+            let p = |z: f64, k: f64| (start + ahead * z + (side + across * k) * half(z)).to_array();
+            if color > 0 {
+                out.push(([p(a, -1.0), p(a, 1.0), p(b, 1.0), p(b, -1.0)], color));
+            }
+        }
+    }
+    out
+}
+
 /// The beam of a laser pointer.
-pub(super) fn beam(pos: IVec3, dir: IVec3, reach: f64, rgb: u32, alpha: f32) {
+pub(super) fn beam(draw: &mut dyn mod_api::BlockEntityDrawContext, pos: IVec3, dir: IVec3, reach: f64, rgb: u32, alpha: f32) {
+    if scene(draw, pos, dir, reach, rgb, alpha, 0.48) {
+        return;
+    }
     client(|c| {
         let seen = c.ticks;
         let shown = c.lasers.get(&pos).map_or(reach, |l| l.shown);

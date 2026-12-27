@@ -332,7 +332,9 @@ impl BlockEntityPart for Torsion {
         let (angle, goal) = (read("Angle"), read("Goal"));
         let now = net::clock(e.draw.partial());
         let rate = client_outer_speed(e.pos).abs() as f64 * 0.3;
-        let shown = {
+        let shown = if let Some(a) = crate::ponder::show::anim(e.pos, crate::ponder::script::Anim::Spring) {
+            f64::from(a)
+        } else {
             let mut all = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
             let old = all.get(&IVec3::from_array(e.pos)).copied();
             let v = follow(old, now, angle, goal, rate);

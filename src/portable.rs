@@ -443,6 +443,10 @@ impl BlockEntityPart for Engine {
         let pt = e.draw.partial();
         let time = net::clock(pt);
         let look = LOOKS.lock().unwrap_or_else(|e| e.into_inner()).get(&IVec3::from_array(e.pos)).copied().unwrap_or_default();
+        let look = match (crate::ponder::show::look(e.pos, 0), crate::ponder::show::look(e.pos, 1)) {
+            (Some(a), Some(b)) => Look { strength: (a, a), hatch: (b, b), ..look },
+            _ => look,
+        };
         let strength = mix(look.strength, pt);
         let hatch = (mix(look.hatch, pt) / 10.0 * std::f32::consts::FRAC_PI_2).sin();
         let lit = view.is("lit");

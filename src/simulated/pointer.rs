@@ -226,7 +226,7 @@ pub(super) fn draw(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDra
     }
     draw.pop();
     if lit && rgb != 0 {
-        optical::beam(pos, vec(facing), length(data), rgb, power as f32 / 60.0);
+        optical::beam(draw, pos, vec(facing), length(data), rgb, power as f32 / 60.0);
     }
 }
 

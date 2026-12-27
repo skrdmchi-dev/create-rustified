@@ -33,6 +33,7 @@ mod orbit;
 pub(crate) mod script;
 pub(crate) mod library;
 pub(crate) mod show;
+pub(crate) mod looks;
 mod adapt;
 pub(crate) mod stage;
 pub(crate) fn register_provider(e:&mut mod_api::RegisterParticleProvidersEvent<'_>) {orbit::register_provider(e);fan_flow::register_provider(e);}
@@ -1216,6 +1217,7 @@ fn box_text(
     size: [f32; 2],
     tint: Option<u32>,
     near: bool,
+    bare: bool,
     fade: f32,
 ) {
     if fade < 1. / 16. || size[0] < 40. || size[1] < 60. {
@@ -1235,7 +1237,7 @@ fn box_text(
     box_element(d, [x - 10., y + 3., width, height], 0xff00_0000, SPEECH);
     let x1 = at[0].clamp(0., size[0]);
     let x2 = x1 + (x - x1) * fade;
-    if (x1 - x2).abs() > 0.01 {
+    if !bare && (x1 - x2).abs() > 0.01 {
         let left = x1.min(x2);
         let len = (x1 - x2).abs();
         d.fill([left, y, len, 1.], text_color);
@@ -1769,7 +1771,7 @@ fn draw_story(
                     [x, y],
                     u.size,
                     tint,
-                    near,
+                    near, false,
                     fade,
                 );
             }

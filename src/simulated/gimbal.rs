@@ -201,6 +201,14 @@ pub(super) fn draw(draw: &mut dyn mod_api::BlockEntityDrawContext, pos: IVec3, s
         g.limits = [FIRST, SECOND].map(|k| f64::from(int(data, k, 45).abs()).to_radians());
         (g.base as f32, g.old + (g.now - g.old) * partial)
     });
+    let at = match (crate::ponder::show::look(pos.to_array(), 0), crate::ponder::show::look(pos.to_array(), 1)) {
+        (Some(x), Some(y)) => {
+            let mut v = at;
+            (v.x, v.y) = (f64::from(x), f64::from(y));
+            v
+        }
+        _ => at,
+    };
     let part = |draw: &mut dyn mod_api::BlockEntityDrawContext, name: &str| {
         draw.push();
         draw.translate([0.5; 3]);

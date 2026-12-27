@@ -758,7 +758,7 @@ impl BlockEntityPart for Part {
             b if nameplate::is_plate(b) => nameplate::draw(host, &mut *e.draw, pos, &state, data),
             _ => {
                 crate::api::filters::render(host, &mut *e.draw, e.pos, &state, data);
-                optical::seen(host, pos, &state, data);
+                optical::seen(host, &mut *e.draw, pos, &state, data);
             }
         }
     }

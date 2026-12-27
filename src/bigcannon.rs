@@ -491,6 +491,12 @@ fn draw_cannon(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, pos:
     let partial = f64::from(draw.partial());
     let blocked = prop(state, "blocked") == Some("true");
     let seen = guns(|m| m.get(&pos).map(|g| (barrel_back(g.cannon.barrel, partial), g.bellow(partial, ready), g.before + (g.angle - g.before) * partial, f64::from(g.item) + partial, g.cannon.turned)));
+    let seen = seen.or_else(|| {
+        let look = |i| crate::ponder::show::look(pos, i).map(f64::from);
+        let (timer, charge) = (look(0)?, look(1)?);
+        let open = if timer <= 2.0 { 1.0 - (1.0 - (timer - 1.0)) * 0.75 } else { 1.0 - charge };
+        Some((barrel_back(timer.floor() as i32, timer.fract()), open.clamp(0.0, 1.0) * 0.15, look(2)?, look(3)?, 0))
+    });
     let (barrel, bellow, cog, item, turned) = seen.unwrap_or((0.0, 0.15, 0.0, 20.0, 0));
     let barrel = if blocked { -length / 2.0 } else { barrel };
     let (q, middle) = (pose(state), DVec3::splat(0.5));
