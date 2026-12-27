@@ -422,9 +422,8 @@ impl BlockEntityPart for Engine {
     fn block_entity_update_tag(&self, e: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         let mut c = Compound::new();
         Fire::read(&e.entity.nbt).write(&mut c);
-        if let Some(t) = e.entity.nbt.get(&"Shown".into()) {
-            c.insert("Shown".into(), t.clone());
-        }
+        // Клиент сливает данные со старыми: пустая ячейка — тоже данные.
+        c.insert("Shown".into(), e.entity.nbt.get(&"Shown".into()).cloned().unwrap_or_else(|| Tag::Compound(Compound::new())));
         Some(c)
     }
 

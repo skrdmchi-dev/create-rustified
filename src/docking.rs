@@ -668,7 +668,12 @@ impl BlockEntityPart for Connector {
 
     fn block_entity_update_tag(&self, e: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         let mut c = Compound::new();
-        Data::read(&e.entity.nbt).write(&mut c);
+        let data = Data::read(&e.entity.nbt);
+        data.write(&mut c);
+        // Клиент сливает данные со старыми: без пары старую надо затереть.
+        if data.other.is_none() {
+            c.insert("OtherConnector".into(), Tag::Byte(0));
+        }
         Some(c)
     }
 
