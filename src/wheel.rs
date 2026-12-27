@@ -722,6 +722,10 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, partia
     let wheels: Vec<Seen> = with_client(|c| c.wheels.values().cloned().collect());
     let p = partial as f64;
     let lerp = |a: f64, b: f64| a + (b - a) * p;
+    if logs() {
+        eprintln!("WHEELFRAME {} tires {}", wheels.len(), wheels.iter().filter(|w| w.net.tire != 0).count());
+    }
+    let mut lots: std::collections::BTreeMap<&str, Vec<mod_api::ModelInstance>> = std::collections::BTreeMap::new();
     for w in wheels {
         let n = &w.net;
         // The pose of this very frame, like the blocks around the wheel.
@@ -816,9 +820,13 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, partia
         out.push(("offroad:block/wheel_mount/diode_right", ms, redstone(n.right as f64 / 15.0)));
 
         for (name, a, tint) in out {
-            if let Some(model) = crate::create::model_ref(name) {
-                let _ = draw.draw_model_instances(model, &[a.instance(light, tint)]);
-            }
+            lots.entry(name).or_default().push(a.instance(light, tint));
+        }
+    }
+    for (name, lot) in lots {
+        let done = crate::create::model_ref(name).map(|model| draw.draw_model_instances(model, &lot));
+        if logs() && !matches!(done, Some(Ok(()))) {
+            eprintln!("WHEELREFUSED {name} {done:?}");
         }
     }
 }
