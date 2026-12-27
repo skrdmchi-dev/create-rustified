@@ -544,6 +544,9 @@ fn goggles(host: &dyn mod_api::ClientHost, t: &crate::api::goggles::Target<'_>, 
     const YELLOW: u32 = 0xFFFF_FF55;
     let tr = |k: &str| host.translate(k).unwrap_or_default();
     let rpm = t.pos.map_or(0.0, client_speed);
+    if let (Some(pos), Some(axis)) = (t.pos, t.state.axis()) {
+        crate::kinetic_fx::flow(IVec3::from_array(pos), axis as usize, f64::from(rpm));
+    }
     if rpm > 0.0 {
         let rate = f64::from((pace(rpm) * 20.0 * 100.0).floor()) / 100.0;
         tip.spans(0, crate::goggles::fill(&tr("simulated.auger_shaft.item_flow"), YELLOW, &[(rate_text(rate), YELLOW)]));

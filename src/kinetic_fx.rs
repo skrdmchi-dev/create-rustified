@@ -143,12 +143,64 @@ pub(crate) fn stressed(cells: impl Iterator<Item = (IVec3, bool)>) {
     }
 }
 
+/// Augers looked at through goggles: ticks until the next rings, seen this tick, axis, speed.
+static FLOWS: Mutex<Vec<(IVec3, i32, bool, usize, f64)>> = Mutex::new(Vec::new());
+
+/// `AugerShaftBlockEntity.observed`. Blocks on a moving body are left out.
+pub(crate) fn flow(pos: IVec3, axis: usize, speed: f64) {
+    if kinetics::client_key(pos).0 != 0 {
+        return;
+    }
+    let mut g = FLOWS.lock().unwrap_or_else(|e| e.into_inner());
+    match g.iter_mut().find(|f| f.0 == pos) {
+        Some(f) => (f.2, f.3, f.4) = (true, axis, speed),
+        None => g.push((pos, 0, true, axis, speed)),
+    }
+}
+
+/// `AugerKineticEffectHandler.spawnRotationIndicators`: three rings of 20 along the flow.
+fn flows(host: &mut dyn ClientHost) {
+    let due: Vec<(IVec3, usize, f64)> = {
+        let mut g = FLOWS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut due = Vec::new();
+        g.retain_mut(|f| {
+            f.1 -= 1;
+            if f.1 < 0 && f.2 {
+                f.1 = 100;
+                due.push((f.0, f.3, f.4));
+            }
+            f.2 = false;
+            f.1 >= 0
+        });
+        due
+    };
+    let Some(keys) = KEYS.get() else { return };
+    for (p, axis, speed) in due {
+        let rate = level_of(speed) * if speed < 0.0 { -1 } else { 1 };
+        if rate == 0 {
+            continue;
+        }
+        let o = ParticleOptions::simple(keys.spark.clone());
+        for ring in 0..3 {
+            for _ in 0..20 {
+                host.add_particle(&o, (p.as_dvec3() + 0.5).to_array(), [(axis + FLOW) as f64, f64::from(rate), f64::from(ring * RING)]);
+            }
+        }
+    }
+}
+
+/// Added to the axis of a spark that travels along it, and the step of the ring number.
+const FLOW: usize = 3;
+const RING: i32 = 10;
+
 pub(crate) fn client_clear() {
+    FLOWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     STRESS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 pub(crate) fn client_tick(host: &mut dyn ClientHost) {
     GOGGLES.store(crate::createui::wears_goggles(&*host), Ordering::Relaxed);
+    flows(host);
     let due: Vec<(IVec3, bool)> = {
         let mut g = STRESS.lock().unwrap_or_else(|e| e.into_inner());
         let mut due = Vec::new();
@@ -198,7 +250,9 @@ fn orbit(axis: usize, speed: f64, age: i32, lifetime: i32, radii: (f64, f64)) ->
 impl ParticleProvider for Spark {
     fn tick(&self, p: &mut ModParticle) {
         let [axis, speed, size] = p.velocity;
-        let (Some(radii), true) = (RADII.get(size as usize), (0.0..=2.0).contains(&axis)) else {
+        let (code, flows) = (size.max(0.0) as usize, axis >= FLOW as f64);
+        let axis = if flows { axis - FLOW as f64 } else { axis };
+        let (Some(radii), true) = (RADII.get(code % RING as usize), (0.0..=2.0).contains(&axis)) else {
             p.removed = true;
             return;
         };
@@ -213,7 +267,13 @@ impl ParticleProvider for Spark {
             p.lifetime = 10 + (rand() * 32.0) as i32;
             p.size = (0.1 * (rand() * 0.5 + 0.5) * 2.0 * 0.75) as f32;
         }
-        let at = DVec3::new(p.state[0], p.state[1], p.state[2]) + orbit(axis as usize, speed, p.age, p.lifetime, *radii);
+        let mut off = orbit(axis as usize, speed, p.age, p.lifetime, *radii);
+        if flows {
+            // `AugerIndicatorParticle`: a third of a turn between the rings, from one end to the other.
+            off = crate::factory::rotate(off, (code / RING as usize) as f64 * 120.0, axis as usize);
+            off += kinetics::unit(axis as usize).as_dvec3() * speed.signum() * (f64::from(p.age) / f64::from(p.lifetime) - 0.5);
+        }
+        let at = DVec3::new(p.state[0], p.state[1], p.state[2]) + off;
         p.position = at.to_array();
         if p.age <= 1 {
             p.previous = p.position;
