@@ -851,6 +851,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     bodies::on_tick(bodies_tick);
     diodes::register();
     magnet::register(r);
+    awards::register(r);
     sensors::register();
     gimbal::register();
     optical::register();

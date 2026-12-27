@@ -71,7 +71,10 @@ pub(super) fn update(host: &mut dyn ServerHost, level: LevelRef, player: PlayerR
     let range = m.state.parse::<f64>().ok().filter(|r| r.is_finite() && *r > 0.0).map(|r| r.min(2.5));
     let entity = player.entity().id() as i32;
     let holder = Holder { player, entity, range, aboard: m.b & 1 != 0, firm: m.b & 2 != 0, left: 20 };
-    held(|h| h.entry(key).or_insert_with(|| (facing(&State::new(state)), HashMap::new())).1.insert(uuid, holder));
+    let before = held(|h| h.entry(key).or_insert_with(|| (facing(&State::new(state)), HashMap::new())).1.insert(uuid, holder));
+    if before.is_none() {
+        awards::stat(host, player, "interact_with_handle");
+    }
     awards::award(host, player, "get_a_grip");
     if player.entity().fall_distance(&*host).is_some_and(|d| d > 64.0) {
         awards::award(host, player, "got_a_grip");
