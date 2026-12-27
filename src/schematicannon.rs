@@ -414,7 +414,7 @@ fn finish(h: &mut dyn ServerHost, l: LevelRef, from: [i32; 3], d: &mut Compound,
     set(d, "Status", 11);
     reset(d);
     let at = IVec3::from_array(from).as_dvec3().to_array();
-    let _ = l.play_sound(h, "create:schematicannon_finish", at, mod_api::SoundSource::Blocks, 1., 1.);
+    crate::sounds::play(h, l, "create:schematicannon_finish", at, mod_api::SoundSource::Blocks, 1., 1.);
 }
 /// `refillFuelIfPossible`: порох уходит сразу, как кончился прежний заряд; из соседнего
 /// хранилища — только пока пушка не остановлена.
@@ -674,14 +674,7 @@ fn step(
         set(d, "State", RUN);
         set(d, "Status", if air { CLEARING } else { 10 });
         set(d, "Cooldown", cfg::SCHEMATICANNON_DELAY.get());
-        let _ = l.play_sound(
-            h,
-            "create:schematicannon_launch_block",
-            IVec3::from_array(from).as_dvec3().to_array(),
-            mod_api::SoundSource::Blocks,
-            1.,
-            1.,
-        );
+        crate::sounds::play(h, l, "create:schematicannon_launch_block", IVec3::from_array(from).as_dvec3().to_array(), mod_api::SoundSource::Blocks, 1., 1.);
         cursor += 1;
         break;
     }

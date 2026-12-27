@@ -1,7 +1,7 @@
 //! `NameplateBlock`: plates of one colour in a row are one sign with one line.
 //!
 //! The leftmost plate (seen from the front) is the controller: it has `Width`, the others a copy of its
-//! text. physblock's contraptions have no names, so a plate does not name the one it stands on.
+//! text. On a contraption it says the contraption's name (`names`), unless it is waxed.
 
 use super::*;
 use mod_api::{Text, text::TextStyle};
@@ -140,12 +140,24 @@ fn write(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, data: Compound)
 }
 
 /// `NameplateChangeNamePacket`.
-pub(super) fn rename(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, name: &str) {
+pub(super) fn rename(host: &mut dyn ServerHost, level: LevelRef, player: mod_api::PlayerRef, pos: IVec3, name: &str) {
     let Some(first) = target(&*host, level, pos) else { return };
     let name: String = name.chars().filter(|c| !c.is_control() && *c != '§').take(128).collect();
+    if crate::plot::in_area(first.x, first.z) && said(&*host, level, first) != name {
+        awards::stat(host, player, "simulated_contraptions_named");
+        awards::award(host, player, "i_declare_thee");
+    }
+    say(host, level, first, &name);
+}
+
+pub(super) fn said(host: &dyn Host, level: LevelRef, pos: IVec3) -> String {
+    host.block_entity(level, pos.to_array()).and_then(|b| b.data(host)).map(|d| text(&d)).unwrap_or_default()
+}
+
+pub(super) fn say(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, name: &str) {
     let mut data = Compound::new();
-    data.insert(NAME.into(), Tag::String(name.as_str().into()));
-    write(host, level, first, data);
+    data.insert(NAME.into(), Tag::String(name.into()));
+    write(host, level, pos, data);
 }
 
 /// `SignApplicator`s: what the item does to the text, and its sound; none if it does nothing.
@@ -184,9 +196,14 @@ fn applicator(held: &str) -> bool {
 
 /// `PlacementHelper`: the next plate goes to the free side nearer to where the row was clicked.
 fn extend(host: &dyn Host, level: LevelRef, pos: IVec3, s: &State<'_>, at: DVec3) -> Option<IVec3> {
+    beside(pos, s, at, |p| state_at(host, level, p).is_some_and(|b| crate::api::replaceable(kinetics::block_of(&b))))
+}
+
+/// `PlacementHelper.getOffset`: where the next plate goes.
+pub(crate) fn beside(pos: IVec3, s: &State<'_>, at: DVec3, free: impl Fn(IVec3) -> bool) -> Option<IVec3> {
     let side = left(s);
     let first = if (at - (pos.as_dvec3() + 0.5)).dot(side.as_dvec3()) >= 0.0 { side } else { -side };
-    [first, -first].into_iter().map(|d| pos + d).find(|p| state_at(host, level, *p).is_some_and(|b| crate::api::replaceable(kinetics::block_of(&b))))
+    [first, -first].into_iter().map(|d| pos + d).find(|p| free(*p))
 }
 
 pub(super) fn click(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &str, held: &str, click: &mod_api::BlockClick<'_>) -> bool {
@@ -209,7 +226,7 @@ pub(super) fn click(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &
         let data = host.block_entity(level, first.to_array()).and_then(|b| b.data(&*host)).unwrap_or_default();
         if let Some((change, sound)) = apply(held, &data) {
             write(host, level, first, change);
-            let _ = level.play_sound(host, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
+            crate::sounds::play(host, level, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
         }
     }
     true
@@ -284,6 +301,7 @@ pub(super) fn sent(out: &mut Compound) {
 pub(super) const KEYS: &[&str] = &[NAME, COLOR, GLOW, WAXED, WIDTH];
 
 pub(super) fn register() {
+    crate::api::bodies::on_tick(names::bodies_tick);
     for b in blocks() {
         crate::api::clipboard::settings(&b, NAME, &[NAME, COLOR]);
         crate::api::display::target(

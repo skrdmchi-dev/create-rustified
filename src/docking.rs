@@ -463,7 +463,7 @@ fn pair_up(host: &mut dyn ServerHost, world: &mut LevelWorld, level: LevelRef, d
 /// `toggleLock`
 fn clack(host: &mut dyn ServerHost, level: LevelRef, at: DVec3, locked: bool) {
     let (id, volume, pitch) = if locked { ("simulated:block.docking_connector.dock", 1.0, 0.9 + crate::fx::rand() as f32 * 0.3) } else { ("minecraft:block.netherite_block.fall", 0.25, 0.75) };
-    let _ = level.play_sound(host, id, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, id, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 fn notify(host: &mut dyn ServerHost, level: LevelRef, p: IVec3) {
@@ -864,8 +864,11 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     for part in ["main_piston_1", "main_piston_2", "side_piston_1", "side_piston_2", "foot"] {
         crate::api::draw::load_model(&format!("{PARTS}{part}"));
     }
-    // `DockingConnectorDisplaySource`: the name of the docked contraption. Ours have none, which the original shows as an empty line.
-    crate::api::display::source(ID, "simulated.display_source.sublevel_name", |_, _, _| Some(String::new()));
+    // `DockingConnectorDisplaySource`: the name of the docked contraption.
+    crate::api::display::source(ID, "simulated.display_source.sublevel_name", |host, level, pos| {
+        let other = host.block_entity(level, pos).and_then(|b| b.data(&*host)).and_then(|d| Data::read(&d).other);
+        Some(other.and_then(|o| crate::simulated::names::at(level, o)).map_or_else(String::new, |n| crate::displaylink::literal_json(&n)))
+    });
     let key = r.block_key(ID);
     r.block_container(&key, mod_api::ModContainer { slots: 1, faces: std::array::from_fn(|_| vec![0]), inputs: vec![], outputs: vec![0], menu: None });
     r.block_capability_before_game(&ITEMS, &key, |_, side, _, be| Some(Box::new(Slots { own: be?, level: side.level }) as Box<dyn ResourceHandler<ItemResource>>));

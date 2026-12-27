@@ -433,7 +433,7 @@ fn handle(host: &mut dyn ServerHost, level: LevelRef, d: &mut Dep, center: DVec3
         let before = d.progress.filter(|p| p.0 == clicked).map_or(0.0, |p| p.1);
         let prog = before + per * 16.0;
         if let Some(s) = host.block_states().sound(bs) {
-            let _ = level.play_sound(host, &s.hit, arr(clicked.as_dvec3() + 0.5), mod_api::SoundSource::Neutral, 0.25, 1.0);
+            crate::sounds::play(host, level, &s.hit, arr(clicked.as_dvec3() + 0.5), mod_api::SoundSource::Neutral, 0.25, 1.0);
         }
         if prog >= 1.0 {
             let _ = run(host, d, mod_api::PlayerAction::BreakBlock { pos: clicked.to_array() }, &mut extra);

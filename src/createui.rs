@@ -314,6 +314,8 @@ struct Ui {
     sail: Option<(u64, IVec3, IVec3, bool)>,
     /// Призрак штока/рельса (`PoleHelper`): тело, клетка, состояние блока.
     pole: Option<(u64, IVec3, String)>,
+    /// A sail or nameplate the block itself will put here: model and its turns.
+    hint: Option<(u64, IVec3, String, i32, i32)>,
     value_box: Option<ValueBox>,
     board: Option<Board>,
     /// ПКМ держат на окошке значения: окошко и тики удержания (`ValueSettingsClient`).
@@ -581,6 +583,37 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         };
         let q = sail_offset(a.pos, DVec3::from_array(a.point), axis, free)?;
         Some((body, q, kinetics::unit(axis) * sign, held == "create:sail_frame"))
+    })();
+
+    // `SymmetricSailPlacementHelper` and the one of `NameplateBlock`.
+    let hint = (|| {
+        let a = aim.as_ref().filter(|_| !sneaking)?;
+        let held = hands.first().and_then(|s| held_block(&*host, s))?;
+        let target = kinetics::block_of(&a.state);
+        let free = |q: IVec3| -> bool {
+            if a.body != 0 {
+                return kinetics::client_block(a.body, q).map_or_else(|| !crate::client::body_has_cell(a.body, q), |s| replaceable(kinetics::block_of(&s)));
+            }
+            let there = entity.level(&*host).and_then(|l| l.block_state(&*host, q.to_array())).and_then(|s| host.block_state_string(s));
+            there.is_some_and(|s| replaceable(kinetics::block_of(&s)))
+        };
+        let at = DVec3::from_array(a.point);
+        if held == crate::symsail::WHITE && crate::symsail::is_ours(target) {
+            let axis = crate::symsail::axis_of(&a.state)?;
+            let (x, y) = [(90, 90), (0, 0), (90, 180)][axis];
+            return Some((a.body, sail_offset(a.pos, at, axis, free)?, "simulated:block/symmetric_sail/block".to_owned(), x, y));
+        }
+        if held == target && crate::simulated::nameplate::is_plate(target) {
+            let q = crate::simulated::nameplate::beside(a.pos, &crate::api::State::new(&a.state), at, free)?;
+            let y = match kinetics::prop(&a.state, "facing")? {
+                "east" => 90,
+                "south" => 180,
+                "west" => 270,
+                _ => 0,
+            };
+            return Some((a.body, q, format!("simulated:block/{}_single", target.strip_prefix("simulated:")?), 0, y));
+        }
+        None
     })();
 
     // Подсказка штоков поршня и рельсов портального крана (`PoleHelper`): держим шток —
@@ -918,6 +951,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         u.ghost = ghost;
         u.sail = sail;
         u.pole = pole;
+        u.hint = hint;
         u.value_box = value_box;
         u.shown = on_block;
         u.count = count;
@@ -972,10 +1006,7 @@ pub(crate) fn send(m: UiMsg) {
 }
 
 pub(crate) fn play(host: &dyn ClientHost, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let mut s = mod_api::SoundPlay::at(sound, mod_api::SoundSource::Blocks, at.to_array());
-    s.volume = volume;
-    s.pitch = pitch;
-    let _ = host.play_local_sound(&s, 0);
+    crate::sounds::play_local(host, sound, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// Окошко значения на боку мотора под прицелом (как у Create: на каждой грани, кроме
@@ -1928,7 +1959,7 @@ impl Pointer {
 
 /// `PlacementClient.onRenderCrosshairOverlay`, вид `TEXTURE`.
 fn ghost_arrow(host: &dyn ClientHost, draw: &mut dyn DrawContext, size: [f32; 2]) {
-    let to = with(|u| u.ghost.map(|g| (g.0, g.1)).or(u.sail.map(|g| (g.0, g.1))).or(u.pole.as_ref().map(|g| (g.0, g.1))));
+    let to = with(|u| u.ghost.map(|g| (g.0, g.1)).or(u.sail.map(|g| (g.0, g.1))).or(u.pole.as_ref().map(|g| (g.0, g.1))).or(u.hint.as_ref().map(|g| (g.0, g.1))));
     let goal = to.and_then(|(body, q)| {
         let v = host.project(to_world(&frame(body)?, q.as_dvec3() + 0.5).to_array())?;
         let (x, y) = (v[0] * size[0], v[1] * size[1]);
@@ -2073,6 +2104,10 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
                 ghost_model(draw, model, cam, key, &body, q, x, y);
             }
         }
+    }
+
+    if let Some((body, q, model, x, y)) = with(|u| u.hint.clone()).and_then(|g| Some((frame(g.0)?, g.1, g.2, g.3, g.4))) {
+        ghost::draw(draw, &model, &body, q, x, y, cam);
     }
 
     if let Some((body, q, n)) = ghost.and_then(|g| Some((frame(g.0)?, g.1, g.2))) {

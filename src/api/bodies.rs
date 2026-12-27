@@ -243,8 +243,12 @@ pub fn air_pressure(y: f64, top: f64) -> f64 {
 
 /// То же для кадра между тиками (`partial`): туда игра рисует саму постройку.
 pub fn shown_frame(point: [f64; 3], partial: f32) -> [f64; 3] {
+    shown_on(DVec3::from_array(point).floor().as_ivec3(), point, partial)
+}
+
+/// То же для точки рядом с клеткой `cell`: она едет с её телом.
+pub(crate) fn shown_on(cell: IVec3, point: [f64; 3], partial: f32) -> [f64; 3] {
     let at = DVec3::from_array(point);
-    let cell = at.floor().as_ivec3();
     let (body, local) = crate::kinetics::client_key(cell);
     match crate::client::frame_pose(body, f64::from(partial)) {
         Some(pose) if body != 0 => pose.to_world(local.as_dvec3() + (at - cell.as_dvec3())).to_array(),

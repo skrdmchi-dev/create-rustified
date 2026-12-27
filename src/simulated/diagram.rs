@@ -151,6 +151,7 @@ pub struct Act {
 pub struct Sheet {
     pub entity: i32,
     pub open: Vec<Config>,
+    pub name: String,
     pub mass: f64,
     pub forces: Vec<Arrow>,
 }
@@ -421,7 +422,7 @@ fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
     for (_, body, player, entity) in tickets {
         let forces = recorded.entry(body).or_insert_with(|| arrows(b, body)).clone();
         if let Some(p) = host.player(player) && let Some(t) = CLIENT.get() {
-            let _ = t.send(host, p, &Sheet { entity, open: Vec::new(), mass: b.mass(body), forces });
+            let _ = t.send(host, p, &Sheet { entity, open: Vec::new(), name: names::of(b, body), mass: b.mass(body), forces });
         }
     }
     for (player, act) in acts {
@@ -448,8 +449,9 @@ fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
                 let config = config.unwrap_or_else(|| Config::new(frame));
                 watch(b, body, player, act.entity);
                 if let Some(t) = CLIENT.get() {
-                    let _ = t.send(host, p, &Sheet { entity: act.entity, open: vec![config], mass: b.mass(body.unwrap_or(0)), forces: Vec::new() });
+                    let _ = t.send(host, p, &Sheet { entity: act.entity, open: vec![config], name: names::of(b, body.unwrap_or(0)), mass: b.mass(body.unwrap_or(0)), forces: Vec::new() });
                 }
+                awards::stat(host, p, "interact_with_contraption_diagram");
                 awards::award(host, p, "measure_once_build_twice");
             }
             USE if far < 8.0 => {

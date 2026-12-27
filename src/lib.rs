@@ -343,6 +343,7 @@ struct SubLevel {
     train: Option<u128>,
     /// Вагон в портале: какая его часть видна в этом измерении.
     clip: Option<railway::train::halves::Clip>,
+    named: simulated::names::Named,
 }
 
 static REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -370,6 +371,7 @@ impl SubLevel {
             cart: None,
             train: None,
             clip: None,
+            named: Default::default(),
         }
     }
     /// Увезённый клей, обрезанный до блоков тела.
@@ -1741,7 +1743,7 @@ fn handle_impacts(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mu
             if let Some(snd) = host.block_states().sound(state) {
                 let vol = snd.volume * (0.15 + 0.1 * i.speed).min(0.8) as f32;
                 let pitch = snd.pitch * (0.75 + 0.1 * hash01(tick ^ (cell.x as u64) << 20 ^ cell.z as u64) as f32);
-                let _ = level.play_sound(host, &snd.hit, i.point.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
+                crate::sounds::play(host, level, &snd.hit, i.point.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
             }
             plotsrv::run_logged(
                 host,
@@ -2036,6 +2038,8 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         cart: Vec<String>,
         /// Скорость тела при сохранении (тег pbm…).
         motion: Option<(DVec3, DVec3)>,
+        /// Имя постройки (тег pbn…).
+        name: Option<String>,
     }
     let mut groups: HashMap<[i64; 7], (DVec3, DQuat, Vec<Orphan>)> = HashMap::new();
     let mut loose: Vec<([i64; 7], DVec3, DQuat, Orphan)> = Vec::new();
@@ -2100,7 +2104,11 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         if let Some(t) = tags.iter().find(|t| t.starts_with("pbm")) {
             let _ = e.remove_tag(host, t); // тело заведёт свой, когда поедет
         }
-        let orphan = Orphan { display: d, uid, t, state, boxes, local, plot, bearing, bearing_x, cart, motion };
+        let name = tags.iter().find(|t| simulated::names::read(t).is_some()).cloned();
+        if let Some(t) = &name {
+            let _ = e.remove_tag(host, t); // как и скорость
+        }
+        let orphan = Orphan { display: d, uid, t, state, boxes, local, plot, bearing, bearing_x, cart, motion, name };
         // Только что созданная сущность (мир сохранился раньше, чем её нашли) стоит ещё в
         // углу своей клетки, со сдвигом 0: к телу её привяжем после остальных.
         if t.length_squared() < 1e-12 && local.is_some() {
@@ -2168,6 +2176,7 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         let bearing_x = orphans.iter().find_map(|o| o.bearing_x).unwrap_or(IVec3::ZERO);
         let cart_link = orphans.iter().find_map(|o| cart::from_tags(&o.cart));
         // Как в Sable: после загрузки у тела остаётся 90 % скорости.
+        let named = simulated::names::Named::found(orphans.iter().filter_map(|o| o.name.clone()));
         let (lin0, ang0) = orphans.iter().find_map(|o| o.motion).map_or((DVec3::ZERO, DVec3::ZERO), |(l, a)| (l * 0.9, a * 0.9));
         let mut seen = HashSet::new();
         let mut specs = Vec::new();
@@ -2211,6 +2220,7 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         sub.bearing_x = bearing_x;
         sub.bearing_tagged = bearing.is_some();
         sub.cart = cart_link;
+        sub.named = named;
         match plot {
             // Участок сохранён вместе с миром: дождаться его чанков и сверить с ним вид.
             Some(base) => {
@@ -3491,6 +3501,9 @@ fn client_interaction(host: &mut dyn ClientHost, event: &mut InteractionKeyMappi
     if let Some(flow) = createui::interaction(host, event) {
         return flow;
     }
+    if event.key == InteractionKey::Attack && simulated::plunger::spares_blocks(host) {
+        return Flow::Cancel;
+    }
     let Some(hit) = client::aimed() else { return Flow::Continue };
     // Блоки и предметы других модов: обычный клик игры по настоящему блоку на участке.
     if event.key == InteractionKey::Use && native_use::client_click(&*host, &hit, event.hand) {
@@ -4110,6 +4123,9 @@ impl Hooks for Mod {
     fn entity_tick_pre(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPreEvent<'_>) -> Flow {
         diving::mob_tick_pre(host, event.entity);
         cardboard::mob_tick(host, event.entity);
+        if let Some(e) = host.entity(event.entity) {
+            simulated::bouncy::before(host, e);
+        }
         Flow::Continue
     }
 
@@ -4726,7 +4742,7 @@ impl Hooks for Mod {
         // Звуки участков — у тел.
         for echo in plot::take_echoes(host.dimension()) {
             if let Some(level) = level_of(&*host, &echo.dim) {
-                let _ = level.play_sound(host, &echo.sound, arr(echo.at), echo.source, echo.volume, echo.pitch);
+                crate::sounds::play(host, level, &echo.sound, arr(echo.at), echo.source, echo.volume, echo.pitch);
             }
         }
         let mut st = state();
@@ -4909,6 +4925,7 @@ impl Hooks for Mod {
         if event.kind==blueprint::ID{if let Some(e)=host.entity(event.entity){blueprint::entity_tick(host,e);}return;}
         if event.kind == "minecraft:item" {
             if let Some(e) = host.entity(event.entity) {
+                simulated::bouncy::after(host, e);
                 levitite::item_tick(host, &event.dimension.to_string(), e);
             }
             return;

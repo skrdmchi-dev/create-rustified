@@ -192,7 +192,7 @@ fn server_tick(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodie
             crate::potato::launch(host, &dim, at, motion, &stack, 2.0);
             c.recoil = f64::from(ammo.split) / 2.0 * RECOIL;
             let pitch = ammo.sound_pitch + crate::fx::rand() as f32 * 0.2;
-            let _ = level.play_sound(host, "create:fwoomp", at.to_array(), SoundSource::Blocks, 1.0, pitch);
+            crate::sounds::play(host, level, "create:fwoomp", at.to_array(), SoundSource::Blocks, 1.0, pitch);
         }
         if c.recoil > 0.0
             && let Some(b) = bodies.at_plot(*pos)

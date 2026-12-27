@@ -2012,7 +2012,9 @@ fn feedback(host: &mut dyn ServerHost, dim: &str, at: DVec3) {
 
 fn play_at(host: &mut dyn ServerHost, dim: &str, sound: &str, c: DVec3, volume: f32, pitch: f32) {
     let c = plot::plot_to_world(c.to_array()).map_or(c, |(_, w)| w);
-    plotsrv::run_logged(host, &format!("execute in {dim} run playsound {sound} block @a {} {} {} {volume} {pitch}", c.x, c.y, c.z));
+    for (sound, volume, pitch) in crate::sounds::parts(sound, volume, pitch) {
+        plotsrv::run_logged(host, &format!("execute in {dim} run playsound {sound} block @a {} {} {} {volume} {pitch}", c.x, c.y, c.z));
+    }
 }
 
 /// Число блока аддона с окошка на грани `face` (`api::values::Amount`).

@@ -640,8 +640,7 @@ fn pop(host: &mut dyn ServerHost, dim: &str, hit: DVec3, stack: &ItemStack, pos:
 fn hit_sound(host: &mut dyn ServerHost, dim: &str, at: DVec3) {
     let Some(level) = level_of(&*host, dim) else { return };
     let c = at.floor() + 0.5;
-    let _ = level.play_sound(host, "create:potato_hit", c.to_array(), mod_api::SoundSource::Players, 0.75, 0.75);
-    let _ = level.play_sound(host, "create:potato_hit_compounded_1", c.to_array(), mod_api::SoundSource::Players, 0.75, 1.25);
+    crate::sounds::play(host, level, "create:potato_hit", c.to_array(), mod_api::SoundSource::Players, 1.0, 1.0);
 }
 
 fn discard(host: &mut dyn ServerHost, id: u32) {
@@ -813,7 +812,7 @@ fn run_entity_hit(host: &mut dyn ServerHost, action: EntityHit, stack: &ItemStac
                 if l.random_teleport(host, [x, y, z], None) {
                     let _ = target.stop_riding(host);
                     let sound = if kind == "minecraft:fox" { "minecraft:entity.fox.teleport" } else { "minecraft:item.chorus_fruit.teleport" };
-                    let _ = level.play_sound(host, sound, pos.to_array(), mod_api::SoundSource::Players, 1.0, 1.0);
+                    crate::sounds::play(host, level, sound, pos.to_array(), mod_api::SoundSource::Players, 1.0, 1.0);
                     let _ = target.play_sound(host, sound, 1.0, 1.0);
                     let _ = target.set_velocity(host, [0.0; 3]);
                     return true;
