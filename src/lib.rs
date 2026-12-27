@@ -3778,7 +3778,7 @@ impl Hooks for Mod {
         update_aim(host);
         createui::tick(host, client::aimed());
         create_jei::tick(host);
-        wheel::client_tick();
+        wheel::client_tick(&*host);
         redstone::client_tick();
         simulated::client_tick(host);
         filterui::tick(host);
