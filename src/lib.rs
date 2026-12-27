@@ -3473,6 +3473,9 @@ fn client_interaction(host: &mut dyn ClientHost, event: &mut InteractionKeyMappi
     if let Some(flow) = createui::interaction(host, event) {
         return flow;
     }
+    if event.key == InteractionKey::Attack && simulated::plunger::spares_blocks(host) {
+        return Flow::Cancel;
+    }
     let Some(hit) = client::aimed() else { return Flow::Continue };
     // Блоки и предметы других модов: обычный клик игры по настоящему блоку на участке.
     if event.key == InteractionKey::Use && native_use::client_click(&*host, &hit, event.hand) {
@@ -4091,6 +4094,9 @@ impl Hooks for Mod {
     fn entity_tick_pre(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPreEvent<'_>) -> Flow {
         diving::mob_tick_pre(host, event.entity);
         cardboard::mob_tick(host, event.entity);
+        if let Some(e) = host.entity(event.entity) {
+            simulated::bouncy::before(host, e);
+        }
         Flow::Continue
     }
 
@@ -4889,6 +4895,7 @@ impl Hooks for Mod {
         if event.kind==blueprint::ID{if let Some(e)=host.entity(event.entity){blueprint::entity_tick(host,e);}return;}
         if event.kind == "minecraft:item" {
             if let Some(e) = host.entity(event.entity) {
+                simulated::bouncy::after(host, e);
                 levitite::item_tick(host, &event.dimension.to_string(), e);
             }
             return;

@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 
 pub(crate) mod awards;
 mod block_states;
+pub(crate) mod bouncy;
 pub(crate) mod diagram;
 pub(crate) mod diagram_draw;
 mod diagram_ui;
@@ -384,6 +385,7 @@ pub(crate) fn clear_server() {
     typewriter::clear_server();
     diagram::clear_server();
     plunger::clear_server();
+    bouncy::clear();
 }
 
 /// `submit_custom_geometry`: the beams of the optical sensors.

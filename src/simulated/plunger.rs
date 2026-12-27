@@ -94,6 +94,10 @@ pub struct Net {
     pub fx: i32,
     pub fy: i32,
     pub fz: i32,
+    /// The block it sticks to.
+    pub cx: i32,
+    pub cy: i32,
+    pub cz: i32,
     pub yaw: f32,
     pub pitch: f32,
 }
@@ -343,9 +347,6 @@ fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
             remove(host, b.level, id);
         }
     }
-    for (p, hand) in shots {
-        shoot(host, b, p, hand);
-    }
     let mut ids: Vec<u32> = server(|s| s.all.iter().filter(|(_, p)| p.dim == b.dimension).map(|(k, _)| *k).collect());
     ids.sort_unstable();
     for id in ids {
@@ -362,6 +363,10 @@ fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
             remove(host, b.level, id);
         }
     }
+    // A new one is seen at the barrel first and flies from the next tick on.
+    for (p, hand) in shots {
+        shoot(host, b, p, hand);
+    }
     let pairs: Vec<(Plunger, Plunger)> = server(|s| {
         let mine = s.all.iter().filter(|(_, p)| p.dim == b.dimension);
         mine.filter_map(|(id, p)| Some((p.clone(), s.all.get(&p.other.filter(|o| o > id)?)?.clone()))).collect()
@@ -377,8 +382,9 @@ fn tell(host: &mut dyn ServerHost, b: &Bodies<'_>) {
         s.ticks = s.ticks.wrapping_add(1);
         let net = |(id, p): (&u32, &Plunger)| {
             let f = p.stuck.map_or(IVec3::ZERO, |s| s.face);
+            let c = p.stuck.map_or(IVec3::ZERO, |s| s.cell);
             let owner = host.player(p.owner)?.entity().id() as i32;
-            Some(Net { id: *id as i32, owner, first: p.first, linked: p.linked, other: p.other.map_or(-1, |o| o as i32), stuck: p.stuck.is_some(), x: p.pos.x, y: p.pos.y, z: p.pos.z, fx: f.x, fy: f.y, fz: f.z, yaw: p.yaw, pitch: p.pitch })
+            Some(Net { id: *id as i32, owner, first: p.first, linked: p.linked, other: p.other.map_or(-1, |o| o as i32), stuck: p.stuck.is_some(), x: p.pos.x, y: p.pos.y, z: p.pos.z, fx: f.x, fy: f.y, fz: f.z, cx: c.x, cy: c.y, cz: c.z, yaw: p.yaw, pitch: p.pitch })
         };
         s.all.iter().filter(|(_, p)| p.dim == b.dimension).filter_map(net).collect()
     });
@@ -489,13 +495,42 @@ struct Seen {
     owner: Option<(Pose, Pose)>,
 }
 
+/// What the server told, shown one state a tick: the two clocks drift, and a flight must not halt
+/// and jump for it (the original's entity flies on by itself on the client).
+#[derive(Default)]
+struct Inbox {
+    all: std::collections::VecDeque<Vec<Net>>,
+    running: bool,
+}
+
+impl Inbox {
+    fn push(&mut self, all: Vec<Net>) {
+        self.all.push_back(all);
+    }
+
+    fn next(&mut self, flying: bool) -> Option<Vec<Net>> {
+        self.running &= flying || !self.all.is_empty();
+        if !self.running {
+            // One in store is enough for a late one.
+            self.running = !self.all.is_empty();
+            if self.all.len() < 2 {
+                return None;
+            }
+        }
+        while self.all.len() > 4 {
+            self.all.pop_front();
+        }
+        self.all.pop_front()
+    }
+}
+
 #[derive(Default)]
 struct Client {
     /// Left, right.
     hands: [Recoil; 2],
     reload: bool,
     shots: Vec<Shot>,
-    heard: Option<Vec<Net>>,
+    heard: Inbox,
     seen: HashMap<i32, Seen>,
     me: i32,
     /// Where the rope leaves the launcher, as the hand's view has it.
@@ -513,7 +548,7 @@ pub(super) fn clear() {
 }
 
 pub(crate) fn heard(m: Plungers) {
-    client(|c| c.heard = Some(m.all));
+    client(|c| c.heard.push(m.all));
 }
 
 pub(crate) fn shot(s: Shot) {
@@ -534,7 +569,8 @@ pub(super) fn client_tick(host: &mut dyn ClientHost) {
             h.old = h.now;
             h.now *= 0.8;
         }
-        let heard = c.heard.take();
+        let flying = c.seen.values().any(|s| !s.now.stuck);
+        let heard = c.heard.next(flying);
         if let Some(all) = &heard {
             c.seen.retain(|id, _| all.iter().any(|n| n.id == *id));
         }
@@ -630,13 +666,19 @@ fn rotation(face: IVec3) -> DQuat {
 }
 
 fn shown(s: &Seen, partial: f32) -> Shown {
-    let world = |n: &Net| DVec3::from_array(bodies::shown_frame([n.x, n.y, n.z], partial));
+    // Pieces of a broken structure share one plot, so the block says whose the plunger is; it sits
+    // a little outside of it itself.
+    let on = |n: &Net, p: DVec3| {
+        let cell = if n.stuck { IVec3::new(n.cx, n.cy, n.cz) } else { p.floor().as_ivec3() };
+        DVec3::from_array(bodies::shown_on(cell, p.to_array(), partial))
+    };
+    let world = |n: &Net| on(n, DVec3::new(n.x, n.y, n.z));
     let at = world(&s.old).lerp(world(&s.now), f64::from(partial));
     if s.now.stuck {
         let face = IVec3::new(s.now.fx, s.now.fy, s.now.fz);
         let here = DVec3::new(s.now.x, s.now.y, s.now.z);
         let o = world(&s.now);
-        let dir = |v: DVec3| DVec3::from_array(bodies::shown_frame((here + v).to_array(), partial)) - o;
+        let dir = |v: DVec3| on(&s.now, here + v) - o;
         let body = DQuat::from_mat3(&DMat3::from_cols(dir(DVec3::X), dir(DVec3::Y), dir(DVec3::Z))).normalize();
         let across = if face.y == 0 { DVec3::Y } else { DVec3::NEG_Z };
         Shown { at, normal: body * face.as_dvec3(), across: body * across, turn: body * rotation(face) }
@@ -776,6 +818,14 @@ pub(super) fn draw_world(host: &dyn ClientHost, draw: &mut dyn mod_api::WorldDra
         let list: Vec<_> = lot.iter().take(16_000).map(|(m, at)| instance(host, *m, crate::rope::light_at(host, *at))).collect();
         let _ = draw.draw_model_instances(model, &list);
     }
+}
+
+/// `canAttackBlock` of the launcher and the potato cannon: no block is hit with them.
+pub(crate) fn spares_blocks(host: &dyn ClientHost) -> bool {
+    let Some(p) = host.local_player() else { return false };
+    let held = LivingRef::new(p.entity()).hand_item(host, Hand::Main);
+    held.is_some_and(|s| is_launcher(host, Some(&s)) || s.item().id(host) == potato::CANNON)
+        && (crate::client::aimed().is_some() || matches!(host.crosshair_target(), Some(mod_api::CrosshairTarget::Block { .. })))
 }
 
 /// A plunger hit by the player: it goes.
@@ -926,6 +976,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_late_state_does_not_halt_the_flight() {
+        let mut inbox = Inbox::default();
+        // How many states arrive before each tick.
+        let shown: Vec<bool> = [1, 1, 1, 0, 2, 1, 0, 2, 1].into_iter().map(|n| {
+            (0..n).for_each(|_| inbox.push(Vec::new()));
+            inbox.next(true).is_some()
+        }).collect();
+        assert_eq!(shown, [false, true, true, true, true, true, true, true, true]);
+    }
+
+    #[test]
     fn the_pull_ends_twelve_blocks_away() {
         let near = pull(DVec3::X * 3.0, 0.5);
         assert!((near.x - 3.0 * 40.0 * 0.07 * bodies::TICK * 2.0).abs() < 1e-9);
@@ -946,7 +1007,7 @@ mod tests {
     fn a_flying_one_trails_its_rope() {
         for v in [DVec3::X, DVec3::Z, DVec3::new(1.0, 2.0, -3.0), DVec3::new(-2.0, -1.0, 0.5)] {
             let (yaw, pitch) = heading(v);
-            let n = Net { id: 1, owner: 0, first: true, linked: false, other: -1, stuck: false, x: 0.0, y: 0.0, z: 0.0, fx: 0, fy: 0, fz: 0, yaw, pitch };
+            let n = Net { id: 1, owner: 0, first: true, linked: false, other: -1, stuck: false, x: 0.0, y: 0.0, z: 0.0, fx: 0, fy: 0, fz: 0, cx: 0, cy: 0, cz: 0, yaw, pitch };
             let s = shown(&Seen { old: n.clone(), now: n, ticks: 0, stuck: 0, offset: 0.0, owner: None }, 0.0);
             assert!((s.normal + v.normalize()).length() < 1e-5);
             let out = s.turn * DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2) * DVec3::Z;
