@@ -242,7 +242,7 @@ pub(super) fn click(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, clic
     if let Some(s) = old {
         crate::stockticker::give_back(host, player, s);
     }
-    let _ = level.play_sound(host, sound, center(pos).to_array(), mod_api::SoundSource::Players, 0.75, 0.8 + crate::fx::rand() as f32 * 0.4);
+    crate::sounds::play(host, level, sound, center(pos).to_array(), mod_api::SoundSource::Players, 0.75, 0.8 + crate::fx::rand() as f32 * 0.4);
     true
 }
 

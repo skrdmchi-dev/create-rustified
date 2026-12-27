@@ -220,7 +220,7 @@ pub(super) fn click(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &
         let data = host.block_entity(level, first.to_array()).and_then(|b| b.data(&*host)).unwrap_or_default();
         if let Some((change, sound)) = apply(held, &data) {
             write(host, level, first, change);
-            let _ = level.play_sound(host, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
+            crate::sounds::play(host, level, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
         }
     }
     true

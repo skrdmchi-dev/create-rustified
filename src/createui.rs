@@ -972,10 +972,7 @@ pub(crate) fn send(m: UiMsg) {
 }
 
 pub(crate) fn play(host: &dyn ClientHost, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let mut s = mod_api::SoundPlay::at(sound, mod_api::SoundSource::Blocks, at.to_array());
-    s.volume = volume;
-    s.pitch = pitch;
-    let _ = host.play_local_sound(&s, 0);
+    crate::sounds::play_local(host, sound, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// Окошко значения на боку мотора под прицелом (как у Create: на каждой грани, кроме

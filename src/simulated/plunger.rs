@@ -142,7 +142,7 @@ fn holding(host: &dyn Host, p: PlayerRef) -> bool {
 }
 
 fn sound(host: &mut dyn ServerHost, level: LevelRef, name: &str, at: DVec3, pitch: f32) {
-    let _ = level.play_sound(host, name, at.to_array(), mod_api::SoundSource::Players, 1.0, pitch);
+    crate::sounds::play(host, level, name, at.to_array(), mod_api::SoundSource::Players, 1.0, pitch);
 }
 
 fn attach(p: &Plunger) -> DVec3 {

@@ -340,7 +340,7 @@ fn crack(host: &mut dyn ServerHost, level: LevelRef, id: i32, p: IVec3, stage: i
 
 fn hit_sound(host: &mut dyn ServerHost, level: LevelRef, b: BlockState, at: DVec3) {
     if let Some(s) = host.block_states().sound(b) {
-        let _ = level.play_sound(host, &s.hit, arr(at), mod_api::SoundSource::Blocks, 0.25, 1.0);
+        crate::sounds::play(host, level, &s.hit, arr(at), mod_api::SoundSource::Blocks, 0.25, 1.0);
     }
 }
 

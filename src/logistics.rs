@@ -432,7 +432,7 @@ fn riding_use(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, dim: &
     }
     let _ = living.set_hand_item(host, click.hand, lying);
     let pos = IVec3::from_array(click.pos);
-    let _ = level.play_sound(host, "create:depot_plop", arr(pos.as_dvec3() + 0.5), mod_api::SoundSource::Blocks, 1.0, 1.0);
+    crate::sounds::play(host, level, "create:depot_plop", arr(pos.as_dvec3() + 0.5), mod_api::SoundSource::Blocks, 1.0, 1.0);
     with_server(|s| {
         s.depots.remove(&(dim.to_owned(), pos));
     });
@@ -474,7 +474,7 @@ fn depot_use(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, with_it
                 let _ = mod_api::LivingRef::new(p).set_hand_item(host, click.hand, None);
             }
             let c = pos.as_dvec3() + 0.5;
-            let _ = level.play_sound(host, "create:depot_slide", arr(c), mod_api::SoundSource::Blocks, 1.0, 1.0);
+            crate::sounds::play(host, level, "create:depot_slide", arr(c), mod_api::SoundSource::Blocks, 1.0, 1.0);
         }
     }
     with_server(|s| {

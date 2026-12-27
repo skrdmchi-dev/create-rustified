@@ -233,7 +233,7 @@ fn end_of(world: &LevelWorld, pos: IVec3, state: &str, visual: bool) -> Option<E
 }
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, sound, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 fn coupling(host: &dyn Host) -> Option<ItemStack> {

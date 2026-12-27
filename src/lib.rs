@@ -1743,7 +1743,7 @@ fn handle_impacts(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mu
             if let Some(snd) = host.block_states().sound(state) {
                 let vol = snd.volume * (0.15 + 0.1 * i.speed).min(0.8) as f32;
                 let pitch = snd.pitch * (0.75 + 0.1 * hash01(tick ^ (cell.x as u64) << 20 ^ cell.z as u64) as f32);
-                let _ = level.play_sound(host, &snd.hit, i.point.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
+                crate::sounds::play(host, level, &snd.hit, i.point.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
             }
             plotsrv::run_logged(
                 host,
@@ -4742,7 +4742,7 @@ impl Hooks for Mod {
         // Звуки участков — у тел.
         for echo in plot::take_echoes(host.dimension()) {
             if let Some(level) = level_of(&*host, &echo.dim) {
-                let _ = level.play_sound(host, &echo.sound, arr(echo.at), echo.source, echo.volume, echo.pitch);
+                crate::sounds::play(host, level, &echo.sound, arr(echo.at), echo.source, echo.volume, echo.pitch);
             }
         }
         let mut st = state();

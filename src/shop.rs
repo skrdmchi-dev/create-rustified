@@ -239,7 +239,7 @@ impl List {
     }
 }
 fn sound(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, id: &str, volume: f32, pitch: f32) {
-    let _ = l.play_sound(h, id, arr(p.as_dvec3() + 0.5), SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(h, l, id, arr(p.as_dvec3() + 0.5), SoundSource::Blocks, volume, pitch);
 }
 fn deny(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, user: PlayerRef, key: &str) {
     stocklink::status(

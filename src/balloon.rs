@@ -578,7 +578,7 @@ impl BlockEntityPart for Emitter {
                 _ => None,
             };
             if let Some((id, volume, pitch)) = sound {
-                let _ = level.play_sound(host, id, (pos.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, volume, pitch);
+                crate::sounds::play(host, level, id, (pos.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, volume, pitch);
             }
         }
         let on = if raw > 0 { "true" } else { "false" };
@@ -760,7 +760,7 @@ impl BlockPart for Emitter {
             return None;
         }
         set(host, level, pos, &plotsrv::with_prop(&state, "variant", variant));
-        let _ = level.play_sound(host, sound, (pos.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, 1.0, 1.0);
+        crate::sounds::play(host, level, sound, (pos.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, 1.0, 1.0);
         Some(InteractionResult::Success)
     }
 }

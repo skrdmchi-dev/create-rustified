@@ -416,7 +416,7 @@ fn process(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, n: &Node, speed
                     .and_then(|b| host.block_states().sound(b))
                     .is_some_and(|s| &*s.break_sound == "minecraft:block.wood.break");
             let (sound, volume, pitch) = if wood { ("minecraft:entity.boat.paddle_land", 0.75, 1.5) } else { ("minecraft:ui.stonecutter.take_result", 0.125, 1.25) };
-            let _ = level.play_sound(host, sound, (p.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume * 3.0, pitch);
+            crate::sounds::play(host, level, sound, (p.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume * 3.0, pitch);
         }
         if apply(&*host, s) && !crate::plot::in_area(p.x, p.z) {
             crate::advancements::owned_event(&*host, level, nbt, crate::advancements::Builtin::Saw);

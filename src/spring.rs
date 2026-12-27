@@ -412,7 +412,7 @@ fn wrenched(host: &mut dyn ServerHost, u: &crate::api::wrench::WrenchUse<'_>) ->
         }
     }
     let at = (IVec3::from_array(u.pos).as_dvec3() + 0.5).to_array();
-    let _ = u.level.play_sound(host, "create:wrench_rotate", at, mod_api::SoundSource::Blocks, 1.0, crate::fx::rand() as f32 + 0.5);
+    crate::sounds::play(host, u.level, "create:wrench_rotate", at, mod_api::SoundSource::Blocks, 1.0, crate::fx::rand() as f32 + 0.5);
     true
 }
 

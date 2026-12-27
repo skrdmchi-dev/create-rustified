@@ -955,7 +955,7 @@ pub(crate) fn jitter() -> f32 {
 }
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 struct Wrench;
@@ -2029,7 +2029,7 @@ fn haunt_horse(host: &mut dyn ServerHost, level: LevelRef, ent: EntityRef) {
 }
 
 fn play_as(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, source: mod_api::SoundSource, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, arr(at), source, volume, pitch);
+    crate::sounds::play(host, level, sound, arr(at), source, volume, pitch);
 }
 
 /// Действие потока на существо (`FanProcessingType.affectEntity`).

@@ -197,7 +197,7 @@ fn fuel(host: &dyn mod_api::Host, s: &ItemStack) -> (i32, bool) {
 static SIGNALS: LazyLock<Mutex<HashMap<(String, IVec3), i32>>> = LazyLock::new(Default::default);
 
 fn sound(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, id: &str, source: mod_api::SoundSource, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, id, (pos.as_dvec3() + 0.5).to_array(), source, volume, pitch);
+    crate::sounds::play(host, level, id, (pos.as_dvec3() + 0.5).to_array(), source, volume, pitch);
 }
 
 struct Engine;

@@ -463,7 +463,7 @@ fn pair_up(host: &mut dyn ServerHost, world: &mut LevelWorld, level: LevelRef, d
 /// `toggleLock`
 fn clack(host: &mut dyn ServerHost, level: LevelRef, at: DVec3, locked: bool) {
     let (id, volume, pitch) = if locked { ("simulated:block.docking_connector.dock", 1.0, 0.9 + crate::fx::rand() as f32 * 0.3) } else { ("minecraft:block.netherite_block.fall", 0.25, 0.75) };
-    let _ = level.play_sound(host, id, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, id, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 fn notify(host: &mut dyn ServerHost, level: LevelRef, p: IVec3) {

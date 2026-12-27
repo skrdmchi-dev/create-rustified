@@ -183,14 +183,14 @@ pub(super) fn refresh(h: &dyn ClientHost, p: IVec3, c: &Compound, t: i64, st: &s
             if d > 10. { (d / 2.).floor() as u32 } else { 0 }
         });
         let play = |event, volume, pitch| {
-            let sound = mod_api::SoundPlay::at(event, mod_api::SoundSource::Blocks, at.to_array())
-                .with_volume(volume).with_pitch(pitch);
-            let _ = h.play_local_sound(&sound, delay);
+            for (event, volume, pitch) in crate::sounds::parts(event, volume, pitch) {
+                let sound = mod_api::SoundPlay::at(&event, mod_api::SoundSource::Blocks, at.to_array()).with_volume(volume).with_pitch(pitch);
+                let _ = h.play_local_sound(&sound, delay);
+            }
         };
-        if up { play("create:contraption_disassemble", 0.35, 0.75 * 2.0); }
+        if up { play("create:contraption_disassemble", 1.0, 2.0); }
         if down {
-            play("create:contraption_assemble", 0.5 * 0.75, 0.5 * 1.5);
-            play("create:contraption_assemble_compounded_1", 0.045 * 0.75, 0.74 * 1.5);
+            play("create:contraption_assemble", 0.75, 1.5);
         }
     }
     if !assembly {

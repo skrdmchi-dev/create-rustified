@@ -617,7 +617,7 @@ pub(crate) fn broken_effects(host: &mut dyn ServerHost, dim: &str, level: LevelR
     if let Some(s) = host.block_states().sound(state) {
         match except {
             None => {
-                let _ = level.play_sound(host, &s.break_sound, arr(at), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 2.0, s.pitch * 0.8);
+                crate::sounds::play(host, level, &s.break_sound, arr(at), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 2.0, s.pitch * 0.8);
             }
             Some(name) => {
                 run_logged(host, &format!(
@@ -913,7 +913,7 @@ pub(crate) fn mine(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef,
     m.progress += delta * gained as f32;
     if m.ticks % 4 == 0 {
         if let Some(s) = host.block_states().sound(state) {
-            let _ = level.play_sound(host, &s.hit, arr(center), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 8.0, s.pitch * 0.5);
+            crate::sounds::play(host, level, &s.hit, arr(center), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 8.0, s.pitch * 0.5);
         }
     }
     m.ticks += 1;
