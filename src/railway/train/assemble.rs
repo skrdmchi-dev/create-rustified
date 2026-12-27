@@ -244,7 +244,22 @@ fn reserve(h: &mut dyn ServerHost, l: LevelRef, dim: &str, t: &mut Train) {
         plotsrv::forceload(h, dim, lo, hi, true);
     }
 }
-fn release(h: &mut dyn ServerHost, dim: &str, c: &Carriage) {
+/// The hidden blocks of a train that no longer exists. False: its chunks are not loaded yet.
+pub(super) fn clear(h: &mut dyn ServerHost, l: LevelRef, c: &Carriage, air: BlockState) -> bool {
+    let (lo, hi) = keys(c);
+    if !plotsrv::chunks_loaded(h, l, lo, hi) {
+        return false;
+    }
+    let rows: Vec<_> = c.cells.iter().chain(&c.added)
+        .map(|&p| Block { p: c.plot + p, state: air, nbt: None }).collect();
+    restore(h, l, &rows);
+    true
+}
+pub(super) fn wake(h: &mut dyn ServerHost, dim: &str, c: &Carriage) {
+    let (lo, hi) = keys(c);
+    plotsrv::forceload(h, dim, lo, hi, true);
+}
+pub(super) fn release(h: &mut dyn ServerHost, dim: &str, c: &Carriage) {
     let (lo, hi) = keys(c);
     plotsrv::forceload(h, dim, lo, hi, false);
     plot::free(dim, c.plot);

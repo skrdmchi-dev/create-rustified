@@ -1227,3 +1227,18 @@ no Create texture pixels, generated tiles, or other assets are bundled here.
   наклон оси).
 * Create Aeronautics: `src/potato.rs` (`launch`, множитель урона) — MountedPotatoCannonBlockEntity, PotatoProjectileEntityMixin.
 * Sable (MIT, RyanHCode, https://github.com/ryanhcode/sable): `src/levitation.rs` — FloatingBlockController, FloatingBlockData, FloatingBlockMaterial.
+
+## Create Aeronautics and Create Simulated (MIT), 27 December
+
+Copyright (c) The Simulated Team / The Creators of Aeronautics (Creators-of-Aeronautics/Simulated-Project). Code only:
+their models, textures and sounds are All Rights Reserved, stay in the original files and are not copied.
+
+* Create Aeronautics: `src/balloon.rs` — envelopes and their encased shafts, balloons and lifting gas, the adjustable burner,
+  the steam vent.
+* Create Aeronautics: `src/bigprops.rs` — propeller bearing, gyroscopic propeller bearing, smart propeller, BearingSlowdownController.
+* Create Aeronautics: `src/levitite.rs` — LevititeBlendHelper, LevititeBlendTicker, LevititeCrystallizerManager and the
+  propagation contexts.
+* Create Aeronautics: `src/bigcannon.rs` — MountedPotatoCannonBlock, MountedPotatoCannonBlockEntity,
+  MountedPotatoCannonInventory, MountedPotatoCannonRenderer.
+* Create Simulated: `src/symsail.rs` — SymmetricSailBlock, SymmetricSailPlacementHelper.
+* `qa/aero_data.py` and the blocks, recipes, drops and tags it writes under `data/aeronautics` and `data/simulated`.

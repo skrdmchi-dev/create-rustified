@@ -512,6 +512,14 @@
     "create:secondary_linear_chassis",
     "create:spout",
     "create:stressometer",
-    "create:windmill_bearing"
+    "create:windmill_bearing",
+    "aeronautics:adjustable_burner",
+    "aeronautics:steam_vent",
+    "aeronautics:propeller_bearing",
+    "aeronautics:gyroscopic_propeller_bearing",
+    "aeronautics:smart_propeller",
+    "aeronautics:levitite",
+    "aeronautics:pearlescent_levitite",
+    "aeronautics:mounted_potato_cannon"
   ]
 }

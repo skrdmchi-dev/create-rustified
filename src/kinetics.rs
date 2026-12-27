@@ -1241,7 +1241,7 @@ static N_CLIENT: AtomicUsize = AtomicUsize::new(0);
 /// Счётчики для `/physblock info`: отозвавшиеся блоки, взятые в расчёт, известные клиенту.
 pub fn debug_line() -> String {
     format!(
-        "тиков блок-сущностей {}, в последнем расчёте {}, у клиента крутится {}",
+        "block entity ticks {}, in the last calculation {}, turning on the client {}",
         N_RECORDED.load(Ordering::Relaxed),
         N_TAKEN.load(Ordering::Relaxed),
         N_CLIENT.load(Ordering::Relaxed)

@@ -387,7 +387,7 @@ pub(crate) const TABS: &[(&str, &str)] = &[
     ("minecraft:food_and_drinks", "itemGroup.foodAndDrink"),
     ("minecraft:ingredients", "itemGroup.ingredients"),
     ("minecraft:spawn_eggs", "itemGroup.spawnEggs"),
-    ("physblock:kinetics", "=Physblock: Create"),
+    ("physblock:kinetics", "=Create Rustified"),
 ];
 
 /// Предмет → маска вкладок `TABS`, по возрастанию id.

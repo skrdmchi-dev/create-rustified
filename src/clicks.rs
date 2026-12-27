@@ -129,6 +129,7 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
         || crate::crafter::takes(&state, &held, sneaking, face)
         || crate::flapdisplay::takes_click(&state, &held, sneaking)
         || crate::burner::takes_click(host, &state, &held)
+        || click.stack.is_some_and(|s| crate::balloon::takes_click(host, &state, s))
         || crate::stockticker::takes_click(&state, &held)
         || crate::fluids::bucket_takes(&state, &held)
         || (held != "create:wrench" && crate::fluids::drain_takes(host, &state, click.stack))

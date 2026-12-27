@@ -93,6 +93,7 @@ mod cardboard;
 mod advancements;
 pub mod manual_application;
 mod super_glue;
+mod symsail;
 mod assembler;
 mod glue_removal;
 mod honey;
@@ -180,6 +181,7 @@ pub mod createui;
 pub mod create_outlines;
 pub mod exception;
 mod levitation;
+mod levitite;
 pub mod mech;
 mod package;
 mod packager;
@@ -207,6 +209,10 @@ mod factory_ui;
 mod controller;
 mod lectern;
 pub mod api;
+mod balloon;
+mod aerosound;
+mod bigcannon;
+mod bigprops;
 mod burner;
 mod flapdisplay;
 mod crafter;
@@ -560,7 +566,7 @@ pub(crate) fn level_of(host: &dyn Host, dim: &str) -> Option<LevelRef> {
 
 fn tell(host: &mut dyn ServerHost, player: Option<PlayerRef>, msg: &str) {
     if let Some(p) = player {
-        let _ = p.tell(host, Text::literal(format!("§6[physblock]§r {msg}")));
+        let _ = p.tell(host, Text::literal(format!("§6[Create Rustified]§r {msg}")));
     }
 }
 
@@ -2187,7 +2193,7 @@ impl State {
         if self.worlds.get(dim).and_then(|w|w.subs.get(&id)).is_some_and(|s|s.train.is_some()) {
             // A train has no visual-only placement fallback. Refusing here
             // leaves its held item alone if native placement could not write.
-            return Err("Блок не установлен на участке поезда".into());
+            return Err("The block was not placed on the train".into());
         }
         self.add_cell(host, dim, id, local + face, state, vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]], None)
     }
@@ -2195,22 +2201,22 @@ impl State {
     /// Добавить телу клетку `new` с блоком `state` и формой `boxes`.
     fn add_cell(&mut self, host: &mut dyn ServerHost, dim: &str, id: u64, new: IVec3, state: BlockState, boxes: Vec<Box6>, slide: Option<DVec3>) -> Result<(), String> {
         let uid = self.new_uid();
-        let world = self.worlds.get_mut(dim).ok_or("нет мира")?;
-        let pose = world.scene.pose(id).ok_or("тело пропало")?;
-        let body = world.scene.body(id).ok_or("тело пропало")?;
+        let world = self.worlds.get_mut(dim).ok_or("no world")?;
+        let pose = world.scene.pose(id).ok_or("the structure is gone")?;
+        let body = world.scene.body(id).ok_or("the structure is gone")?;
         if body.specs.contains_key(&new) {
-            return Err("там уже есть блок".into());
+            return Err("there is already a block".into());
         }
-        let sub = world.subs.get(&id).ok_or("у тела нет участка")?;
+        let sub = world.subs.get(&id).ok_or("the structure has no plot")?;
         let on_train = sub.train.is_some();
         if let Some(train) = sub.train {
-            let base = sub.plot.filter(|_| sub.plot_ready).ok_or("вагон не готов")?;
-            let level = level_of(&*host, dim).ok_or("нет мира")?;
+            let base = sub.plot.filter(|_| sub.plot_ready).ok_or("the carriage is not ready")?;
+            let level = level_of(&*host, dim).ok_or("no world")?;
             if level.block_state(&*host, arr_i(base + new)) != Some(state)
                 || is_air(&block_id(&*host, state))
                 || !railway::train::cells::remember_added(host, dim, train, Some(id), base, new)
             {
-                return Err("клетка не принадлежит участку вагона".into());
+                return Err("that spot is outside the carriage's plot".into());
             }
         }
         let mut specs: Vec<BlockSpec> = body.specs.values().cloned().collect();
@@ -3152,7 +3158,7 @@ fn run_action_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef
                 plotsrv::Used::Refused(why) => {
                     eprintln!("physblock: клик по телу на участке не выполнен: {why}");
                     if st.settings.debug {
-                        tell(host, Some(player), &format!("участок отказал: {why}"));
+                        tell(host, Some(player), &format!("the plot refused: {why}"));
                     }
                 }
                 plotsrv::Used::NotReady => {}
@@ -3166,7 +3172,7 @@ fn run_action_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef
                 // Участок готов — блок ставится на него (тело и участок не расходятся).
                 let placed = plotsrv::place_plain(host, st, &dim, id, local + face, state);
                 if let Err(why) = &placed && st.settings.debug {
-                    tell(host,Some(player),&format!("постановка: тело={id} клетка={local:?} грань={face:?}: {why}"));
+                    tell(host,Some(player),&format!("placing: structure={id} cell={local:?} face={face:?}: {why}"));
                 }
                 if placed.is_ok() {
                     plotsrv::apply_changes(host, st);
@@ -3675,6 +3681,7 @@ impl Hooks for Mod {
         pkgentity::client_tick(host);
         mech::client_tick(host);
         api::airflow::client_end();
+        aerosound::tick(&*host);
         beltinv::client_tick(&*host);
         machines::client_tick();
         if let Some(t) = host.local_player().and_then(|p| p.entity().level(&*host)).and_then(|l| l.day_time(&*host)) {
@@ -3918,6 +3925,7 @@ impl Hooks for Mod {
 
     fn register_fluid_models(&self, _cx:&RegistrationContext,event:&mut mod_api::RegisterFluidModelsEvent<'_>) {
         material_fluids::models(event);
+        levitite::models(event);
     }
 
     fn register_gui_layers(&self, _context: &RegistrationContext, event: &mut mod_api::RegisterGuiLayersEvent<'_>) {
@@ -3960,6 +3968,7 @@ impl Hooks for Mod {
         stocklink::register_particles(e);
         potato::register_particles(e);
         api::airflow::register_particles(e);
+        aerosound::register_particles(e);
         create_bells::register_particles(e);
         ponder::register_provider(e);
         railway::portal::register_particles(e);
@@ -4147,6 +4156,9 @@ impl Hooks for Mod {
         displaylink::clear_client();
         lectern::clear_client();
         burner::clear_client();
+        balloon::clear_client();
+        bigprops::clear_client(); bigcannon::clear_client();
+        aerosound::clear_client(_host);
         whistle::clear_client(_host);
         soundscape::clear(_host);
         flapdisplay::clear_client();
@@ -4203,6 +4215,9 @@ impl Hooks for Mod {
         displaylink::clear_client();
         lectern::clear_client();
         burner::clear_client();
+        balloon::clear_client();
+        bigprops::clear_client(); bigcannon::clear_client();
+        aerosound::clear_client(_host);
         whistle::clear_client(_host);
         soundscape::clear(_host);
         flapdisplay::clear_client();
@@ -4301,6 +4316,8 @@ impl Hooks for Mod {
             if toolbox::color(kinetics::block_of(&o)).is_some() && toolbox::color(kinetics::block_of(&n)).is_none() {
                 toolbelt::removed(event.dimension.key().id(),[event.pos.x,event.pos.y,event.pos.z]);
             }
+            levitite::changed(event.dimension.key().id(), IVec3::new(event.pos.x, event.pos.y, event.pos.z), &o, &n);
+            balloon::changed(event.dimension.key().id(), IVec3::new(event.pos.x, event.pos.y, event.pos.z), &o, &n);
             material_fluids::changed(event.dimension.key().id(),IVec3::new(event.pos.x,event.pos.y,event.pos.z),&o,&n);
             fluids::block_replaced(event.dimension.key().id(), IVec3::new(event.pos.x, event.pos.y, event.pos.z), &o, &n);
         }
@@ -4682,6 +4699,12 @@ impl Hooks for Mod {
 
     fn entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPostEvent<'_>) {
         if event.kind==blueprint::ID{if let Some(e)=host.entity(event.entity){blueprint::entity_tick(host,e);}return;}
+        if event.kind == "minecraft:item" {
+            if let Some(e) = host.entity(event.entity) {
+                levitite::item_tick(host, &event.dimension.to_string(), e);
+            }
+            return;
+        }
         diving::mob_tick_post(host, event.entity);
         if event.kind == pkgentity::KIND {
             let dim = event.dimension.to_owned();
@@ -4721,6 +4744,10 @@ impl Hooks for Mod {
             *event.cancellation_result = result;
             return Flow::Cancel;
         }
+        if levitite::lit_by_hand(&mut host, event.click.player, event.click.hand, event.click.stack) {
+            *event.cancellation_result = mod_api::InteractionResult::Success;
+            return Flow::Cancel;
+        }
         if let Some(result) = manual_application::click(&mut host, *event.click) {
             *event.cancellation_result = result;
             return Flow::Cancel;
@@ -4747,7 +4774,10 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
-    fn right_click_item(&self, host: HostSide, event: &mut RightClickItemEvent<'_>) -> Flow {
+    fn right_click_item(&self, mut host: HostSide, event: &mut RightClickItemEvent<'_>) -> Flow {
+        if levitite::lit_by_hand(&mut host, event.click.player, event.click.hand, Some(event.click.stack)) {
+            return Flow::Cancel;
+        }
         let HostSide::Server(host) = host else { return Flow::Continue };
         let held=event.click.stack.item().id(&*host);
         if held == super_glue::ID {
@@ -4854,9 +4884,13 @@ impl Hooks for Mod {
         ] {
             event.commands.push(mod_api::Command::op(usage, 2));
         }
+        railway::train::commands::register(event.commands);
     }
 
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
+        if railway::train::commands::run(host, event) {
+            return Flow::Cancel;
+        }
         let lits = &event.command.literals;
         if lits.first().map(String::as_str) != Some("physblock") {
             return Flow::Continue;
@@ -4892,7 +4926,7 @@ impl Hooks for Mod {
                 let (lo, hi) = (a.min(b), a.max(b));
                 let size = (hi - lo + 1).as_i64vec3();
                 if size.x * size.y * size.z > 64 * 64 * 64 {
-                    "область больше 64³".to_owned()
+                    "the area is larger than 64x64x64".to_owned()
                 } else {
                     let mut cells = Vec::new();
                     for x in lo.x..=hi.x {
@@ -4903,7 +4937,7 @@ impl Hooks for Mod {
                         }
                     }
                     let (n, k) = st.assemble(host, &dim, &cells, |_| DVec3::ZERO, |_| DVec3::ZERO, true);
-                    format!("собрано тел: {n}, блоков: {k}")
+                    format!("structures assembled: {n}, blocks: {k}")
                 }
             }
             "settle" | "clear" => {
@@ -4919,7 +4953,7 @@ impl Hooks for Mod {
                         }
                     }
                 }
-                format!("возвращено в мир: {done}, осталось телами: {left}{}", if left > 0 { " (лежат криво или место занято — /physblock settle force)" } else { "" })
+                format!("returned to the world: {done}, still structures: {left}{}", if left > 0 { " (crooked, or the space is taken: /physblock settle force)" } else { "" })
             }
             "gravity" => {
                 let g = num("g").unwrap_or(physics::SABLE_GRAVITY);
@@ -4927,15 +4961,15 @@ impl Hooks for Mod {
                 for w in st.worlds.values_mut() {
                     w.scene.set_gravity(g);
                 }
-                format!("гравитация: {g} м/с²")
+                format!("gravity: {g} m/s²")
             }
             "debris" => {
                 st.settings.debris = flag("on").unwrap_or(true);
-                format!("обломки от взрывов: {}", st.settings.debris)
+                format!("debris from explosions: {}", st.settings.debris)
             }
             "carry" => {
                 st.settings.carry_players = flag("on").unwrap_or(true);
-                format!("игроки стоят на телах: {}", st.settings.carry_players)
+                format!("players stand on structures: {}", st.settings.carry_players)
             }
             "push" => {
                 let dir = DVec3::new(num("x").unwrap_or(0.0), num("y").unwrap_or(0.0), num("z").unwrap_or(0.0));
@@ -4948,7 +4982,7 @@ impl Hooks for Mod {
                         n += 1;
                     }
                 }
-                format!("толкнуто тел: {n}")
+                format!("structures pushed: {n}")
             }
             "purge" => {
                 let mut n = 0;
@@ -4961,20 +4995,20 @@ impl Hooks for Mod {
                     }
                     host.commands().run_command(&format!("execute in {d} run kill @e[type=minecraft:block_display,tag={TAG}]"));
                 }
-                format!("удалено тел (без возврата блоков): {n}")
+                format!("structures removed (blocks not returned): {n}")
             }
             "debug" => {
                 st.settings.debug = flag("on").unwrap_or(false);
-                format!("отладка в чат (раз в секунду): {}", st.settings.debug)
+                format!("debug lines in chat (once a second): {}", st.settings.debug)
             }
             _ => {
-                let mut s = format!("g = {} м/с², обломки: {}, перенос игроков: {}", st.settings.gravity, st.settings.debris, st.settings.carry_players);
-                s.push_str(&format!("\nкинетика: {}", kinetics::debug_line()));
+                let mut s = format!("g = {} m/s², debris: {}, carrying players: {}", st.settings.gravity, st.settings.debris, st.settings.carry_players);
+                s.push_str(&format!("\nkinetics: {}", kinetics::debug_line()));
                 for (d, w) in &st.worlds {
                     let awake = w.scene.body_ids().into_iter().filter(|i| !w.scene.is_sleeping(*i)).count();
                     let blocks: usize = w.subs.values().map(|s| s.visuals.len()).sum();
                     s.push_str(&format!(
-                        "\n{d}: тел {} (движутся {awake}), блоков {blocks}, секций мира {}",
+                        "\n{d}: {} structures ({awake} moving), {blocks} blocks, {} world sections",
                         w.scene.body_count(),
                         w.scene.section_count()
                     ));
@@ -5007,6 +5041,10 @@ impl Hooks for Mod {
         create::clear();
         controls::clear();
         beltinv::clear_server();
+        balloon::clear_server();
+        bigprops::clear_server();
+        bigcannon::clear_server();
+        levitite::clear_server();
         seat::clear_server();
         logistics::clear_server();
         machines::clear_server();

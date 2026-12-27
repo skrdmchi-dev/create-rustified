@@ -167,6 +167,11 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::controller::register(r);
     crate::lectern::register(r);
     crate::burner::register(r);
+    crate::balloon::register(r);
+    crate::bigprops::register(r);
+    crate::bigcannon::register(r);
+    crate::symsail::register(r);
+    crate::levitite::register(r);
     crate::engine::register(r);
     crate::whistle::register(r);
     crate::railway::register(r);
