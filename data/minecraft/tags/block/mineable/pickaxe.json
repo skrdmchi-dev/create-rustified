@@ -537,6 +537,8 @@
     "simulated:swivel_bearing_link_block",
     "simulated:docking_connector",
     "simulated:paired_docking_connector",
-    "simulated:steering_wheel"
+    "simulated:steering_wheel",
+    "simulated:auger_shaft",
+    "simulated:auger_cog"
   ]
 }

@@ -215,6 +215,7 @@ mod valueboard;
 mod displaylink;
 mod nixie;
 mod frogport;
+mod auger;
 mod docking;
 mod merging_glue;
 mod spring;
@@ -5088,6 +5089,7 @@ impl Hooks for Mod {
         spring::clear_server();
         docking::clear_server();
         merging_glue::clear_server();
+        auger::clear_server();
         steering::clear();
         frogport::clear_server();
         chainpkg::clear_server();

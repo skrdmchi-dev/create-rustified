@@ -136,6 +136,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::steering::register(r);
     crate::merging_glue::register(r);
     crate::docking::register(r);
+    crate::auger::register(r);
     crate::portable::register(r);
     crate::crafter::register(r);
     crate::roller::register(r);
@@ -2218,8 +2219,9 @@ fn ui_place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: PlayerRef,
         .then(|| kinetics::prop(&m.state, "facing").and_then(kinetics::facing_axis))
         .flatten()
         .map(|(a, d)| format!("{block}[facing={}]", mech::facing_name(a, d)));
-    let sail = sail.or(pole);
-    let node = if block == "create:gantry_shaft" { None } else { node };
+    let auger = crate::auger::is_auger(&block).then(|| kinetics::prop(&m.state, "axis").filter(|a| matches!(*a, "x" | "y" | "z"))).flatten().map(|a| format!("{block}[axis={a}]"));
+    let sail = sail.or(pole).or(auger);
+    let node = if block == "create:gantry_shaft" || crate::auger::is_auger(&block) { None } else { node };
     if node.is_none() && sail.is_none() {
         return;
     }
@@ -2266,6 +2268,7 @@ fn ui_place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: PlayerRef,
         None if block == "create:sail_frame" => "minecraft:block.scaffolding.place",
         None if block == "create:piston_extension_pole" => "minecraft:block.wood.place",
         None if block == "create:gantry_shaft" => "minecraft:block.metal.place",
+        None if crate::auger::is_auger(&block) => "minecraft:block.netherite_block.place",
         None => "minecraft:block.wool.place",
         Some(Kind::Propeller { andesite: false } | Kind::Cog | Kind::LargeCog) => "minecraft:block.wood.place",
         Some(_) => "minecraft:block.metal.place",

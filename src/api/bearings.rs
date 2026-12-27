@@ -38,6 +38,9 @@ pub struct Turning<'a> {
     pub tilt: [f64; 4],
     /// Ответ: довернуть до ближайших 90° и поставить блоками.
     pub release: bool,
+    /// Ответ: вместе с `release` — сразу поставить блоки так, как они стояли до сборки.
+    pub reset: bool,
+    pub(crate) body: u64,
     pub(crate) cells: &'a dyn Fn() -> Vec<Cell>,
 }
 
@@ -57,6 +60,18 @@ pub(crate) struct Def {
 
 static BLOCKS: Table<Def> = Table::new();
 static IDLE: Table<()> = Table::new();
+
+type Test = fn(&[String]) -> Result<(), &'static str>;
+static NEEDS: Table<Test> = Table::new();
+
+/// Собрать только постройку, чьи блоки (их состояния) подходят; иначе — ключ перевода с причиной.
+pub fn requires(block: &str, test: Test) {
+    NEEDS.set(block, test);
+}
+
+pub(crate) fn suits(block: &str, states: &[String]) -> Result<(), &'static str> {
+    NEEDS.get(block).map_or(Ok(()), |test| test(states))
+}
 
 /// Свёрла, пилы, плуги и косилки на постройке этого подшипника не работают.
 pub fn idle_actors(block: &str) {

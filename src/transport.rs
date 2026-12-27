@@ -251,6 +251,8 @@ pub(crate) fn store_with_carts(
     host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], carts: &[u128],
     at: DVec3, stacks: Vec<ItemStack>,
 ) {
+    // Шнеки за инструментом забирают добычу первыми.
+    let stacks = crate::auger::deposit(host, level, stacks);
     // `moveItemsToStorage`.
     let (cells, carts) = if cfg::MOVE_ITEMS_TO_STORAGE.get() { (cells, carts) } else { (&[][..], &[][..]) };
     for stack in stacks {
@@ -276,7 +278,7 @@ pub(crate) fn break_into(
     host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], carts: &[u128],
     p: IVec3, tool: Option<&ItemStack>,
 ) {
-    if cells.is_empty() && carts.is_empty() {
+    if cells.is_empty() && carts.is_empty() && !crate::auger::collecting() {
         let _ = level.destroy_block(host, p.to_array(), true, tool, false);
         return;
     }
