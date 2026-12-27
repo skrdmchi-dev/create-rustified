@@ -348,7 +348,9 @@ pub(crate) mod client {
         }
         // `canSupportGlue`: касается ли форма блока этой грани.
         let axis = kinetics::axis_sign(s.face).0;
-        let touches = crate::block_boxes(host, level, s.real).iter().any(|b| if s.face[axis] > 0 { b[axis + 3] > 0.999 } else { b[axis] < 0.001 });
+        let touches = crate::block_boxes(host, level, s.real).iter().any(|b| if s.face[axis] > 0 { b[axis + 3] > 0.999 } else { b[axis] < 0.001 })
+            // Клетки участка на клиенте коллизий не отдают: там решает сама игра.
+            || level.block_face_sturdy(host, s.real.to_array(), block_face(s.face), mod_api::SupportType::Center) != Some(false);
         (!touches).then_some("not_enough_support")
     }
 
