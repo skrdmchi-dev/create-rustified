@@ -178,7 +178,55 @@ fn drills<R>(f: impl FnOnce(&mut HashMap<Key, Drill>) -> R) -> R {
     f(DRILLS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
 }
 
+/// Ход подшипника из сохранения (`read`: RotationSpeed, DisassemblySlowdown): ждёт, пока найдётся
+/// постройка. Второе — сколько тиков ждёт.
+static SAVED: Mutex<Option<HashMap<Key, (Vec<f32>, u32)>>> = Mutex::new(None);
+/// Скорость, затем поля `Slowdown`, если докручивается.
+const RUN: &str = "Run";
+/// Постройки уже нет: ждать больше нечего.
+const RUN_WAIT: u32 = 200;
+
+fn saved<R>(f: impl FnOnce(&mut HashMap<Key, (Vec<f32>, u32)>) -> R) -> R {
+    f(SAVED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
+}
+
+impl Drill {
+    fn run(&self) -> Vec<f32> {
+        if self.done || self.speed == 0.0 && self.slow.is_none() {
+            return Vec::new();
+        }
+        let mut v = vec![self.speed];
+        if let Some(s) = self.slow {
+            v.extend([s.time, s.countdown, s.distance, s.offset, s.scaled, s.stop]);
+        }
+        v
+    }
+
+    /// Продолжить с места, если это та же постройка: новая стоит под нулевым углом.
+    fn resume(&mut self, run: &[f32], angle: f64) {
+        match *run {
+            [speed, time, countdown, distance, offset, scaled, stop] => {
+                let s = Slowdown { time, countdown, distance, offset, scaled, stop };
+                if wrap(f64::from(s.angle(0.0)) - angle).abs() < 5.0 {
+                    self.speed = speed;
+                    self.slow = Some(s);
+                }
+            }
+            [speed] if angle.abs() > 0.01 => self.speed = speed,
+            _ => {}
+        }
+    }
+}
+
+fn run_of(nbt: &Compound) -> Vec<f32> {
+    match nbt.get(&RUN.into()) {
+        Some(Tag::List(l)) => l.iter().filter_map(|t| if let Tag::Float(v) = t { Some(f32::from_bits(*v)) } else { None }).collect(),
+        _ => Vec::new(),
+    }
+}
+
 pub(crate) fn clear_server() {
+    *SAVED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *DRILLS.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *BITES.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -193,10 +241,14 @@ fn turning(t: &mut Turning<'_>) {
     let key = (t.dimension.to_owned(), IVec3::from_array(t.pos));
     let fresh = drills(|d| d.get(&key).is_none_or(|d| d.wheels == 0 || d.body != t.body));
     let cells = if fresh { t.cells() } else { Vec::new() };
+    let run = saved(|s| s.remove(&key));
     drills(|all| {
         let d = all.entry(key).or_default();
         if d.body != t.body {
             *d = Drill { body: t.body, ..Drill::default() };
+            if let Some((run, _)) = run {
+                d.resume(&run, t.angle);
+            }
         }
         d.alive = 3;
         if fresh {
@@ -615,6 +667,25 @@ impl BlockEntityPart for Borehead {
         // `calculateStressApplied`: за каждое колесо.
         set_stress_impact(&*host, e.pos, IMPACT * wheels.max(1) as f64);
         let nbt = &mut e.entity.nbt;
+        let (old, live) = (run_of(nbt), drills(|d| d.get(&key).map(Drill::run)));
+        let run = live.unwrap_or_else(|| {
+            if old.is_empty() {
+                return Vec::new();
+            }
+            saved(|s| {
+                let w = s.entry(key.clone()).or_insert_with(|| (old.clone(), 0));
+                w.1 += 1;
+                if w.1 <= RUN_WAIT {
+                    return old.clone();
+                }
+                s.remove(&key);
+                Vec::new()
+            })
+        });
+        if run != old {
+            nbt.insert(RUN.into(), Tag::List(run.into_iter().map(|v| Tag::Float(v.to_bits())).collect()));
+            *e.reply = mod_api::BlockEntityTickReply::Changed;
+        }
         let now = [("Wheels", wheels as i32), (STALLED, i32::from(waits)), ("Slowing", i32::from(slows))];
         if now.iter().any(|(k, v)| int(nbt, k) != *v) {
             for (k, v) in now {
@@ -824,6 +895,23 @@ mod tests {
         let pair = [cell(0, 0, 0, "a:a"), cell(1, 0, 0, "a:b"), cell(-1, 0, 0, "a:b")];
         assert_eq!(symmetry(&pair, up), 180.0);
         assert_eq!(symmetry(&pair[..2], up), 360.0);
+    }
+
+    #[test]
+    fn a_saved_rundown_goes_on_where_it_was() {
+        let mut slow = Slowdown::new(505.0, 30.0, 6.0, 180.0);
+        for _ in 0..10 {
+            slow.step();
+        }
+        let d = Drill { speed: 5.0, slow: Some(slow), ..Drill::default() };
+        let (run, angle) = (d.run(), f64::from(slow.angle(0.0)));
+        let mut again = Drill::default();
+        again.resume(&run, angle);
+        assert_eq!((again.speed, again.slow), (5.0, Some(slow)));
+        let mut other = Drill::default();
+        other.resume(&run, angle + 90.0);
+        assert_eq!((other.speed, other.slow), (0.0, None));
+        assert!(Drill { done: true, ..d }.run().is_empty());
     }
 
     #[test]
