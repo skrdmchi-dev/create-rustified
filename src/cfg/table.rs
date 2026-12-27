@@ -25,243 +25,243 @@ pub(crate) const IGNORE_FABULOUS_WARNING: Bool = Bool(9);
 /// client.rotateWhenSeated
 pub(crate) const ROTATE_WHEN_SEATED: Bool = Bool(10);
 /// client.fluidFogSettings.honey
-pub(crate) const HONEY: Float = Float(11);
+pub(crate) const HONEY: Float = Float(12);
 /// client.fluidFogSettings.chocolate
-pub(crate) const CHOCOLATE: Float = Float(12);
+pub(crate) const CHOCOLATE: Float = Float(13);
 /// client.goggleOverlay.overlayOffsetX
-pub(crate) const OVERLAY_OFFSET_X: Int = Int(13);
+pub(crate) const OVERLAY_OFFSET_X: Int = Int(14);
 /// client.goggleOverlay.overlayOffsetY
-pub(crate) const OVERLAY_OFFSET_Y: Int = Int(14);
+pub(crate) const OVERLAY_OFFSET_Y: Int = Int(15);
 /// client.goggleOverlay.customColorsOverlay
-pub(crate) const CUSTOM_COLORS_OVERLAY: Bool = Bool(15);
+pub(crate) const CUSTOM_COLORS_OVERLAY: Bool = Bool(16);
 /// client.goggleOverlay.customBackgroundOverlay
-pub(crate) const CUSTOM_BACKGROUND_OVERLAY: Int = Int(16);
+pub(crate) const CUSTOM_BACKGROUND_OVERLAY: Int = Int(17);
 /// client.goggleOverlay.customBorderTopOverlay
-pub(crate) const CUSTOM_BORDER_TOP_OVERLAY: Int = Int(17);
+pub(crate) const CUSTOM_BORDER_TOP_OVERLAY: Int = Int(18);
 /// client.goggleOverlay.customBorderBotOverlay
-pub(crate) const CUSTOM_BORDER_BOT_OVERLAY: Int = Int(18);
+pub(crate) const CUSTOM_BORDER_BOT_OVERLAY: Int = Int(19);
 /// client.sound.enableAmbientSounds
-pub(crate) const ENABLE_AMBIENT_SOUNDS: Bool = Bool(19);
+pub(crate) const ENABLE_AMBIENT_SOUNDS: Bool = Bool(20);
 /// client.sound.ambientVolumeCap
-pub(crate) const AMBIENT_VOLUME_CAP: Float = Float(20);
+pub(crate) const AMBIENT_VOLUME_CAP: Float = Float(21);
 /// client.recipeViewerIntegration.syncRecipeViewerSearch
-pub(crate) const SYNC_RECIPE_VIEWER_SEARCH: Enum = Enum(21);
+pub(crate) const SYNC_RECIPE_VIEWER_SEARCH: Enum = Enum(22);
 /// client.trains.mountedZoomMultiplier
-pub(crate) const MOUNTED_ZOOM_MULTIPLIER: Float = Float(22);
+pub(crate) const MOUNTED_ZOOM_MULTIPLIER: Float = Float(23);
 /// client.trains.showTrackGraphOnF3
-pub(crate) const SHOW_TRACK_GRAPH_ON_F3: Bool = Bool(23);
+pub(crate) const SHOW_TRACK_GRAPH_ON_F3: Bool = Bool(24);
 /// client.trains.showExtendedTrackGraphOnF3
-pub(crate) const SHOW_EXTENDED_TRACK_GRAPH_ON_F3: Bool = Bool(24);
+pub(crate) const SHOW_EXTENDED_TRACK_GRAPH_ON_F3: Bool = Bool(25);
 /// client.trains.showTrainMapOverlay
-pub(crate) const SHOW_TRAIN_MAP_OVERLAY: Bool = Bool(25);
+pub(crate) const SHOW_TRAIN_MAP_OVERLAY: Bool = Bool(26);
 /// client.trains.trainMapColorTheme
-pub(crate) const TRAIN_MAP_COLOR_THEME: Enum = Enum(26);
+pub(crate) const TRAIN_MAP_COLOR_THEME: Enum = Enum(27);
 /// worldgen.disableWorldGen
-pub(crate) const DISABLE_WORLD_GEN: Bool = Bool(27);
+pub(crate) const DISABLE_WORLD_GEN: Bool = Bool(28);
 /// infrastructure.tickrateSyncTimer
-pub(crate) const TICKRATE_SYNC_TIMER: Int = Int(28);
+pub(crate) const TICKRATE_SYNC_TIMER: Int = Int(29);
 /// recipes.bulkPressing
-pub(crate) const BULK_PRESSING: Bool = Bool(29);
+pub(crate) const BULK_PRESSING: Bool = Bool(30);
 /// recipes.bulkCutting
-pub(crate) const BULK_CUTTING: Bool = Bool(30);
+pub(crate) const BULK_CUTTING: Bool = Bool(31);
 /// recipes.allowBrewingInMixer
-pub(crate) const ALLOW_BREWING_IN_MIXER: Bool = Bool(31);
+pub(crate) const ALLOW_BREWING_IN_MIXER: Bool = Bool(32);
 /// recipes.allowShapelessInMixer
-pub(crate) const ALLOW_SHAPELESS_IN_MIXER: Bool = Bool(32);
+pub(crate) const ALLOW_SHAPELESS_IN_MIXER: Bool = Bool(33);
 /// recipes.allowShapedSquareInPress
-pub(crate) const ALLOW_SHAPED_SQUARE_IN_PRESS: Bool = Bool(33);
+pub(crate) const ALLOW_SHAPED_SQUARE_IN_PRESS: Bool = Bool(34);
 /// recipes.allowRegularCraftingInCrafter
-pub(crate) const ALLOW_REGULAR_CRAFTING_IN_CRAFTER: Bool = Bool(34);
+pub(crate) const ALLOW_REGULAR_CRAFTING_IN_CRAFTER: Bool = Bool(35);
 /// recipes.maxFireworkIngredientsInCrafter
-pub(crate) const MAX_FIREWORK_INGREDIENTS_IN_CRAFTER: Int = Int(35);
+pub(crate) const MAX_FIREWORK_INGREDIENTS_IN_CRAFTER: Int = Int(36);
 /// recipes.allowStonecuttingOnSaw
-pub(crate) const ALLOW_STONECUTTING_ON_SAW: Bool = Bool(36);
+pub(crate) const ALLOW_STONECUTTING_ON_SAW: Bool = Bool(37);
 /// recipes.allowCastingBySpout
-pub(crate) const ALLOW_CASTING_BY_SPOUT: Bool = Bool(37);
+pub(crate) const ALLOW_CASTING_BY_SPOUT: Bool = Bool(38);
 /// recipes.displayLogStrippingRecipes
-pub(crate) const DISPLAY_LOG_STRIPPING_RECIPES: Bool = Bool(38);
+pub(crate) const DISPLAY_LOG_STRIPPING_RECIPES: Bool = Bool(39);
 /// recipes.lightSourceCountForRefinedRadiance
-pub(crate) const LIGHT_SOURCE_COUNT_FOR_REFINED_RADIANCE: Int = Int(39);
+pub(crate) const LIGHT_SOURCE_COUNT_FOR_REFINED_RADIANCE: Int = Int(40);
 /// recipes.enableRefinedRadianceRecipe
-pub(crate) const ENABLE_REFINED_RADIANCE_RECIPE: Bool = Bool(40);
+pub(crate) const ENABLE_REFINED_RADIANCE_RECIPE: Bool = Bool(41);
 /// recipes.enableShadowSteelRecipe
-pub(crate) const ENABLE_SHADOW_STEEL_RECIPE: Bool = Bool(41);
+pub(crate) const ENABLE_SHADOW_STEEL_RECIPE: Bool = Bool(42);
 /// kinetics.disableStress
-pub(crate) const DISABLE_STRESS: Bool = Bool(42);
+pub(crate) const DISABLE_STRESS: Bool = Bool(43);
 /// kinetics.maxBeltLength
-pub(crate) const MAX_BELT_LENGTH: Int = Int(43);
+pub(crate) const MAX_BELT_LENGTH: Int = Int(44);
 /// kinetics.maxChainConveyorLength
-pub(crate) const MAX_CHAIN_CONVEYOR_LENGTH: Int = Int(44);
+pub(crate) const MAX_CHAIN_CONVEYOR_LENGTH: Int = Int(45);
 /// kinetics.maxChainConveyorConnections
-pub(crate) const MAX_CHAIN_CONVEYOR_CONNECTIONS: Int = Int(45);
+pub(crate) const MAX_CHAIN_CONVEYOR_CONNECTIONS: Int = Int(46);
 /// kinetics.crushingDamage
-pub(crate) const CRUSHING_DAMAGE: Int = Int(46);
+pub(crate) const CRUSHING_DAMAGE: Int = Int(47);
 /// kinetics.maxRotationSpeed
-pub(crate) const MAX_ROTATION_SPEED: Int = Int(47);
+pub(crate) const MAX_ROTATION_SPEED: Int = Int(48);
 /// kinetics.ignoreDeployerAttacks
-pub(crate) const IGNORE_DEPLOYER_ATTACKS: Enum = Enum(48);
+pub(crate) const IGNORE_DEPLOYER_ATTACKS: Enum = Enum(49);
 /// kinetics.kineticValidationFrequency
-pub(crate) const KINETIC_VALIDATION_FREQUENCY: Int = Int(49);
+pub(crate) const KINETIC_VALIDATION_FREQUENCY: Int = Int(50);
 /// kinetics.crankHungerMultiplier
-pub(crate) const CRANK_HUNGER_MULTIPLIER: Float = Float(50);
+pub(crate) const CRANK_HUNGER_MULTIPLIER: Float = Float(51);
 /// kinetics.minimumWindmillSails
-pub(crate) const MINIMUM_WINDMILL_SAILS: Int = Int(51);
+pub(crate) const MINIMUM_WINDMILL_SAILS: Int = Int(52);
 /// kinetics.windmillSailsPerRPM
-pub(crate) const WINDMILL_SAILS_PER_RPM: Int = Int(52);
+pub(crate) const WINDMILL_SAILS_PER_RPM: Int = Int(53);
 /// kinetics.maxEjectorDistance
-pub(crate) const MAX_EJECTOR_DISTANCE: Int = Int(53);
+pub(crate) const MAX_EJECTOR_DISTANCE: Int = Int(54);
 /// kinetics.ejectorScanInterval
-pub(crate) const EJECTOR_SCAN_INTERVAL: Int = Int(54);
+pub(crate) const EJECTOR_SCAN_INTERVAL: Int = Int(55);
 /// kinetics.encasedFan.fanPushDistance
-pub(crate) const FAN_PUSH_DISTANCE: Int = Int(55);
+pub(crate) const FAN_PUSH_DISTANCE: Int = Int(56);
 /// kinetics.encasedFan.fanPullDistance
-pub(crate) const FAN_PULL_DISTANCE: Int = Int(56);
+pub(crate) const FAN_PULL_DISTANCE: Int = Int(57);
 /// kinetics.encasedFan.fanBlockCheckRate
-pub(crate) const FAN_BLOCK_CHECK_RATE: Int = Int(57);
+pub(crate) const FAN_BLOCK_CHECK_RATE: Int = Int(58);
 /// kinetics.encasedFan.fanRotationArgmax
-pub(crate) const FAN_ROTATION_ARGMAX: Int = Int(58);
+pub(crate) const FAN_ROTATION_ARGMAX: Int = Int(59);
 /// kinetics.encasedFan.fanProcessingTime
-pub(crate) const FAN_PROCESSING_TIME: Int = Int(59);
+pub(crate) const FAN_PROCESSING_TIME: Int = Int(60);
 /// kinetics.contraptions.maxBlocksMoved
-pub(crate) const MAX_BLOCKS_MOVED: Int = Int(60);
+pub(crate) const MAX_BLOCKS_MOVED: Int = Int(61);
 /// kinetics.contraptions.maxChassisRange
-pub(crate) const MAX_CHASSIS_RANGE: Int = Int(61);
+pub(crate) const MAX_CHASSIS_RANGE: Int = Int(62);
 /// kinetics.contraptions.maxPistonPoles
-pub(crate) const MAX_PISTON_POLES: Int = Int(62);
+pub(crate) const MAX_PISTON_POLES: Int = Int(63);
 /// kinetics.contraptions.maxRopeLength
-pub(crate) const MAX_ROPE_LENGTH: Int = Int(63);
+pub(crate) const MAX_ROPE_LENGTH: Int = Int(64);
 /// kinetics.contraptions.maxCartCouplingLength
-pub(crate) const MAX_CART_COUPLING_LENGTH: Int = Int(64);
+pub(crate) const MAX_CART_COUPLING_LENGTH: Int = Int(65);
 /// kinetics.contraptions.rollerFillDepth
-pub(crate) const ROLLER_FILL_DEPTH: Int = Int(65);
+pub(crate) const ROLLER_FILL_DEPTH: Int = Int(66);
 /// kinetics.contraptions.survivalContraptionPickup
-pub(crate) const SURVIVAL_CONTRAPTION_PICKUP: Bool = Bool(66);
+pub(crate) const SURVIVAL_CONTRAPTION_PICKUP: Bool = Bool(67);
 /// kinetics.contraptions.movableSpawners
-pub(crate) const MOVABLE_SPAWNERS: Enum = Enum(67);
+pub(crate) const MOVABLE_SPAWNERS: Enum = Enum(68);
 /// kinetics.contraptions.amethystMovement
-pub(crate) const AMETHYST_MOVEMENT: Enum = Enum(68);
+pub(crate) const AMETHYST_MOVEMENT: Enum = Enum(69);
 /// kinetics.contraptions.movableObsidian
-pub(crate) const MOVABLE_OBSIDIAN: Enum = Enum(69);
+pub(crate) const MOVABLE_OBSIDIAN: Enum = Enum(70);
 /// kinetics.contraptions.movableReinforcedDeepslate
-pub(crate) const MOVABLE_REINFORCED_DEEPSLATE: Enum = Enum(70);
+pub(crate) const MOVABLE_REINFORCED_DEEPSLATE: Enum = Enum(71);
 /// kinetics.contraptions.moveItemsToStorage
-pub(crate) const MOVE_ITEMS_TO_STORAGE: Bool = Bool(71);
+pub(crate) const MOVE_ITEMS_TO_STORAGE: Bool = Bool(72);
 /// kinetics.contraptions.harvestPartiallyGrown
-pub(crate) const HARVEST_PARTIALLY_GROWN: Bool = Bool(72);
+pub(crate) const HARVEST_PARTIALLY_GROWN: Bool = Bool(73);
 /// kinetics.contraptions.harvesterReplants
-pub(crate) const HARVESTER_REPLANTS: Bool = Bool(73);
+pub(crate) const HARVESTER_REPLANTS: Bool = Bool(74);
 /// kinetics.contraptions.minecartContraptionInContainers
-pub(crate) const MINECART_CONTRAPTION_IN_CONTAINERS: Bool = Bool(74);
+pub(crate) const MINECART_CONTRAPTION_IN_CONTAINERS: Bool = Bool(75);
 /// kinetics.contraptions.stabiliseStableContraptions
-pub(crate) const STABILISE_STABLE_CONTRAPTIONS: Bool = Bool(75);
+pub(crate) const STABILISE_STABLE_CONTRAPTIONS: Bool = Bool(76);
 /// kinetics.contraptions.syncPlayerPickupHitboxWithContraptionHitbox
-pub(crate) const SYNC_PLAYER_PICKUP_HITBOX_WITH_CONTRAPTION_HITBOX: Bool = Bool(76);
+pub(crate) const SYNC_PLAYER_PICKUP_HITBOX_WITH_CONTRAPTION_HITBOX: Bool = Bool(77);
 /// kinetics.contraptions.noDropWhenContraptionReplaceBlocks
-pub(crate) const NO_DROP_WHEN_CONTRAPTION_REPLACE_BLOCKS: Bool = Bool(77);
+pub(crate) const NO_DROP_WHEN_CONTRAPTION_REPLACE_BLOCKS: Bool = Bool(78);
 /// kinetics.stats.mediumSpeed
-pub(crate) const MEDIUM_SPEED: Float = Float(78);
+pub(crate) const MEDIUM_SPEED: Float = Float(79);
 /// kinetics.stats.fastSpeed
-pub(crate) const FAST_SPEED: Float = Float(79);
+pub(crate) const FAST_SPEED: Float = Float(80);
 /// kinetics.stats.mediumStressImpact
-pub(crate) const MEDIUM_STRESS_IMPACT: Float = Float(80);
+pub(crate) const MEDIUM_STRESS_IMPACT: Float = Float(81);
 /// kinetics.stats.highStressImpact
-pub(crate) const HIGH_STRESS_IMPACT: Float = Float(81);
+pub(crate) const HIGH_STRESS_IMPACT: Float = Float(82);
 /// kinetics.stats.mediumCapacity
-pub(crate) const MEDIUM_CAPACITY: Float = Float(82);
+pub(crate) const MEDIUM_CAPACITY: Float = Float(83);
 /// kinetics.stats.highCapacity
-pub(crate) const HIGH_CAPACITY: Float = Float(83);
+pub(crate) const HIGH_CAPACITY: Float = Float(84);
 /// fluids.fluidTankCapacity
-pub(crate) const FLUID_TANK_CAPACITY: Int = Int(132);
+pub(crate) const FLUID_TANK_CAPACITY: Int = Int(133);
 /// fluids.fluidTankMaxHeight
-pub(crate) const FLUID_TANK_MAX_HEIGHT: Int = Int(133);
+pub(crate) const FLUID_TANK_MAX_HEIGHT: Int = Int(134);
 /// fluids.mechanicalPumpRange
-pub(crate) const MECHANICAL_PUMP_RANGE: Int = Int(134);
+pub(crate) const MECHANICAL_PUMP_RANGE: Int = Int(135);
 /// fluids.hosePulleyRange
-pub(crate) const HOSE_PULLEY_RANGE: Int = Int(135);
+pub(crate) const HOSE_PULLEY_RANGE: Int = Int(136);
 /// fluids.hosePulleyBlockThreshold
-pub(crate) const HOSE_PULLEY_BLOCK_THRESHOLD: Int = Int(136);
+pub(crate) const HOSE_PULLEY_BLOCK_THRESHOLD: Int = Int(137);
 /// fluids.fillInfinite
-pub(crate) const FILL_INFINITE: Bool = Bool(137);
+pub(crate) const FILL_INFINITE: Bool = Bool(138);
 /// fluids.bottomlessFluidMode
-pub(crate) const BOTTOMLESS_FLUID_MODE: Enum = Enum(138);
+pub(crate) const BOTTOMLESS_FLUID_MODE: Enum = Enum(139);
 /// fluids.fluidFillPlaceFluidSourceBlocks
-pub(crate) const FLUID_FILL_PLACE_FLUID_SOURCE_BLOCKS: Bool = Bool(139);
+pub(crate) const FLUID_FILL_PLACE_FLUID_SOURCE_BLOCKS: Bool = Bool(140);
 /// fluids.pipesPlaceFluidSourceBlocks
-pub(crate) const PIPES_PLACE_FLUID_SOURCE_BLOCKS: Bool = Bool(140);
+pub(crate) const PIPES_PLACE_FLUID_SOURCE_BLOCKS: Bool = Bool(141);
 /// logistics.defaultExtractionTimer
-pub(crate) const DEFAULT_EXTRACTION_TIMER: Int = Int(141);
+pub(crate) const DEFAULT_EXTRACTION_TIMER: Int = Int(142);
 /// logistics.psiTimeout
-pub(crate) const PSI_TIMEOUT: Int = Int(142);
+pub(crate) const PSI_TIMEOUT: Int = Int(143);
 /// logistics.mechanicalArmRange
-pub(crate) const MECHANICAL_ARM_RANGE: Int = Int(143);
+pub(crate) const MECHANICAL_ARM_RANGE: Int = Int(144);
 /// logistics.packagePortRange
-pub(crate) const PACKAGE_PORT_RANGE: Int = Int(144);
+pub(crate) const PACKAGE_PORT_RANGE: Int = Int(145);
 /// logistics.linkRange
-pub(crate) const LINK_RANGE: Int = Int(145);
+pub(crate) const LINK_RANGE: Int = Int(146);
 /// logistics.displayLinkRange
-pub(crate) const DISPLAY_LINK_RANGE: Int = Int(146);
+pub(crate) const DISPLAY_LINK_RANGE: Int = Int(147);
 /// logistics.vaultCapacity
-pub(crate) const VAULT_CAPACITY: Int = Int(147);
+pub(crate) const VAULT_CAPACITY: Int = Int(148);
 /// logistics.chainConveyorCapacity
-pub(crate) const CHAIN_CONVEYOR_CAPACITY: Int = Int(148);
+pub(crate) const CHAIN_CONVEYOR_CAPACITY: Int = Int(149);
 /// logistics.brassTunnelTimer
-pub(crate) const BRASS_TUNNEL_TIMER: Int = Int(149);
+pub(crate) const BRASS_TUNNEL_TIMER: Int = Int(150);
 /// logistics.factoryGaugeTimer
-pub(crate) const FACTORY_GAUGE_TIMER: Int = Int(150);
+pub(crate) const FACTORY_GAUGE_TIMER: Int = Int(151);
 /// logistics.seatHostileMobs
-pub(crate) const SEAT_HOSTILE_MOBS: Bool = Bool(151);
+pub(crate) const SEAT_HOSTILE_MOBS: Bool = Bool(152);
 /// schematics.creativePrintIncludesAir
-pub(crate) const CREATIVE_PRINT_INCLUDES_AIR: Bool = Bool(152);
+pub(crate) const CREATIVE_PRINT_INCLUDES_AIR: Bool = Bool(153);
 /// schematics.maxSchematics
-pub(crate) const MAX_SCHEMATICS: Int = Int(153);
+pub(crate) const MAX_SCHEMATICS: Int = Int(154);
 /// schematics.maxTotalSchematicSize
-pub(crate) const MAX_TOTAL_SCHEMATIC_SIZE: Int = Int(154);
+pub(crate) const MAX_TOTAL_SCHEMATIC_SIZE: Int = Int(155);
 /// schematics.maxSchematicPacketSize
-pub(crate) const MAX_SCHEMATIC_PACKET_SIZE: Int = Int(155);
+pub(crate) const MAX_SCHEMATIC_PACKET_SIZE: Int = Int(156);
 /// schematics.schematicIdleTimeout
-pub(crate) const SCHEMATIC_IDLE_TIMEOUT: Int = Int(156);
+pub(crate) const SCHEMATIC_IDLE_TIMEOUT: Int = Int(157);
 /// schematics.schematicannon.schematicannonDelay
-pub(crate) const SCHEMATICANNON_DELAY: Int = Int(157);
+pub(crate) const SCHEMATICANNON_DELAY: Int = Int(158);
 /// schematics.schematicannon.schematicannonShotsPerGunpowder
-pub(crate) const SCHEMATICANNON_SHOTS_PER_GUNPOWDER: Int = Int(158);
+pub(crate) const SCHEMATICANNON_SHOTS_PER_GUNPOWDER: Int = Int(159);
 /// equipment.maxSymmetryWandRange
-pub(crate) const MAX_SYMMETRY_WAND_RANGE: Int = Int(159);
+pub(crate) const MAX_SYMMETRY_WAND_RANGE: Int = Int(160);
 /// equipment.placementAssistRange
-pub(crate) const PLACEMENT_ASSIST_RANGE: Int = Int(160);
+pub(crate) const PLACEMENT_ASSIST_RANGE: Int = Int(161);
 /// equipment.toolboxRange
-pub(crate) const TOOLBOX_RANGE: Int = Int(161);
+pub(crate) const TOOLBOX_RANGE: Int = Int(162);
 /// equipment.airInBacktank
-pub(crate) const AIR_IN_BACKTANK: Int = Int(162);
+pub(crate) const AIR_IN_BACKTANK: Int = Int(163);
 /// equipment.enchantedBacktankCapacity
-pub(crate) const ENCHANTED_BACKTANK_CAPACITY: Int = Int(163);
+pub(crate) const ENCHANTED_BACKTANK_CAPACITY: Int = Int(164);
 /// equipment.maxExtendoGripActions
-pub(crate) const MAX_EXTENDO_GRIP_ACTIONS: Int = Int(164);
+pub(crate) const MAX_EXTENDO_GRIP_ACTIONS: Int = Int(165);
 /// equipment.maxPotatoCannonShots
-pub(crate) const MAX_POTATO_CANNON_SHOTS: Int = Int(165);
+pub(crate) const MAX_POTATO_CANNON_SHOTS: Int = Int(166);
 /// trains.trainsCauseDamage
-pub(crate) const TRAINS_CAUSE_DAMAGE: Bool = Bool(166);
+pub(crate) const TRAINS_CAUSE_DAMAGE: Bool = Bool(167);
 /// trains.maxTrackPlacementLength
-pub(crate) const MAX_TRACK_PLACEMENT_LENGTH: Int = Int(167);
+pub(crate) const MAX_TRACK_PLACEMENT_LENGTH: Int = Int(168);
 /// trains.maxAssemblyLength
-pub(crate) const MAX_ASSEMBLY_LENGTH: Int = Int(168);
+pub(crate) const MAX_ASSEMBLY_LENGTH: Int = Int(169);
 /// trains.maxBogeyCount
-pub(crate) const MAX_BOGEY_COUNT: Int = Int(169);
+pub(crate) const MAX_BOGEY_COUNT: Int = Int(170);
 /// trains.manualTrainSpeedModifier
-pub(crate) const MANUAL_TRAIN_SPEED_MODIFIER: Float = Float(170);
+pub(crate) const MANUAL_TRAIN_SPEED_MODIFIER: Float = Float(171);
 /// trains.trainStats.trainTopSpeed
-pub(crate) const TRAIN_TOP_SPEED: Float = Float(171);
+pub(crate) const TRAIN_TOP_SPEED: Float = Float(172);
 /// trains.trainStats.trainTurningTopSpeed
-pub(crate) const TRAIN_TURNING_TOP_SPEED: Float = Float(172);
+pub(crate) const TRAIN_TURNING_TOP_SPEED: Float = Float(173);
 /// trains.trainStats.trainAcceleration
-pub(crate) const TRAIN_ACCELERATION: Float = Float(173);
+pub(crate) const TRAIN_ACCELERATION: Float = Float(174);
 /// trains.poweredTrainStats.poweredTrainTopSpeed
-pub(crate) const POWERED_TRAIN_TOP_SPEED: Float = Float(174);
+pub(crate) const POWERED_TRAIN_TOP_SPEED: Float = Float(175);
 /// trains.poweredTrainStats.poweredTrainTurningTopSpeed
-pub(crate) const POWERED_TRAIN_TURNING_TOP_SPEED: Float = Float(175);
+pub(crate) const POWERED_TRAIN_TURNING_TOP_SPEED: Float = Float(176);
 /// trains.poweredTrainStats.poweredTrainAcceleration
-pub(crate) const POWERED_TRAIN_ACCELERATION: Float = Float(176);
+pub(crate) const POWERED_TRAIN_ACCELERATION: Float = Float(177);
 /// client.hotAirRendering (`AeroClient.enableHotAirRendering`)
-pub(crate) const HOT_AIR_RENDERING: Bool = Bool(177);
+pub(crate) const HOT_AIR_RENDERING: Bool = Bool(11);
 
 pub(crate) static VALUES: [AtomicU32; 178] = [
     AtomicU32::new(1),
@@ -274,6 +274,7 @@ pub(crate) static VALUES: [AtomicU32; 178] = [
     AtomicU32::new(3),
     AtomicU32::new(4294967292),
     AtomicU32::new(0),
+    AtomicU32::new(1),
     AtomicU32::new(1),
     AtomicU32::new(1.0f32.to_bits()),
     AtomicU32::new(1.0f32.to_bits()),
@@ -441,7 +442,6 @@ pub(crate) static VALUES: [AtomicU32; 178] = [
     AtomicU32::new(40.0f32.to_bits()),
     AtomicU32::new(20.0f32.to_bits()),
     AtomicU32::new(3.0f32.to_bits()),
-    AtomicU32::new(1),
 ];
 
 pub(crate) static SPECS: &[Spec] = &[
@@ -456,6 +456,7 @@ pub(crate) static SPECS: &[Spec] = &[
     Spec { kind: Kind::Client, path: &["client", "ingameMenuConfigButtonOffsetX"], ty: Type::Int(-4, -2147483648, 2147483647), comment: &["Offset the Create config button in the in-game menu by this many pixels on the X axis", "The sign (-/+) of this value determines what side of the row the button appears on (left/right)"] },
     Spec { kind: Kind::Client, path: &["client", "ignoreFabulousWarning"], ty: Type::Bool(false), comment: &["Setting this to true will prevent Create from sending you a warning when playing with Fabulous graphics enabled"] },
     Spec { kind: Kind::Client, path: &["client", "rotateWhenSeated"], ty: Type::Bool(true), comment: &["Disable to prevent being rotated while seated on a Moving Contraption"] },
+    Spec { kind: Kind::Client, path: &["client", "hotAirRendering"], ty: Type::Bool(true), comment: &["If the wiggly hot air effect inside of balloons should be rendered"] },
     Spec { kind: Kind::Client, path: &["client", "fluidFogSettings", "honey"], ty: Type::Float(1.0, 0.125, 256.0), comment: &["The vision range through honey will be multiplied by this factor"] },
     Spec { kind: Kind::Client, path: &["client", "fluidFogSettings", "chocolate"], ty: Type::Float(1.0, 0.125, 256.0), comment: &["The vision range though chocolate will be multiplied by this factor"] },
     Spec { kind: Kind::Client, path: &["client", "goggleOverlay", "overlayOffsetX"], ty: Type::Int(20, -2147483648, 2147483647), comment: &["Offset the overlay from goggle- and hover- information by this many pixels on the respective axis; Use /create overlay"] },
@@ -622,7 +623,6 @@ pub(crate) static SPECS: &[Spec] = &[
     Spec { kind: Kind::Server, path: &["trains", "poweredTrainStats", "poweredTrainTopSpeed"], ty: Type::Float(40.0, 0.0, f32::MAX), comment: &["[in Blocks/Second]", "The top speed of powered Trains."] },
     Spec { kind: Kind::Server, path: &["trains", "poweredTrainStats", "poweredTrainTurningTopSpeed"], ty: Type::Float(20.0, 0.0, f32::MAX), comment: &["[in Blocks/Second]", "The top speed of powered Trains during a turn."] },
     Spec { kind: Kind::Server, path: &["trains", "poweredTrainStats", "poweredTrainAcceleration"], ty: Type::Float(3.0, 0.0, f32::MAX), comment: &["[in Blocks/Second²]", "The acceleration of powered Trains."] },
-    Spec { kind: Kind::Client, path: &["client", "hotAirRendering"], ty: Type::Bool(true), comment: &["If the wiggly hot air effect inside of balloons should be rendered"] },
 ];
 
 pub(crate) static GROUPS: &[Group] = &[
