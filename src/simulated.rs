@@ -397,6 +397,7 @@ pub(crate) fn clear_server() {
     names::clear_server();
     staff::clear_server();
     presets::clear_server();
+    endsea::clear_server();
 }
 
 /// `submit_custom_geometry`: the beams of the optical sensors.

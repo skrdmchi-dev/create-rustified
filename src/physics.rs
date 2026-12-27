@@ -1077,18 +1077,18 @@ impl Scene {
     }
 
     /// `EndSeaPhysics`: from `start` down the void holds with one gravity for each block of depth, and brakes.
-    pub fn end_sea(&mut self, id: u64, dt: f64, start: f64) {
+    pub fn end_sea(&mut self, id: u64, dt: f64, sea: &crate::simulated::endsea::Sea) {
         let gravity = self.world.gravity;
         let Some(b) = self.bodies.get(&id).filter(|b| !b.carried && b.track.is_none()) else { return };
         let Some(rb) = self.world.bodies.get_mut(b.handle) else { return };
-        let depth = start - rb.center_of_mass().y;
-        if depth < 0.0 || rb.is_sleeping() || !rb.is_dynamic() {
+        let Some(depth) = sea.depth(rb.center_of_mass().y) else { return };
+        if rb.is_sleeping() || !rb.is_dynamic() {
             return;
         }
         let (v, w) = (rb.linvel(), rb.angvel());
-        let (lift, drag) = (-gravity * depth * dt, -v * (3.5 * dt));
+        let (lift, drag) = (-gravity * (sea.gradient.signum() * depth * dt), -v * (3.5 * sea.drag * dt));
         rb.set_linvel(v + lift + drag, true);
-        rb.set_angvel(w * (1.0 - 3.0 * dt), true);
+        rb.set_angvel(w * (1.0 - 3.0 * sea.drag * dt), true);
         let mass = rb.mass();
         if let Some(pose) = self.pose(id) {
             let show = |group, force: DVec3| PointForce { group, at: pose.com_local, force: pose.rotation.inverse() * force, brief: false };

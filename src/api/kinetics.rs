@@ -581,12 +581,6 @@ impl Addon {
     }
 }
 
-/// Stress impact and capacity per RPM of an addon's block.
-pub(crate) fn stress_of(block: &str) -> Option<(f64, f64)> {
-    let index = *BLOCKS.get(block)?;
-    DEFS.read().unwrap_or_else(|e| e.into_inner()).get(index as usize).map(|d| (d.impact, d.capacity))
-}
-
 /// Блок аддона по записи состояния.
 pub(crate) fn parse(state: &str) -> Option<Node> {
     if state.starts_with("minecraft:") || state.starts_with("create:") {
