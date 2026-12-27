@@ -19,8 +19,7 @@ Create Rustified continues [physblock](https://github.com/peshkapeshka/physblock
 * **Trains**: tracks, stations, schedules, signals, portals. A train keeps its own chunks loaded.
 * **Ponder**: 225 scenes (169 of Create, 56 of the flying mods), with `/ponder` or by holding W on an item.
 * **Flying and driving**: blocks of Create Simulated, Aeronautics and Offroad: physics assembler, hot air balloons, propellers, levitite,
-  ropes, winches, wheels, swivel bearings, portable engines, borehead bearings, sensors and redstone parts. Not finished: display link
-  sources for these blocks.
+  ropes, winches, wheels, swivel bearings, portable engines, borehead bearings, sensors and redstone parts.
 * **Config**: Create's config screen, which edits other mods' settings as well.
 * **Addon API**: a few lines put your own block into Create's kinetic network.
 
