@@ -782,6 +782,7 @@
     "offroad:borehead_bearing",
     "offroad:rockcutting_wheel",
     "simulated:contraption_diagram",
-    "simulated:plunger_launcher"
+    "simulated:plunger_launcher",
+    "simulated:creative_physics_staff"
   ]
 }

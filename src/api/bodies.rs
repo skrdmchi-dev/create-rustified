@@ -135,6 +135,25 @@ impl Bodies<'_> {
         self.world.scene.apply_angular_impulse(body, DVec3::from_array(impulse) * SABLE_MASS);
     }
 
+    /// A point of the body's own grid in the world.
+    pub(crate) fn local_to_world(&self, body: u64, point: [f64; 3]) -> Option<[f64; 3]> {
+        Some(self.world.scene.pose(body)?.to_world(DVec3::from_array(point)).to_array())
+    }
+
+    /// Speed of the centre of mass and spin.
+    pub(crate) fn set_velocity(&mut self, body: u64, speed: [f64; 3], spin: [f64; 3]) {
+        self.world.scene.set_velocity(body, DVec3::from_array(speed), DVec3::from_array(spin));
+    }
+
+    pub(crate) fn weightless(&mut self, body: u64, on: bool) {
+        self.world.scene.weightless(body, on);
+    }
+
+    /// Fixed where it is, as by a fixed constraint to the world.
+    pub(crate) fn hold_still(&mut self, body: u64, on: bool) {
+        self.world.scene.hold_still(body, on);
+    }
+
     /// Поворот тела кватернионом `[x, y, z, w]`.
     pub fn rotation(&self, body: u64) -> Option<[f64; 4]> {
         self.world.scene.pose(body).map(|p| p.rotation.to_array())

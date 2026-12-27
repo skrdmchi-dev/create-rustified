@@ -561,6 +561,7 @@
     "simulated:auger_shaft",
     "simulated:auger_cog",
     "offroad:borehead_bearing",
-    "offroad:rockcutting_wheel"
+    "offroad:rockcutting_wheel",
+    "offroad:wheel_mount"
   ]
 }
