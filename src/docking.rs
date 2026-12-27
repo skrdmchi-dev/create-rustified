@@ -869,7 +869,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     r.block_capability_before_game(&FLUIDS, &key, |_, side, _, be| Some(Box::new(Tank { own: be?, pos: IVec3::from_array(side.pos), level: side.level }) as Box<dyn ResourceHandler<FluidResource>>));
     let ty = r.block_entity_type(ID).blocks(&[ID]).build();
     if let Err(e) = r.block_entity_part(&ty, Connector) {
-        eprintln!("physblock: стыковочный узел не подключён: {e:?}");
+        eprintln!("physblock: docking connector not registered: {e:?}");
     }
     let plate = r.block_key(PAIRED);
     r.block_part(plate, Plate);

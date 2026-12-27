@@ -263,7 +263,7 @@ impl BlockEntityPart for Glue {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(ID).blocks(&[ID]).build();
     if let Err(e) = r.block_entity_part(&ty, Glue) {
-        eprintln!("physblock: соединяющая слизь не подключена: {e:?}");
+        eprintln!("physblock: merging glue not registered: {e:?}");
     }
     crate::api::bodies::on_tick(tick);
 }

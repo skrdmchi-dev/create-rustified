@@ -33,7 +33,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         .stress_capacity(16.0)
         .register(r);
     if let Err(e) = r.block_entity_part(&key, Wheel) {
-        eprintln!("physblock: штурвал не подключён: {e:?}");
+        eprintln!("physblock: steering wheel not registered: {e:?}");
     }
     Amount {
         key: VALUE,

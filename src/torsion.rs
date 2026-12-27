@@ -23,7 +23,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         .part(Part::south("create:block/shaft_half").second())
         .register(r);
     if let Err(e) = r.block_entity_part(&key, Torsion) {
-        eprintln!("physblock: торсионная пружина не подключена: {e:?}");
+        eprintln!("physblock: торсионная spring not registered: {e:?}");
     }
     Amount {
         key: VALUE,

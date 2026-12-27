@@ -66,7 +66,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type("simulated:portable_engine").blocks(&blocks).build();
     attach(r, &ty);
     if let Err(e) = r.block_entity_part(&ty, Engine) {
-        eprintln!("physblock: переносной двигатель не подключён: {e:?}");
+        eprintln!("physblock: portable engine not registered: {e:?}");
     }
 }
 

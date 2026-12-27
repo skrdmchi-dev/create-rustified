@@ -545,7 +545,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(ID).blocks(&[ID]).build();
     attach(r, &ty);
     if let Err(e) = r.block_entity_part(&ty, Borehead) {
-        eprintln!("physblock: буровой подшипник не подключён: {e:?}");
+        eprintln!("physblock: borehead bearing not registered: {e:?}");
     }
     let key = r.block_key(ID);
     r.block_capability_before_game(&mod_api::ITEMS, &key, |host, side, _, _| {
@@ -558,7 +558,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
 
     let ty = r.block_entity_type(WHEEL).blocks(&[WHEEL]).build();
     if let Err(e) = r.block_entity_part(&ty, WheelBlock) {
-        eprintln!("physblock: камнерезное колесо не подключено: {e:?}");
+        eprintln!("physblock: rockcutting wheel not registered: {e:?}");
     }
     BlockRules::new().attached_to(|s, d| s.facing() != Some(d)).register(WHEEL);
     crate::api::contraptions::actor(WHEEL, Wheel);
