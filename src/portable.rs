@@ -74,9 +74,32 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     }
 }
 
-/// Клиент: клик предметом решает сервер (топливо, краска; чужое не ставится — `FAIL`).
-pub(crate) fn takes(state: &str, held: &str) -> bool {
-    !held.is_empty() && held != "create:wrench" && color(net::block_of(state)).is_some()
+/// Fuel, dye and the creative cake; `FAIL` for anything else lets the item do its own thing, a block is placed.
+pub(crate) fn takes(host: &dyn mod_api::Host, state: &str, held: &str) -> bool {
+    if held.is_empty() || held == "create:wrench" || color(net::block_of(state)).is_none() {
+        return false;
+    }
+    held == CAKE
+        || dye(held).is_some()
+        || mod_api::Identifier::parse(held).ok().and_then(|id| host.item_key(&id)).and_then(|k| host.item_burn_time(k)).is_some_and(|t| t > 0)
+}
+
+fn dye(item: &str) -> Option<&str> {
+    item.strip_prefix("minecraft:")?.strip_suffix("_dye").filter(|c| COLORS.contains(c))
+}
+
+/// `canOpenHatch`: would any of `held` go in beside `slot`?
+fn fits(host: &dyn mod_api::Host, held: &ItemStack, slot: Option<&ItemStack>) -> bool {
+    fuel(host, held).0 > 0
+        && slot.is_none_or(|s| held.same_item(s) && held.same_components(s) && s.count() < host.max_stack_size(s.item()).unwrap_or(64))
+}
+
+/// The fuel in the slot as the clients know it.
+fn shown(host: &dyn mod_api::Host, data: &Compound) -> Option<ItemStack> {
+    match data.get(&"Shown".into()) {
+        Some(Tag::Compound(c)) => ItemStack::from_nbt(host, c).filter(|s| s.count() > 0),
+        _ => None,
+    }
 }
 
 /// `PortableEngineInventory`: одна ячейка, только топливо.
@@ -323,7 +346,7 @@ fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<I
     if held.is_none() && slot.is_none() {
         return None;
     }
-    if let Some(dye) = name.strip_prefix("minecraft:").and_then(|n| n.strip_suffix("_dye")).filter(|c| COLORS.contains(c)) {
+    if let Some(dye) = dye(&name) {
         sound(host, level, pos, "minecraft:item.dye.use", mod_api::SoundSource::Blocks, 1.0, 1.1 - crate::fx::rand() as f32 * 0.2);
         if dye != old_color {
             recolor(host, level, pos, &state, be, slot, dye);
@@ -344,7 +367,7 @@ fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<I
         return Some(InteractionResult::Success);
     }
     if held.as_ref().is_some_and(|s| fuel(&*host, s).0 <= 0) {
-        return Some(InteractionResult::Fail);
+        return None;
     }
     let put = |host: &mut dyn ServerHost, s: Option<ItemStack>| host.transaction(|h, tx| be.set_item_slot(h, tx, 0, s).map_err(|_| ())).unwrap_or(false);
     match (held, slot) {
@@ -502,7 +525,7 @@ impl BlockEntityPart for Engine {
 
     fn block_entity_client_tick(&self, host: &mut dyn mod_api::ClientHost, e: &mut mod_api::BlockEntityClientTickEvent<'_>) {
         let Some(s) = host.block_state_string(e.state) else { return };
-        client_tick(host, IVec3::from_array(e.pos), &State::new(&s), Fire::read(&e.entity.nbt), eating(&e.entity.nbt));
+        client_tick(host, IVec3::from_array(e.pos), &State::new(&s), &e.entity.nbt);
     }
 
     fn block_entity_submit(&self, host: &dyn mod_api::ClientHost, e: &mut mod_api::BlockEntitySubmitEvent<'_>) {
@@ -576,15 +599,25 @@ impl Look {
     }
 }
 
-fn client_tick(host: &mut dyn mod_api::ClientHost, pos: IVec3, view: &State<'_>, fire: Fire, eating: bool) {
+fn client_tick(host: &mut dyn mod_api::ClientHost, pos: IVec3, view: &State<'_>, data: &Compound) {
+    let (fire, eating) = (Fire::read(data), eating(data));
     let Some(facing) = view.facing().map(vec_of) else { return };
     let burning = fire.burn > 0;
     let center = pos.as_dvec3() + 0.5;
-    let open = host.local_player().is_some_and(|p| {
-        let eye = p.entity().eye_position(&*host).map(DVec3::from_array);
-        let reach = if p.is_creative(&*host) == Some(true) { 5.0 } else { 4.5 } + 0.7;
-        let held = mod_api::LivingRef::new(p.entity()).hand_item(&*host, mod_api::Hand::Main).filter(|s| s.count() > 0);
-        eye.is_some_and(|e| crate::client::seen_center(pos).distance_squared(e) < reach * reach) && held.is_some_and(|s| fuel(&*host, &s).0 > 0)
+    let slot = shown(&*host, data);
+    let me = host.local_player();
+    // On a flying craft the engine is somewhere else than its cell.
+    let at = crate::client::seen_center(pos);
+    let level = me.and_then(|p| p.level(&*host));
+    let near = level.and_then(|l| l.entities_in(&*host, (at - 7.5).to_array(), (at + 7.5).to_array())).unwrap_or_default();
+    let open = near.into_iter().any(|e| {
+        let mine = me.filter(|p| p.entity().id() == e.id());
+        if mine.is_none() && e.kind(&*host).is_none_or(|k| k.id(&*host) != "minecraft:player") {
+            return false;
+        }
+        let reach = if mine.is_some_and(|p| p.is_creative(&*host) == Some(true)) { 5.0 } else { 4.5 } + 0.7;
+        let held = mod_api::LivingRef::new(e).hand_item(&*host, mod_api::Hand::Main).filter(|s| s.count() > 0);
+        e.eye_position(&*host).is_some_and(|eye| at.distance_squared(DVec3::from_array(eye)) < reach * reach) && held.is_some_and(|s| fits(&*host, &s, slot.as_ref()))
     });
     let mut look = LOOKS.lock().unwrap_or_else(|e| e.into_inner()).get(&pos).copied().unwrap_or(Look { lit: view.is("lit"), ..Look::default() });
     let target = fire.speed * direction(view) * if fire.hot { 2.0 } else { 1.0 };
@@ -724,10 +757,7 @@ fn goggles(host: &dyn mod_api::ClientHost, t: &crate::api::goggles::Target<'_>, 
     let tr = |k: &str| host.translate(&format!("simulated.portable_engine.{k}")).unwrap_or_default();
     let line = |tip: &mut crate::api::goggles::Tooltip<'_>, key: &str, arg: (String, u32)| tip.spans(0, crate::goggles::fill(&tr(key), GRAY, &[arg]));
     let fire = Fire::read(&data);
-    let slot = match data.get(&"Shown".into()) {
-        Some(Tag::Compound(c)) => ItemStack::from_nbt(host, c),
-        _ => None,
-    };
+    let slot = shown(host, &data);
     let (each, next_hot) = slot.as_ref().map_or((0, false), |s| fuel(host, s));
     tip.spans(0, vec![(format!("{}:", tr("tooltip_name")), WHITE)]);
     if !fire.endless() {
@@ -749,15 +779,15 @@ fn goggles(host: &dyn mod_api::ClientHost, t: &crate::api::goggles::Target<'_>, 
     }
 }
 
-/// `getTime`: `1h02m03s`
+/// `getTime`: `1h 02m 03s`
 fn clock(seconds: i32) -> String {
     let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     match (h, m) {
         (0, 0) => format!("{s}s"),
-        (0, _) => format!("{m}m{s:02}s"),
+        (0, _) => format!("{m}m {s:02}s"),
         // Ноль минут не заполняет секунды, как и у Create.
-        (_, 0) => format!("{h}h00m{s}s"),
-        _ => format!("{h}h{m:02}m{s:02}s"),
+        (_, 0) => format!("{h}h 00m {s}s"),
+        _ => format!("{h}h {m:02}m {s:02}s"),
     }
 }
 
@@ -806,7 +836,7 @@ mod tests {
 
     #[test]
     fn time_is_written_like_create() {
-        assert_eq!([5, 65, 3723, 3605].map(clock), ["5s", "1m05s", "1h02m03s", "1h00m5s"]);
+        assert_eq!([5, 65, 3723, 3605].map(clock), ["5s", "1m 05s", "1h 02m 03s", "1h 00m 5s"]);
         assert_eq!(color("simulated:light_blue_portable_engine"), Some("light_blue"));
         assert_eq!(color("simulated:portable_engine"), None);
     }
