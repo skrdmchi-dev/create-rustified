@@ -368,6 +368,7 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
     plunger::client_tick(host);
     staff::client_tick(host);
     endsea::client_tick();
+    crate::hotair::tick();
 }
 
 pub(crate) fn client_clear() {

@@ -846,15 +846,16 @@ fn show(host: &dyn Host, level: LevelRef, pos: IVec3, told: &[f64]) {
         }
         let Some(r) = m.get_mut(&pos.to_array()) else { return false };
         r.age += 1;
+        r.silent = 0;
         // `getClientPredictedVolume`: what the server says every half second, reached smoothly.
         r.filled += (filled - r.filled) * 0.1;
         r.capacity == capacity && r.age < 200
     });
-    if known {
+    if known || !crate::hotair::search_now() {
         return;
     }
     let Some(start) = look_up(host, level, pos) else { return };
-    let mut cell = |p: IVec3| Some(cell_of(&state_at(host, level, p)));
+    let mut cell = |p: IVec3| Some(cell_of(&host.block_state_string(level.block_state(host, p.to_array())?)?));
     let Some(cells) = build(start, start.y + RANGE as i32, &mut cell) else { return };
     let mut r = crate::hotair::Region::new(cells, capacity, &mut |p| cell(p) == Some(Cell::Airtight));
     crate::hotair::regions(|m| {

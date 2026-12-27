@@ -24,12 +24,32 @@ pub(crate) struct Region {
     /// How much gas each emitter says there is.
     pub filled: f64,
     pub age: u32,
+    /// Ticks since its emitter last spoke: one that is gone or became part of a body is silent.
+    pub silent: u32,
 }
 
 static REGIONS: Mutex<BTreeMap<[i32; 3], Region>> = Mutex::new(BTreeMap::new());
 
 pub(crate) fn regions<T>(f: impl FnOnce(&mut BTreeMap<[i32; 3], Region>) -> T) -> T {
     f(&mut REGIONS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+static TICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Once a client tick.
+pub(crate) fn tick() {
+    TICK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    regions(|m| {
+        m.retain(|_, r| {
+            r.silent += 1;
+            r.silent < 3
+        })
+    });
+}
+
+/// Balloons are searched for twice a second at most.
+pub(crate) fn search_now() -> bool {
+    TICK.load(std::sync::atomic::Ordering::Relaxed) % 10 == 0
 }
 
 /// The hull of the cells; a floor counts only over something `airtight`.
@@ -54,7 +74,7 @@ impl Region {
     pub fn new(cells: HashSet<IVec3>, capacity: f64, airtight: &mut dyn FnMut(IVec3) -> bool) -> Self {
         let low = cells.iter().map(|c| c.y).min().unwrap_or(0);
         let height = cells.iter().map(|c| c.y).max().unwrap_or(0) - low + 1;
-        Self { faces: hull(&cells, airtight), cells, low, height, capacity, filled: 0.0, age: 0 }
+        Self { faces: hull(&cells, airtight), cells, low, height, capacity, filled: 0.0, age: 0, silent: 0 }
     }
 
     /// Where the gas ends below: a full balloon has it a block under its lowest cell.
@@ -120,6 +140,15 @@ pub(crate) fn draw_world(draw: &mut dyn mod_api::WorldDrawContext, partial: f32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_silent_balloon_goes() {
+        regions(|m| m.insert([1, 2, 3], Region::new([IVec3::ZERO].into(), 1.0, &mut |_| false)));
+        tick();
+        assert!(regions(|m| m.contains_key(&[1, 2, 3])));
+        (0..3).for_each(|_| tick());
+        assert!(!regions(|m| m.contains_key(&[1, 2, 3])));
+    }
 
     #[test]
     fn faces_turn_inward_and_the_gas_fills_from_above() {
