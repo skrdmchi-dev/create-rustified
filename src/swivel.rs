@@ -12,6 +12,8 @@ pub(crate) const ID: &str = "simulated:swivel_bearing";
 const PLATE: &str = "simulated:swivel_bearing_link_block";
 const COG: &str = "simulated:block/swivel_bearing/ironcog";
 const SHAFT: &str = "simulated:block/pedal_shaft/shaft_sixteenth";
+/// Угол, который держит запертый подшипник (`TargetAngle`).
+const GOAL: &str = "TargetAngle";
 /// `SimBlockConfigs.maxSwivelBearingSpeed`
 const FASTEST: f64 = 96.0;
 
@@ -134,6 +136,26 @@ impl BlockEntityPart for Bearing {
             if let Some(s) = host.block_state_id(&next) {
                 let _ = level.set_block(host, e.pos, s, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS);
             }
+        }
+        let (dim, pos) = (host.dimension().to_owned(), IVec3::from_array(e.pos));
+        let holds = lock && kinetics::prop(&state, "assembled") == Some("true");
+        let saved = match e.entity.nbt.get(&GOAL.into()) {
+            Some(mod_api::Tag::Double(v)) => Some(f64::from_bits(*v)),
+            _ => None,
+        };
+        let goal = if holds { bearing::goal(&dim, pos) } else { None };
+        match (goal, saved) {
+            // Мир только что загружен.
+            (None, Some(angle)) if holds => bearing::set_goal(&dim, pos, angle),
+            (None, Some(_)) => {
+                e.entity.nbt.remove(&GOAL.into());
+                *e.reply = mod_api::BlockEntityTickReply::Changed;
+            }
+            (Some(angle), _) if saved != Some(angle) => {
+                e.entity.nbt.insert(GOAL.into(), mod_api::Tag::Double(angle.to_bits()));
+                *e.reply = mod_api::BlockEntityTickReply::Changed;
+            }
+            _ => {}
         }
     }
 
