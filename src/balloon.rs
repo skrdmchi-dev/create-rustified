@@ -60,7 +60,7 @@ fn is_envelope(block: &str) -> bool {
 }
 
 /// The block tag `aeronautics:airtight`.
-fn is_airtight(block: &str) -> bool {
+pub(crate) fn is_airtight(block: &str) -> bool {
     is_envelope(block) || block.strip_prefix("minecraft:").is_some_and(|b| b.ends_with("_wool"))
 }
 
