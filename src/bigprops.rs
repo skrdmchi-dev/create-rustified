@@ -238,6 +238,11 @@ fn handed(state: &str) -> f64 {
 }
 
 /// One tick of an assembled propeller.
+/// `PropellerBearingBlockEntity`: the plain one and the gyroscopic one.
+pub(crate) fn is_bearing(block: &str) -> bool {
+    matches!(block, BEARING | GYRO)
+}
+
 fn turning(t: &mut bearings::Turning<'_>) {
     let mut all = worlds();
     let s = all.entry(t.dimension.to_owned()).or_default().spins.entry(t.pos).or_default();
@@ -392,9 +397,14 @@ impl BlockEntityPart for Machine {
                 s.rpm = ease(s.rpm, goal);
             }
             s.age = 0;
+            let started = saved.abs() < 0.005 && s.rpm.abs() >= 0.005;
             if (s.rpm - saved).abs() >= 0.005 {
                 nbt.insert(RATE.into(), list(&[s.rpm]));
                 *e.reply = BlockEntityTickReply::Changed;
+            }
+            drop(all);
+            if started {
+                crate::simulated::awards::nearby(host, level, IVec3::from_array(e.pos), "aeronautics:for_every_action", 10.0);
             }
             return;
         }

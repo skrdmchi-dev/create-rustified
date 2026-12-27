@@ -936,6 +936,12 @@ fn hit_entity(host: &mut dyn ServerHost, id: u32, p: &Proj, target_id: u32, kind
         discard(host, id);
         return;
     }
+    // `PotatoProjectileEntityMixin`: only the mounted cannon shoots without a player.
+    if owner == 0 && kind == "minecraft:phantom" && living.is_some_and(|l| l.alive(&*host) == Some(false)) {
+        if let Some(level) = target.level(&*host) {
+            crate::simulated::awards::nearby(host, level, hit.floor().as_ivec3(), "aeronautics:ghostbuster", 30.0);
+        }
+    }
     if enderman {
         return;
     }

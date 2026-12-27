@@ -212,6 +212,8 @@ fn connected(h: &dyn Host, l: LevelRef, p: IVec3, s: &str, d: IVec3) -> bool {
     // An attachment, support face, or ordinary chute descending on this side.
     special_attach(h, l, q, &nb, d)
         || crate::api::contraptions::girder(block_of(&nb))
+        // `GirderBlockMixin` of Simulated.
+        || crate::auger::is_auger(block_of(&nb))
         || l.block_face_sturdy(h, q.to_array(), face(-d), mod_api::SupportType::Full) == Some(true)
         || matches!(block_of(&nb), "create:chute" | "create:smart_chute")
             && prop(&nb, "facing").is_none_or(|f| f == "down")

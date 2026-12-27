@@ -778,6 +778,11 @@ pub(crate) fn break_speed(host: HostSide, e: &mut mod_api::PlayerBreakSpeedEvent
         return;
     };
     if !is_copycat(&ws) {
+        // `ShearsItemMixin` of Aeronautics: a rule of speed 5 for envelopes; the efficiency comes on top.
+        let living = mod_api::LivingRef::new(ent);
+        if special(h, w.block(), "aeronautics:envelope") && living.hand_item(h, Hand::Main).is_some_and(|s| s.item().id(h).to_string() == "minecraft:shears") {
+            e.new_speed *= 5.0 + living.attribute_value(h, "minecraft:mining_efficiency").unwrap_or(0.0) as f32;
+        }
         return;
     }
     let Some(m) = material_state(h, l, e.pos) else {

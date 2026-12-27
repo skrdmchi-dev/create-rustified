@@ -2195,6 +2195,9 @@ pub(crate) fn server_tick(
             let c = (a + b) * 0.5;
             let half = (b.x - a.x) * 0.5;
             let Some(dist) = flow.reach(c, half, b.y - a.y) else { continue };
+            if crate::api::airflow::heavy(&*host, ent) {
+                continue;
+            }
             // Обработка: вид по расстоянию ног от передней грани вентилятора.
             let feet = ent.position(&*host).map(v3).unwrap_or(c);
             let along = (feet - (flow.origin + flow.facing * 0.5)).dot(flow.facing);
@@ -2477,7 +2480,9 @@ pub fn player_pre(pos: [f64; 3], vel: [f64; 3], half_width: f64, height: f64, sn
         }
         if !flying {
             let c = p + DVec3::new(0.0, height * 0.5, 0.0);
-            for f in &m.fans {
+            // `AirCurrentMixin` of Simulated: diving boots hold their wearer in the wind.
+            let held = crate::diving::heavy_boots();
+            for f in m.fans.iter().filter(|_| !held) {
                 if let Some(dist) = f.reach(c, half_width, height) {
                     v = f.push(v, dist, sneaking);
                     changed = true;

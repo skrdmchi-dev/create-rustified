@@ -428,6 +428,12 @@ fn server_tick(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodie
         }
     }
     w.balloons.retain(|b| !(b.spent() && (b.heaters.is_empty() || b.leaking)));
+    // `tickBalloonLogic` gives it every tick; once a second is as good.
+    if level.game_time(&*host).unwrap_or(0) % 20 == 0 {
+        for p in w.info.iter().filter(|(_, i)| i.filled > 1.0).map(|(p, _)| *p) {
+            crate::simulated::awards::nearby(host, level, IVec3::from_array(p), "aeronautics:head_in_the_clouds", 10.0);
+        }
+    }
     worlds().insert(dim, w);
 }
 
