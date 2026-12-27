@@ -137,6 +137,15 @@ impl BlockEntityPart for Bearing {
         }
     }
 
+    /// Причина, по которой постройка не собралась.
+    fn block_entity_update_tag(&self, e: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<mod_api::Compound> {
+        crate::exception::update_tag(&e.entity.nbt)
+    }
+
+    fn block_entity_client_ticks(&self, _: &dyn mod_api::ClientHost, e: &mut mod_api::BlockEntityClientTicksEvent<'_>) {
+        e.ticks = true;
+    }
+
     /// `playGrindingEffect`: шестерня быстрее, чем подшипник может вертеть.
     fn block_entity_client_tick(&self, host: &mut dyn mod_api::ClientHost, e: &mut mod_api::BlockEntityClientTickEvent<'_>) {
         let (Some(key), Some(state)) = (CRIT.get(), host.block_state_string(e.state)) else { return };
