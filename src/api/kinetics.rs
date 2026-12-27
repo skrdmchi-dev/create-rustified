@@ -362,7 +362,7 @@ pub fn cross_axis(state: &State<'_>) -> Axis {
 /// [`KineticBlock::define`].
 pub fn attach(r: &mut dyn Registrar, kind: &BlockEntityTypeKey) {
     if let Err(e) = r.block_entity_part(kind, Joined) {
-        eprintln!("physblock: вращение аддона не подключено: {e:?}");
+        eprintln!("physblock: addon rotation not registered: {e:?}");
     }
 }
 

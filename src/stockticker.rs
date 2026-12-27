@@ -1229,7 +1229,7 @@ pub(crate) fn keeper_interact(host: HostSide, e: &mut mod_api::EntityInteractEve
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(BE_TYPE).blocks(&[TICKER]).build();
     if let Err(e) = r.block_entity_part(&ty, TickerBlock) {
-        eprintln!("physblock: складской тикер не подключён: {e:?}");
+        eprintln!("physblock: stock ticker not registered: {e:?}");
     }
     let key = r.block_key(TICKER);
     let all: Vec<usize> = (0..PAYMENTS).collect();

@@ -1840,7 +1840,7 @@ impl BlockPart for Part {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(BE_TYPE).blocks(&[GAUGE]).build();
     if let Err(e) = r.block_entity_part(&ty, Part) {
-        eprintln!("physblock: фабричный контроллер не подключён: {e:?}");
+        eprintln!("physblock: factory gauge not registered: {e:?}");
     }
 }
 

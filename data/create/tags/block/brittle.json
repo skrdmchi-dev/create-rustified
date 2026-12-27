@@ -163,6 +163,9 @@
     {
       "id": "#minecraft:doors",
       "required": false
-    }
+    },
+    "simulated:directional_linked_receiver",
+    "simulated:modulating_linked_receiver",
+    "#simulated:handles"
   ]
 }

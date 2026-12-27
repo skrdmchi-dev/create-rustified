@@ -804,12 +804,11 @@ fn flush_effects(host: &mut dyn ServerHost, dim: &str, level: LevelRef) {
         *g = rest;
         mine
     };
-    for (_, at, stack, broke) in mine {
+    for (_, at, _, broke) in mine {
         if broke {
             let _ = level.play_sound(host, "minecraft:entity.item.break", arr(at), mod_api::SoundSource::Blocks, 0.25, 1.0);
         }
         let _ = level.play_sound(host, "minecraft:entity.item.pickup", arr(at), mod_api::SoundSource::Blocks, 0.25, 0.75);
-        fx::item_burst(host, level, at, &stack);
     }
 }
 
@@ -1441,7 +1440,7 @@ pub(crate) fn sweep(host: &mut dyn ServerHost, dim: &str, level: LevelRef) {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type("create:deployer").blocks(&[DEPLOYER]).build();
     if let Err(e) = r.block_entity_part(&ty, Deployer) {
-        eprintln!("physblock: активатор не подключён: {e:?}");
+        eprintln!("physblock: deployer not registered: {e:?}");
     }
     let key = r.block_key(DEPLOYER);
     r.block_capability(&ITEMS, &key, |host, side, _state, _be| {

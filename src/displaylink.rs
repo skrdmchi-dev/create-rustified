@@ -2799,7 +2799,7 @@ fn shape_bounds(host: &dyn ClientHost, pos: IVec3) -> (DVec3, DVec3) {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type("create:display_link").blocks(&[LINK]).build();
     if let Err(e) = r.block_entity_part(&ty, Link) {
-        eprintln!("physblock: передатчик информации не подключён: {e:?}");
+        eprintln!("physblock: display link not registered: {e:?}");
     }
     let k = r.item_key(LINK);
     r.item_part(k, LinkItem);

@@ -292,7 +292,14 @@ pub(crate) fn paste(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRe
         };
         match (w, pair) {
             (What::Addon(_), _) => {
-                let Some(be) = host.block_entity(level, pos.to_array()) else { continue };
+                // A nameplate's text belongs to the first of its row.
+                let at = if crate::simulated::nameplate::is_plate(kinetics::block_of(&state)) {
+                    let Some(first) = crate::simulated::nameplate::target(&*host, level, pos) else { continue };
+                    first
+                } else {
+                    pos
+                };
+                let Some(be) = host.block_entity(level, at.to_array()) else { continue };
                 any |= crate::api::clipboard::paste(host, kinetics::block_of(&state), be, tag);
             }
             (What::Amount(_), Some((row, v))) => {

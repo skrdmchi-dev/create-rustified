@@ -1082,11 +1082,11 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let post_refs: Vec<&str> = posts.iter().map(|s| s.as_str()).collect();
     let frog_ty = r.block_entity_type(FROGPORT).blocks(&[FROGPORT]).build();
     if let Err(e) = r.block_entity_part(&frog_ty, PortBlock) {
-        eprintln!("physblock: лягушачий порт не подключён: {e:?}");
+        eprintln!("physblock: frogport not registered: {e:?}");
     }
     let post_ty = r.block_entity_type("create:package_postbox").blocks(&post_refs).build();
     if let Err(e) = r.block_entity_part(&post_ty, PortBlock) {
-        eprintln!("physblock: почтовый ящик не подключён: {e:?}");
+        eprintln!("physblock: postbox not registered: {e:?}");
     }
     r.menu_part(MENU, PortMenu);
     for id in std::iter::once(FROGPORT).chain(post_refs.iter().copied()) {

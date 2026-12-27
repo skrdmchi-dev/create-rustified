@@ -69,6 +69,18 @@ fn stored(c: &Compound) -> String {
     }
 }
 
+/// `AssemblyException.getPosition` of a machine's last failure: none failed, no place, or the place.
+pub(crate) fn position(c: &Compound) -> Option<Option<IVec3>> {
+    let text = stored(c);
+    if text.is_empty() {
+        return None;
+    }
+    let mut p = text.split(SEP);
+    let placed = matches!(p.next(), Some("unmovableBlock" | "chunkNotLoaded"));
+    let v: Vec<i32> = p.map_while(|a| a.parse().ok()).take(3).collect();
+    Some((placed && v.len() == 3).then(|| IVec3::new(v[0], v[1], v[2])))
+}
+
 /// Ключ для клиента.
 pub(crate) fn update_tag(nbt: &Compound) -> Option<Compound> {
     let t = nbt.get(&KEY.into())?;

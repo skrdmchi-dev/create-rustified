@@ -432,6 +432,6 @@ impl BlockPart for Lectern {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(LECTERN_CONTROLLER).blocks(&[LECTERN_CONTROLLER]).build();
     if let Err(e) = r.block_entity_part(&ty, Lectern) {
-        eprintln!("physblock: контроллер на кафедре не подключён: {e:?}");
+        eprintln!("physblock: lectern controller not registered: {e:?}");
     }
 }

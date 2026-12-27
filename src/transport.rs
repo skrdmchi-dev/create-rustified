@@ -1646,7 +1646,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     // Шлюзы.
     let ty = r.block_entity_type("create:funnel").blocks(&[ANDESITE_FUNNEL, BRASS_FUNNEL, ANDESITE_BELT_FUNNEL, BRASS_BELT_FUNNEL]).build();
     if let Err(e) = r.block_entity_part(&ty, Funnel) {
-        eprintln!("physblock: шлюзы не подключены: {e:?}");
+        eprintln!("physblock: funnels not registered: {e:?}");
     }
     for b in [ANDESITE_FUNNEL, BRASS_FUNNEL] {
         let item = r.item_key(b);
@@ -1672,7 +1672,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     // Переносной интерфейс хранилища.
     let ty = r.block_entity_type("create:portable_storage_interface").blocks(&[PSI]).build();
     if let Err(e) = r.block_entity_part(&ty, Psi) {
-        eprintln!("physblock: интерфейс хранилища не подключён: {e:?}");
+        eprintln!("physblock: portable storage interface not registered: {e:?}");
     }
     let psi = r.block_key(PSI);
     r.block_capability(&ITEMS, &psi, |host, side, _state, _be| psi_storage(host, side.level, IVec3::from_array(side.pos)));
