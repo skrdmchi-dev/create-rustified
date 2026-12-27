@@ -541,6 +541,7 @@ pub(crate) fn sources_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Vec<Sr
         "create:speedometer" => vec![Src::KineticSpeed],
         "create:stressometer" => vec![Src::KineticStress],
         "create:andesite_tunnel" | "create:brass_tunnel" => vec![Src::Accumulate, Src::Throughput],
+        b if crate::auger::is_auger(b) => vec![Src::Throughput],
         crate::detector::OBS => vec![Src::CountItems, Src::ListItems, Src::CountFluids, Src::ListFluids, Src::PackageAddress],
         b if crate::nixie::is_nixie(b) => vec![Src::Nixie],
         b if crate::seat::is_seat(b) => vec![Src::EntityName],

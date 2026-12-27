@@ -776,6 +776,8 @@
     "simulated:spring",
     "simulated:swivel_bearing",
     "simulated:docking_connector",
-    "simulated:steering_wheel"
+    "simulated:steering_wheel",
+    "simulated:auger_shaft",
+    "simulated:auger_cog"
   ]
 }

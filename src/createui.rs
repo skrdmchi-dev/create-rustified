@@ -585,7 +585,10 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         }
         let held = hands.first().and_then(|s| held_block(&*host, s))?;
         let target = kinetics::block_of(&a.state);
-        let (axis, sign) = kinetics::facing_axis(kinetics::prop(&a.state, "facing")?)?;
+        let auger = crate::auger::is_auger(target);
+        // У шнека вместо направления — ось.
+        let line = |s: &str| if auger { ["x", "y", "z"].iter().position(|a| kinetics::prop(s, "axis") == Some(a)).map(|a| (a, 1)) } else { kinetics::prop(s, "facing").and_then(kinetics::facing_axis) };
+        let (axis, sign) = line(&a.state)?;
         if held == crate::roller::ID && target == held && a.body == 0 {
             let level = entity.level(&*host)?;
             let q = crate::roller::extension(&*host, level, mod_api::LivingRef::new(entity), a.pos, kinetics::unit(axis) * sign, DVec3::from_array(a.point))?;
@@ -595,6 +598,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         let ok = match held.as_str() {
             "create:piston_extension_pole" => target == held || piston,
             "create:gantry_shaft" => target == held,
+            h if crate::auger::is_auger(h) => auger,
             _ => false,
         };
         if !ok {
@@ -615,7 +619,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         };
         let matches = |q: IVec3| {
             state_at(q).is_some_and(|s| {
-                kinetics::block_of(&s) == held && kinetics::prop(&s, "facing").and_then(kinetics::facing_axis).is_some_and(|(a2, _)| a2 == axis)
+                (kinetics::block_of(&s) == held || auger && crate::auger::is_auger(kinetics::block_of(&s))) && line(&s).is_some_and(|(a2, _)| a2 == axis)
             })
         };
         let to_hit = DVec3::from_array(a.point) - (a.pos.as_dvec3() + 0.5);
@@ -636,7 +640,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             }
             let q = a.pos + d * (n + 1);
             if free(q) {
-                return Some((body, q, format!("{held}[facing={facing}]")));
+                return Some((body, q, if auger { format!("{held}[axis={}]", ["x", "y", "z"][axis]) } else { format!("{held}[facing={facing}]") }));
             }
         }
         None
@@ -2012,11 +2016,13 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     }
 
     if let Some((body, q, state)) = pole.and_then(|g| Some((frame(g.0)?, g.1, g.2))) {
-        if let Some((axis, sign)) = kinetics::prop(&state, "facing").and_then(kinetics::facing_axis) {
+        let auger = crate::auger::ghost(kinetics::block_of(&state));
+        let way = kinetics::prop(&state, "facing").and_then(kinetics::facing_axis).or_else(|| ["x", "y", "z"].iter().position(|a| auger.is_some() && kinetics::prop(&state, "axis") == Some(a)).map(|a| (a, 1)));
+        if let Some((axis, sign)) = way {
             let (x, y) = kinetics::facing_turns_up(axis, sign);
             let roller = kinetics::block_of(&state) == crate::roller::ID;
             let (x, y) = if roller { (0, kinetics::horizontal_turn(axis, sign)) } else { (x, y) };
-            let model = if roller { crate::roller::BASE } else if kinetics::block_of(&state) == "create:gantry_shaft" { "create:block/gantry_shaft/block_middle" } else { "create:block/piston_extension_pole" };
+            let model = if let Some(m) = auger { m } else if roller { crate::roller::BASE } else if kinetics::block_of(&state) == "create:gantry_shaft" { "create:block/gantry_shaft/block_middle" } else { "create:block/piston_extension_pole" };
             if let Some(key) = crate::create::model_ref(model) {
                 ghost_model(draw, model, cam, key, &body, q, x, y, white);
             }

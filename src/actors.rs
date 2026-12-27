@@ -471,7 +471,7 @@ pub(crate) fn stalled(dim: &str, body: u64) -> bool {
 }
 
 /// В мире, от вращения (`BlockBreakingKineticBlockEntity.tick`).
-fn world_tick(host: &mut dyn ServerHost, _dim: &str, level: LevelRef, p: IVec3, n: &Node, speed: f64, b: &mut Breaker, tick: u64) {
+fn world_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: IVec3, n: &Node, speed: f64, b: &mut Breaker, tick: u64) {
     let saw = matches!(n.kind, Kind::Saw { .. });
     let f = facing_of(n);
     if speed == 0.0 {
@@ -520,8 +520,9 @@ fn world_tick(host: &mut dyn ServerHost, _dim: &str, level: LevelRef, p: IVec3, 
         crack(host, level, b.id, bp, -1);
         b.progress = 0;
         b.next = -1;
+        let _auger = crate::auger::breaking(dim, p);
         if saw || !crate::cobblegen::keep(host, level, bp, &s) {
-            let _ = level.destroy_block(host, arr_i(bp), true, None, false);
+            crate::transport::break_into(host, level, &[], &[], bp, None);
         }
         if saw {
             let tree = find_tree(&*host, level, bp, &s);
@@ -618,6 +619,7 @@ fn actor_tick(host: &mut dyn ServerHost, world: &LevelWorld, dim: &str, level: L
     // Хранилища постройки: добытое складывается туда (`BlockBreakingMovementBehaviour.dropItem`).
     let cells = crate::transport::storage_cells(&*host, world, id);
     let carts=crate::cart::cargo_bearers(host,level,dim,world,id);
+    let _auger = world.subs.get(&id).and_then(|s| s.plot).and_then(|plot| crate::auger::breaking(dim, plot + local));
     if b.last_cell != Some(cell) {
         b.last_cell = Some(cell);
         match mode {
