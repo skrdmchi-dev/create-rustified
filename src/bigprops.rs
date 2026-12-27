@@ -485,7 +485,8 @@ impl BlockEntityPart for Machine {
         let sails = sails_of(&e.entity.nbt);
         let (body, cell) = crate::kinetics::client_key(IVec3::from_array(e.pos));
         if let Some(blades) = crate::kinetics::bearing_child(body, cell) {
-            crate::client::soften(blades, felt.abs() > 32.0);
+            // Degrees per tick; the limit is in RPM.
+            crate::client::soften(blades, felt.abs() / 0.3 > 32.0);
         }
         if felt.abs() <= STILL || sails.is_empty() {
             return;
