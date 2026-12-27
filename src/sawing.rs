@@ -382,12 +382,33 @@ fn process(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, n: &Node, speed
     s.remaining -= step;
     if s.remaining > 0.0
         && let Some(input) = s.slots[0].clone()
-        && fx::rand() < 0.3
     {
-        // `spawnParticles`: крошки предмета над лезвием.
-        fx::item_burst(host, level, p.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), &input);
+        // `spawnParticles`: one crumb a tick, where the item is, flying back.
+        let way = movement(n, speed).as_dvec3();
+        let mut along = if s.duration != 0.0 { f64::from(s.remaining / s.duration) / 2.0 } else { 0.0 };
+        if s.applied {
+            along -= 0.5;
+        }
+        let force = if fx::is_block(&*host, &input) { 1.0 } else { 0.125 };
+        let at = p.as_dvec3() + DVec3::new(0.5, 0.95, 0.5) - way * along;
+        fx::crumb(host, level, at, &input, DVec3::new(-way.x, fx::rand(), -way.z) * force);
     }
     if s.remaining < 5.0 && !s.applied {
+        // `spawnEventParticles` and the sound of the cut.
+        if let Some(input) = s.slots[0].clone() {
+            let at = p.as_dvec3() + DVec3::new(0.5, 13.0 / 16.0, 0.5);
+            for _ in 0..10 {
+                let m = crate::potato::offset_randomly(DVec3::new(0.0, 0.25, 0.0), 0.125);
+                fx::crumb(host, level, at, &input, DVec3::new(m.x, m.y, m.y));
+            }
+            let wood = fx::is_block(&*host, &input)
+                && host
+                    .block_state_id(&input.item().id(&*host))
+                    .and_then(|b| host.block_states().sound(b))
+                    .is_some_and(|s| &*s.break_sound == "minecraft:block.wood.break");
+            let (sound, volume, pitch) = if wood { ("minecraft:entity.boat.paddle_land", 0.75, 1.5) } else { ("minecraft:ui.stonecutter.take_result", 0.125, 1.25) };
+            let _ = level.play_sound(host, sound, (p.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume * 3.0, pitch);
+        }
         if apply(&*host, s) && !crate::plot::in_area(p.x, p.z) {
             crate::advancements::owned_event(&*host, level, nbt, crate::advancements::Builtin::Saw);
         }

@@ -1380,7 +1380,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
 fn register_one(r: &mut dyn Registrar, id: &'static str) {
     let ty = r.block_entity_type(id).blocks(&[id]).build();
     if let Err(e) = r.block_entity_part(&ty, Packager) {
-        eprintln!("physblock: {id} не подключён: {e:?}");
+        eprintln!("physblock: {id} not registered: {e:?}");
     }
     let key = r.block_key(id);
     r.block_container(

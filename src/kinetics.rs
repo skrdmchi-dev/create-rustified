@@ -1241,7 +1241,7 @@ static N_CLIENT: AtomicUsize = AtomicUsize::new(0);
 /// Счётчики для `/physblock info`: отозвавшиеся блоки, взятые в расчёт, известные клиенту.
 pub fn debug_line() -> String {
     format!(
-        "тиков блок-сущностей {}, в последнем расчёте {}, у клиента крутится {}",
+        "block entity ticks {}, in the last update {}, turning on the client {}",
         N_RECORDED.load(Ordering::Relaxed),
         N_TAKEN.load(Ordering::Relaxed),
         N_CLIENT.load(Ordering::Relaxed)
@@ -1403,6 +1403,8 @@ pub fn on_msg(msg: KineticMsg) {
         k.carts = msg.carts.iter().map(|id| *id as u64).collect();
         k.turning = msg.bearings.iter().map(|b| (b.child as u64, IVec3::new(b.fx, b.fy, b.fz))).filter(|b| b.1 != IVec3::ZERO).collect();
         k.bearings = msg.bearings.iter().map(|b| ((b.body as u64, IVec3::new(b.x, b.y, b.z)), (b.child as u64, IVec3::new(b.ax, b.ay, b.az)))).collect();
+        let over = |n: Option<&(f32, f32)>| !cfg::DISABLE_STRESS.get() && n.is_some_and(|n| n.0 > n.1);
+        let (nets, net_of) = (std::mem::take(&mut k.nets), std::mem::take(&mut k.net_of));
         k.nets = msg.nets.iter().map(|n| (n.stress, n.capacity)).collect();
         k.net_of = msg
             .nets
@@ -1410,6 +1412,12 @@ pub fn on_msg(msg: KineticMsg) {
             .enumerate()
             .flat_map(|(i, n)| n.cells.iter().map(move |c| ((c.body as u64, IVec3::new(c.x, c.y, c.z)), (i, c.speed))))
             .collect();
+        // `KineticBlockEntity.read`: the network of a block became overstressed or recovered.
+        crate::kinetic_fx::stressed(k.net_of.iter().filter(|(c, v)| c.0 == 0 && v.1 != 0.0).filter_map(|(c, v)| {
+            let now = over(k.nets.get(v.0));
+            let before = net_of.get(c).is_some_and(|o| over(nets.get(o.0)));
+            (now != before).then_some((c.1, now))
+        }));
         N_CLIENT.store(k.world.len() + k.bodies.len(), Ordering::Relaxed);
     });
 }
@@ -1951,10 +1959,9 @@ pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f
             let a = angle_at(speed, 0.0);
             let (model, turns) = if large {
                 let ext = get("extension").as_deref() == Some("true");
-                let m = if ext { "create:block/large_water_wheel/block_extension" } else { "create:block/large_water_wheel/block" };
-                (m, facing_turns_up(node.axis, 1))
+                (crate::wheelwood::model(None, true, ext), facing_turns_up(node.axis, 1))
             } else {
-                ("create:block/water_wheel/wheel", facing_turns_up(node.axis, node.dir))
+                (crate::wheelwood::model(None, false, false), facing_turns_up(node.axis, node.dir))
             };
             DisplaySpin { hide_base: large, whole: None, parts: vec![part(model, turns, node.axis, a)] }
         }
@@ -2662,6 +2669,9 @@ pub const EXTRA_MODELS: &[&str] = &[
     "create:block/deployer/hand_pointing",
     "create:block/deployer/hand_punching",
     "create:block/deployer/hand_holding",
+    "create:block/symmetry_effect/plane",
+    "create:block/symmetry_effect/crossplane",
+    "create:block/symmetry_effect/tripleplane",
     "create:item/potato_cannon/item",
     "create:item/potato_cannon/cog",
     "create:block/copper_backtank/block_shaft_input",

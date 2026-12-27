@@ -103,6 +103,10 @@ pub const UI_SUGGEST: u8 = 79;
 pub const UI_HONEY: u8 = 81;
 /// Число блока аддона в (x, y, z) (`api::values::Amount`).
 pub const UI_AMOUNT: u8 = 82;
+/// Wand of Symmetry: mirror `a`, orientation `b`, hand `value`.
+pub const UI_SYMMETRY: u8 = 83;
+/// A window of a Simulated block: heights in `state`, ranges in `a` and `b`.
+pub const UI_SIM: u8 = 84;
 pub const UI_TRAIN_STATION: u8 = 72;
 pub const UI_TRAIN_SCHEDULE: u8 = 73;
 pub const UI_TRAIN_INPUT: u8 = 74;
@@ -112,7 +116,7 @@ const _: () = {
         UI_MODE, UI_STRENGTH, UI_ZIPLINE, UI_BATCH, UI_DIODE, UI_SHORT, UI_FILTER,
         UI_THRESHOLD, UI_GAUGE, UI_CONTROLLER, UI_DISPLAY_LINK, UI_SEQUENCE,
         UI_GLUE_CANCEL, UI_SHAPER, UI_CLIPBOARD, UI_STRESS_OBSERVED, UI_TRACK_EXTEND, UI_TRAIN_STATION,
-        UI_TRAIN_SCHEDULE, UI_TRAIN_INPUT, UI_TRAIN_THROTTLE, UI_ARM_DESELECT, UI_EJECTOR_DESELECT, UI_ELEVATOR, UI_SUGGEST, UI_HONEY, UI_AMOUNT];
+        UI_TRAIN_SCHEDULE, UI_TRAIN_INPUT, UI_TRAIN_THROTTLE, UI_ARM_DESELECT, UI_EJECTOR_DESELECT, UI_ELEVATOR, UI_SUGGEST, UI_HONEY, UI_AMOUNT, UI_SYMMETRY, UI_SIM];
     let mut i = 0;
     while i < ids.len() {
         let mut j = i + 1;
@@ -2028,6 +2032,7 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     crate::stocklink::draw_world(&mut lines);
     crate::factory_ui::draw_world(host, &mut lines);
     crate::controller::draw_world(host, &mut lines);
+    crate::simulated::typewriter::outline(host, &mut lines);
     crate::displaylink::draw_world(host, &mut lines);
     crate::railway::preview::draw(draw, cam, partial);
     crate::railway::train::relocate::draw(draw, cam, partial);

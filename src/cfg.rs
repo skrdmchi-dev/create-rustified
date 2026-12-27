@@ -443,6 +443,9 @@ pub(crate) fn set_enum(e: Enum, index: usize) {
         set_own(e.0, all[index % all.len()]);
     }
 }
+pub(crate) fn set_bool(e: Bool, v: bool) {
+    set_own(e.0, &v.to_string());
+}
 pub(crate) fn set_int(e: Int, v: i32) {
     set_own(e.0, &v.to_string());
 }

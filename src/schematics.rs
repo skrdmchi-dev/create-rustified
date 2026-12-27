@@ -143,7 +143,7 @@ pub fn model_state(h: &dyn Host, s: &str, p: Placement) -> Option<BlockState> {
     h.block_state_id(&crate::rotate_state_string(&st, (4 - p.rot) % 4))
 }
 
-fn mirror_state(s: &str, mirror: u8) -> String {
+pub(crate) fn mirror_state(s: &str, mirror: u8) -> String {
     if mirror == 0 {
         return s.into();
     }

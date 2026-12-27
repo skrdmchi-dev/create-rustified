@@ -930,7 +930,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     // Блок-сущность только рисует окошко радиуса.
     let ty = r.block_entity_type("create:chassis").blocks(&[LINEAR, SECONDARY, RADIAL]).build();
     if let Err(e) = r.block_entity_part(&ty, Chassis) {
-        eprintln!("physblock: шасси не подключены: {e:?}");
+        eprintln!("physblock: chassis not registered: {e:?}");
     }
 }
 

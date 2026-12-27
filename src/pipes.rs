@@ -446,7 +446,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     r.item_part(i,RegularPipeItem);
     let ty = r.block_entity_type("create:glass_fluid_pipe").blocks(&[GLASS, ENCASED, SMART]).build();
     if let Err(e) = r.block_entity_part(&ty, Pipes) {
-        eprintln!("physblock: трубы не подключены: {e:?}");
+        eprintln!("physblock: pipes not registered: {e:?}");
     }
     let _ = VALVE;
 }

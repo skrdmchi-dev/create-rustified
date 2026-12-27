@@ -49,12 +49,14 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
     if crate::toolbox::client_click(&state,sneaking,click.pos) { return true; }
     if crate::clipboard::client_click(host, click, &state, &held, sneaking) { return true; }
     if crate::worldshaper::takes(&held, sneaking) { if let Some(s)=click.stack { crate::worldshaper_ui::open(s,click.hand); } return true; }
+    if held == crate::symmetry::ID && sneaking { if let Some(s)=click.stack { crate::symmetry_ui::open(s,click.hand); } return true; }
     let pos = IVec3::from_array(click.pos);
     let block = kinetics::block_of(&state);
     if crate::arm::wears_goggles(block,&held) { return true; }
     let face = IVec3::from_array(click.hit.face);
     if crate::decor::takes(host, player, level, pos, &state, &held, sneaking) { return true; }
     if crate::scaffold::takes(&state, &held) { return true; }
+    if crate::wheelwood::takes(&*host, level, pos, &state, &held).is_some() { return true; }
     if crate::chute::takes(host, level, &state, &held, sneaking, pos, face) { return true; }
     if crate::brackets::takes(&state, &held) { return true; }
     if crate::girders::takes(host, level, player, &state, &held, sneaking, click) { return true; }
@@ -71,6 +73,9 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
         return true;
     }
     if crate::backtank::client_takes(host, &state, sneaking) {
+        return true;
+    }
+    if crate::simulated::client_click(host, &state, &held, sneaking, pos) {
         return true;
     }
     if crate::sequencer::takes(&state, &held, face) {

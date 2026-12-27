@@ -133,12 +133,12 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::roller::register(r);
     let kinetic = r.block_entity_type("create:kinetic").blocks(&KINETIC_BLOCKS).build();
     if let Err(e) = r.block_entity_part(&kinetic, Kinetic) {
-        eprintln!("physblock: часть кинетических блоков не подключена: {e:?}");
+        eprintln!("physblock: some kinetic blocks not registered: {e:?}");
     }
     let lever = r.block_entity_type("simulated:physics_assembler").blocks(&[kinetics::ASSEMBLER]).build();
     // Часть блок-сущности сама цепляется и к блоку (клики по сборщику — тоже в ней).
     if let Err(e) = r.block_entity_part(&lever, crate::assembler::Assembler) {
-        eprintln!("physblock: ручка сборщика не подключена: {e:?}");
+        eprintln!("physblock: crafter handle not registered: {e:?}");
     }
     // Сегменты ремня — контейнер для воронок (`ItemHandlerBeltSegment`).
     let belt = r.block_key("create:belt");
@@ -188,6 +188,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::schematics::register(r);
     crate::blueprint::register(r);
     crate::worldshaper::register(r);
+    crate::symmetry::register(r);
     crate::diving::register(r);
     crate::displaylink::register(r);
     crate::deployer::register(r);
@@ -198,6 +199,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::vault::register(r);
     crate::redlink::register(r);
     crate::redstone::register(r);
+    crate::simulated::register(r);
     crate::filters::register(r);
     crate::chainconv::register(r);
     crate::processing::register(r);
@@ -351,6 +353,11 @@ struct WheelStructure;
 
 #[mod_api::horizon_part]
 impl BlockPart for WheelStructure {
+    fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        let s = host.block_state_string(e.state)?;
+        crate::wheelwood::click(host, e.click, &s)
+    }
+
     fn update_shape(&self, level: &mut dyn mod_api::LevelTicksHost, e: &mut mod_api::UpdateShapeEvent) -> Option<BlockState> {
         let s = level.state_string(e.state)?;
         let at = |p: IVec3| level.block_state(p.to_array()).and_then(|b| level.state_string(b));
@@ -502,6 +509,7 @@ impl BlockPart for Kinetic {
     fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
         let s = host.block_state_string(e.state)?;
         if let Some(result) = crate::girders::click(host, e.click, &s) { return Some(result); }
+        if let Some(result) = crate::wheelwood::click(host, e.click, &s) { return Some(result); }
         if crate::backtank::is_tank(kinetics::block_of(&s)) {
             return crate::backtank::click(host, e.click, &s);
         }
@@ -790,6 +798,7 @@ impl BlockEntityPart for Kinetic {
         if let Some(c) = crate::soundscape::update_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::brackets::sync_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::roller::update_tag(&e.entity.nbt) { return Some(c); }
+        if let Some(c) = crate::wheelwood::update_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::crafter::update_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::sequencer::update_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::engine::shaft_tag(&e.entity.nbt) { return Some(c); }
@@ -1034,10 +1043,9 @@ impl BlockEntityPart for Kinetic {
                 spin(draw, node.axis, speed, 0.0);
                 let (model, turns) = if large {
                     let ext = kinetics::prop(&s, "extension") == Some("true");
-                    let m = if ext { "create:block/large_water_wheel/block_extension" } else { "create:block/large_water_wheel/block" };
-                    (m, kinetics::facing_turns_up(node.axis, 1))
+                    (crate::wheelwood::model(Some(&e.entity.nbt), true, ext), kinetics::facing_turns_up(node.axis, 1))
                 } else {
-                    ("create:block/water_wheel/wheel", kinetics::facing_turns_up(node.axis, node.dir))
+                    (crate::wheelwood::model(Some(&e.entity.nbt), false, false), kinetics::facing_turns_up(node.axis, node.dir))
                 };
                 draw_model(draw, model, &kinetics::turn_steps(turns), None);
             }
@@ -1527,13 +1535,13 @@ pub(crate) fn model_ref(name: &str) -> Option<ModelRef> {
 /// Найти отдельные модели после загрузки ресурсов (и после каждой перезагрузки).
 pub(crate) fn resolve_models(host: &dyn ClientHost) {
     let mut out = HashMap::new();
-    for name in kinetics::EXTRA_MODELS.iter().copied().chain(crate::cart::visual::MODELS).chain(crate::ponder::water::models()).chain(crate::ponder::bigwater::MODELS).chain(crate::api::kinetics::models()) {
+    for name in kinetics::EXTRA_MODELS.iter().copied().chain(crate::cart::visual::MODELS).chain(crate::wheelwood::models()).chain(crate::ponder::water::models()).chain(crate::ponder::bigwater::MODELS).chain(crate::api::kinetics::models()) {
         let Ok(id) = mod_api::Identifier::parse(name) else { continue };
         match host.render_assets().model(&id) {
             Ok(m) => {
                 out.insert(name, m);
             }
-            Err(e) => eprintln!("physblock: модель {name} не найдена: {e:?}"),
+            Err(e) => eprintln!("physblock: model {name} not found: {e:?}"),
         }
     }
     *MODELS.lock().unwrap_or_else(|e| e.into_inner()) = out;
@@ -1644,6 +1652,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     crate::railway::train::doors::contraptions(host, level, dim, world);
     crate::deployer::server_tick(host, world, dim, level, &nodes, &speeds, &on_body);
     crate::fluids::server_tick(host, dim, level, &nodes, &speeds, &on_body);
+    crate::kinetic_fx::server_tick(host, dim, level, &nodes, &speeds, &on_body);
     crate::crafter::server_tick(host, dim, level, &ticked, &speeds, tick);
     crate::rope::server_tick(host, world, dim, level, &speeds);
     crate::wheel::server_tick(host, world, dim, level, &nodes, &speeds, &on_body);
@@ -2100,6 +2109,7 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
         if m.kind == createui::UI_ELEVATOR { crate::elevator::edit(host, level, p, &m); continue; }
         if m.kind == crate::railway::curve_break::UI { crate::railway::curve_break::destroy(host, level, p, &m); continue; }
         if m.kind == createui::UI_SHAPER { crate::worldshaper::configure(host, p, &m); continue; }
+        if m.kind == createui::UI_SYMMETRY { crate::symmetry::configure(host, p, &m); continue; }
         if m.kind==createui::UI_TRAIN_THROTTLE {
             crate::railway::train::hud::apply(p,m.body,m.value);
             continue;
@@ -2160,6 +2170,7 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
                 apply_value(host, &dim, level, p, pos, center, m.kind, m.value);
             }
             createui::UI_THRESHOLD => crate::detector::configure(host,level,&dim,pos,&m),
+            createui::UI_SIM => crate::simulated::configure(host, level, p, pos, &m),
             createui::UI_GAUGE => crate::factory::ui(host, level, p, pos, &m),
             createui::UI_CONTROLLER => crate::controller::ui(host, level, p, &m),
             createui::UI_SEQUENCE => crate::sequencer::configure(host, level, &dim, pos, &m.state),

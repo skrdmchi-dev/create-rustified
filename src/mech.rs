@@ -848,7 +848,7 @@ pub fn wrench_rotated(state: &str, face_axis: usize) -> String {
         _ => {}
     }
     // GaugeBlock (DirectionalAxisKineticBlock): по оси взгляда — меняется ось вала.
-    if matches!(block, "simulated:rope_winch" | "simulated:rope_connector" | "create:speedometer" | "create:stressometer" | crate::fluids::VALVE | "create:mechanical_piston" | "create:sticky_mechanical_piston" | "create:gantry_carriage" | "create:mechanical_saw" | "create:deployer")
+    if matches!(block, "simulated:rope_winch" | "simulated:rope_connector" | "simulated:velocity_sensor" | "create:speedometer" | "create:stressometer" | crate::fluids::VALVE | "create:mechanical_piston" | "create:sticky_mechanical_piston" | "create:gantry_carriage" | "create:mechanical_saw" | "create:deployer")
         && let Some((axis, _)) = kinetics::prop(state, "facing").and_then(kinetics::facing_axis)
         && axis == face_axis
     {

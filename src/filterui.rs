@@ -153,6 +153,9 @@ pub fn tick(host: &mut dyn ClientHost) {
             } else {
                 with(|u| {
                     if !was_open {
+                        if view.kind == TYPEWRITER {
+                            typewriter::open(&*host, &msg.address);
+                        }
                         if view.kind == 4 {
                             u.address = crate::address::Address::suggesting(&msg.address, false, None);
                         }
@@ -190,14 +193,21 @@ pub fn tick(host: &mut dyn ClientHost) {
 
 /// Экран закрылся (Escape): закрыть меню на сервере.
 pub fn screen_closing(host: &dyn ClientHost) {
-    let _ = host;
-    let was = with(|u| u.view.take().is_some());
-    if was {
+    let was = with(|u| u.view.take());
+    if let Some(v) = was {
+        if v.kind == TYPEWRITER {
+            let ghosts = [slot_item(&v, 36), slot_item(&v, 37)];
+            send(FilterAct { item: typewriter::close(host, ghosts), ..act(filters::ACT_KEYS, 0, 0, 0) });
+        }
         send(act(filters::ACT_CLOSE, 0, 0, 0));
     }
 }
 
 // ───────────────────────── раскладка ─────────────────────────
+
+/// Window kind 7 is the linked typewriter's, drawn by its own module.
+use crate::simulated::typewriter_ui as typewriter;
+const TYPEWRITER: u8 = 7;
 
 struct Layout {
     left: f32,
@@ -211,6 +221,10 @@ fn layout(kind: u8, size: [f32; 2]) -> Layout {
     // `FactoryPanelSetItemScreen`: окно 184×(88 + инвентарь).
     if kind == 5 {
         return Layout { left: ((size[0] - 184.0) / 2.0).floor(), top: ((size[1] - 88.0 - INV_H) / 2.0).floor(), bg: [16.0, 160.0, 184.0, 88.0], img_w: 184.0, off_x: 0.0 };
+    }
+    if kind == TYPEWRITER {
+        let [w, h] = typewriter::SIZE;
+        return Layout { left: ((size[0] - w) / 2.0).floor(), top: ((size[1] - h) / 2.0).floor(), bg: [0.0, 0.0, w, h], img_w: w, off_x: 0.0 };
     }
     // `LinkedControllerScreen`: окно 179×(109 + 4 + инвентарь), сдвиг (1, 0).
     if kind == 6 {
@@ -230,7 +244,10 @@ fn layout(kind: u8, size: [f32; 2]) -> Layout {
 
 /// Слоты меню: (номер, x, y) от левого верхнего угла окна.
 fn slots(kind: u8) -> Vec<(i32, f32, f32)> {
-    let (ix, iy) = if kind == 6 { (8.0, 131.0) } else if kind == 5 { (13.0, 112.0) } else if kind == 4 { (5.0,142.0) } else if kind == 1 { (38.0, 121.0) } else if kind == 3 { (40.0, 101.0) } else { (51.0, 107.0) };
+    if kind == TYPEWRITER && !typewriter::editing() {
+        return Vec::new();
+    }
+    let (ix, iy) = if kind == TYPEWRITER { (38.0, 59.0) } else if kind == 6 { (8.0, 131.0) } else if kind == 5 { (13.0, 112.0) } else if kind == 4 { (5.0,142.0) } else if kind == 1 { (38.0, 121.0) } else if kind == 3 { (40.0, 101.0) } else { (51.0, 107.0) };
     let mut out = Vec::new();
     for row in 0..3 {
         for col in 0..9 {
@@ -245,6 +262,9 @@ fn slots(kind: u8) -> Vec<(i32, f32, f32)> {
     }
     if kind == 5 {
         out.push((36, 74.0, 28.0));
+    }
+    if kind == TYPEWRITER {
+        out.extend([(36, 105.0, 1.0), (37, 123.0, 1.0)]);
     }
     if kind == 6 {
         // `LinkedControllerMenu.addSlots`: шесть столбцов по два слота.
@@ -326,6 +346,9 @@ fn add_active(v: &View, state: usize) -> bool {
 fn buttons(v: &View, state: usize) -> Vec<Button> {
     let bg = if v.kind == 6 { [0.0, 0.0, 179.0, 109.0] } else if v.kind == 1 { LIST_BG } else if v.kind == 3 { PACKAGE_BG } else { ATTR_BG };
     let b = |b, x, y, icon, green| Button { b, x, y, icon, active: true, green };
+    if v.kind == TYPEWRITER {
+        return Vec::new();
+    }
     if v.kind == 6 {
         return vec![b(Btn::Reset, bg[2] - 62.0, bg[3] - 24.0, I_TRASH, false), b(Btn::Confirm, bg[2] - 33.0, bg[3] - 24.0, I_CONFIRM, false)];
     }
@@ -542,12 +565,18 @@ pub fn screen_render(host: &dyn ClientHost, draw: &mut dyn DrawContext, mouse: [
     // Фон (`extractTransparentBackground`).
     draw.fill_gradient([0.0, 0.0, size[0], size[1]], 0xC0_101010, 0xD0_101010);
 
+    if v.kind == TYPEWRITER {
+        typewriter::draw(host, draw, [l.left, l.top], m);
+    }
     // renderBg: инвентарь, окно, заголовок, большой фильтр.
-    let inv_x = if v.kind == 5 { l.left + 5.0 } else if v.kind == 4 {l.left-3.0} else { l.left - l.off_x + ((l.img_w - INV_W) / 2.0).floor() };
-    let inv_y = if v.kind == 5 { l.top + 94.0 } else { l.top + l.bg[3] + 4.0 };
-    draw.sprite("create:gui/player_inventory", [0.0, 0.0, INV_W, INV_H], [inv_x, inv_y, INV_W, INV_H], None);
-    draw.text(&tr(host, "container.inventory"), [inv_x + 8.0, inv_y + 6.0], 0xFF_404040, false);
-    if v.kind == 5 {
+    let inv_x = if v.kind == TYPEWRITER { l.left + 30.0 } else if v.kind == 5 { l.left + 5.0 } else if v.kind == 4 {l.left-3.0} else { l.left - l.off_x + ((l.img_w - INV_W) / 2.0).floor() };
+    let inv_y = if v.kind == TYPEWRITER { l.top + 41.0 } else if v.kind == 5 { l.top + 94.0 } else { l.top + l.bg[3] + 4.0 };
+    if v.kind != TYPEWRITER || typewriter::editing() {
+        draw.sprite("create:gui/player_inventory", [0.0, 0.0, INV_W, INV_H], [inv_x, inv_y, INV_W, INV_H], None);
+        draw.text(&tr(host, "container.inventory"), [inv_x + 8.0, inv_y + 6.0], 0xFF_404040, false);
+    }
+    if v.kind == TYPEWRITER {
+    } else if v.kind == 5 {
         draw.sprite("create:gui/requester", l.bg, [l.left - 5.0, l.top, 184.0, 88.0], None);
         let title = tr(host, "create.gui.factory_panel.place_item_to_monitor");
         draw.text(&title, [l.left + 92.0 - (draw.text_width(&title) / 2.0).floor() - 5.0, l.top + 4.0], 0xff3d3c48, false);
@@ -828,6 +857,27 @@ pub fn mouse_button(host: &dyn ClientHost, button: i32, released: bool, mouse: [
     let l = layout(v.kind, size);
     let hovered = hovered_slot(&v, &l, m);
     let slot = hovered.map(|h| h.0);
+    if v.kind == TYPEWRITER && released {
+        typewriter::release();
+    }
+    if v.kind == TYPEWRITER && !released {
+        let ghosts = [slot_item(&v, 36), slot_item(&v, 37)];
+        let answer = typewriter::press(host, [l.left, l.top], m, button, ghosts);
+        if let Some(slots) = answer.slots {
+            for (i, s) in slots.iter().enumerate() {
+                send(FilterAct { item: filters::encode(host, s.as_ref()), ..act(filters::ACT_GHOST, i as i32, 0, 0) });
+            }
+            with(|u| if let Some(v) = u.view.as_mut() {
+                v.ghosts = slots.to_vec();
+            });
+        }
+        if answer.close {
+            with(|u| u.close = true);
+        }
+        if answer.taken {
+            return true;
+        }
+    }
     if !released {
         if matches!(v.kind, 3 | 4) && edit_address(|a| a.popup_click(m)) { return true; }
         if v.kind == 4 {
@@ -954,6 +1004,10 @@ pub fn scroll(host: &dyn ClientHost, dy: f64, mouse: [f32; 2]) -> bool {
     if !ours(host) {
         return false;
     }
+    if with(|u| u.view.as_ref().is_some_and(|v| v.kind == TYPEWRITER)) {
+        typewriter::scroll(dy);
+        return true;
+    }
     if edit_address(|a| a.popup_scroll(mouse, dy)) { return true; }
     if with(|u| {
         let Some(v)=u.view.as_mut().filter(|v|v.kind==4) else{return false};
@@ -1026,6 +1080,9 @@ pub fn key(host: &dyn ClientHost, key: &str, modifiers: u32) -> bool {
         return false;
     }
     if edit_address(|a| a.key(host, key, modifiers)) { return true; }
+    if with(|u| u.view.as_ref().is_some_and(|v| v.kind == TYPEWRITER)) && typewriter::key(key) {
+        return true;
+    }
     if key == "key.keyboard.escape" {
         return false;
     }

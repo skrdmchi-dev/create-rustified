@@ -30,6 +30,7 @@ pub(crate) mod requirements;
 pub(crate) mod status;
 pub(crate) mod preview;
 pub(crate) mod station;
+pub(crate) mod station_map;
 pub(crate) mod train;
 mod track_overlay;
 mod travel;

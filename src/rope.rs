@@ -803,7 +803,7 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     let ty = r.block_entity_type(CONNECTOR).blocks(&[CONNECTOR]).build();
     // Часть блок-сущности сама цепляется и к блоку.
     if let Err(e) = r.block_entity_part(&ty, Connector) {
-        eprintln!("physblock: крепление верёвки не подключено: {e:?}");
+        eprintln!("physblock: rope attachment not registered: {e:?}");
     }
     let item = r.item_key(COUPLING);
     r.item_part(item, Coupling);

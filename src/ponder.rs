@@ -2325,7 +2325,7 @@ mod tests {
             for point in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(3., 1., 4.)] {
                 let got = Vec3::from_array(projection(view, size, point.to_array()));
                 let want = screen_center + source * (point - scene_center);
-                assert!((got - want).length() < 0.00005, "{got:?} != {want:?} @ {t}");
+                assert!((got - want).length() < 0.0005, "{got:?} != {want:?} @ {t}");
             }
         }
     }

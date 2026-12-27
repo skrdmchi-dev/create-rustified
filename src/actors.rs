@@ -141,7 +141,7 @@ fn sawable(host: &dyn Host, b: BlockState, s: &str) -> bool {
     if in_tag(host, b, "minecraft:saplings") {
         return false;
     }
-    is_log(host, b, s) || in_tag(host, b, "minecraft:leaves") || is_root(s) || is_vertical_plant(s) || kinetics::block_of(s) == "minecraft:chorus_plant"
+    is_log(host, b, s) || in_tag(host, b, "minecraft:leaves") || is_root(s) || is_vertical_plant(s) || in_tag(host, b, "create:solid_crops") || kinetics::block_of(s) == "minecraft:chorus_plant"
 }
 
 pub(crate) fn is_falling(s: &str) -> bool {

@@ -308,6 +308,18 @@ struct ClientBody {
 
 /// `CameraDistanceModifier.multiplier`: прошлый тик и этот.
 static ZOOM: Mutex<[f32; 2]> = Mutex::new([1.0; 2]);
+/// `/create util camera`: the multiplier, and whether the player was on a train then. Mounting or
+/// dismounting sets the camera anew.
+static ZOOM_SET: Mutex<Option<(f32, bool)>> = Mutex::new(None);
+
+pub(crate) fn zoom_out(to: f32) {
+    let train = on_train();
+    *ZOOM_SET.lock().unwrap_or_else(|e| e.into_inner()) = Some((to, train));
+}
+
+fn on_train() -> bool {
+    with(|st| st.seat.as_ref().and_then(|s| u64::try_from(s.body).ok()).and_then(|id| st.bodies.get(&id)).is_some_and(|b| b.train))
+}
 
 /// Во сколько раз дальше камера от третьего лица (`mountedZoomMultiplier` — в поезде).
 pub fn zoom(partial: f32) -> f32 {
@@ -317,8 +329,12 @@ pub fn zoom(partial: f32) -> f32 {
 
 /// `CameraDistanceModifier.tick`: `chase` по экспоненте.
 pub fn zoom_tick() {
-    let train = with(|st| st.seat.as_ref().and_then(|s| u64::try_from(s.body).ok()).and_then(|id| st.bodies.get(&id)).is_some_and(|b| b.train));
-    let (to, rate) = if train { (cfg::MOUNTED_ZOOM_MULTIPLIER.get(), 0.075) } else { (1.0, 0.1) };
+    let train = on_train();
+    let mut set = ZOOM_SET.lock().unwrap_or_else(|e| e.into_inner());
+    if set.is_some_and(|(_, then)| then != train) {
+        *set = None;
+    }
+    let (to, rate) = if let Some((to, _)) = *set { (to, 0.075) } else if train { (cfg::MOUNTED_ZOOM_MULTIPLIER.get(), 0.075) } else { (1.0, 0.1) };
     let mut z = ZOOM.lock().unwrap_or_else(|e| e.into_inner());
     z[0] = z[1];
     z[1] += (to - z[1]) * rate;

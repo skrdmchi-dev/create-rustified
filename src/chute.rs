@@ -1271,7 +1271,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     for id in [CHUTE, SMART_CHUTE] {
         let ty = r.block_entity_type(id).blocks(&[id]).build();
         if let Err(e) = r.block_entity_part(&ty, Chute) {
-            eprintln!("physblock: {id} не подключён: {e:?}");
+            eprintln!("physblock: {id} not registered: {e:?}");
         }
         let key = r.block_key(id);
         r.block_container(

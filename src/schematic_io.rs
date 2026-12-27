@@ -333,6 +333,22 @@ pub fn encode(t: &Template) -> Option<Vec<u8>> {
     let bytes = gz.finish().ok()?;
     (bytes.len() <= max()).then_some(bytes)
 }
+/// Natural order: `a2` before `a10`.
+fn sort_key(s: &str) -> Vec<(usize, String)> {
+    let mut k = vec![];
+    let mut start = 0;
+    let mut digit = false;
+    for (i, c) in s.char_indices() {
+        if i > 0 && digit != c.is_ascii_digit() {
+            let p = &s[start..i];
+            k.push((if digit { p.len() } else { 0 }, p.into()));
+            start = i;
+        }
+        digit = c.is_ascii_digit();
+    }
+    k.push((if digit { s.len() - start } else { 0 }, s[start..].into()));
+    k
+}
 // Pin each directory by descriptor; no path validated by canonicalization is subsequently
 // reopened by its former name. The remote value never controls a destination directory.
 #[cfg(target_os = "linux")]
@@ -384,21 +400,6 @@ mod fs {
         }
         out.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
         out
-    }
-    fn sort_key(s: &str) -> Vec<(usize, String)> {
-        let mut k = vec![];
-        let mut start = 0;
-        let mut digit = false;
-        for (i, c) in s.char_indices() {
-            if i > 0 && digit != c.is_ascii_digit() {
-                let p = &s[start..i];
-                k.push((if digit { p.len() } else { 0 }, p.into()));
-                start = i;
-            }
-            digit = c.is_ascii_digit();
-        }
-        k.push((if digit { s.len() - start } else { 0 }, s[start..].into()));
-        k
     }
     pub fn list() -> Vec<String> {
         root().as_ref().map_or_else(Vec::new, files)
@@ -524,24 +525,130 @@ mod fs {
         }
     }
 }
+/// Windows and macOS have no `/proc/self/fd`, so links are refused by looking at each folder and
+/// file itself. Names never contain a path (`name`), so nothing outside `schematics` is reached.
 #[cfg(not(target_os = "linux"))]
 mod fs {
+    use super::*;
+    use std::{
+        fs::{self, File, OpenOptions},
+        path::{Path, PathBuf},
+    };
+    fn dir(p: PathBuf) -> Option<PathBuf> {
+        match fs::create_dir(&p) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return None,
+            _ => {}
+        }
+        // Not followed: a link or junction is not a folder here.
+        fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()).then_some(p)
+    }
+    fn root() -> Option<PathBuf> {
+        dir(std::env::current_dir().ok()?.join("schematics"))
+    }
+    fn uploaded_dir(o: u128) -> Option<PathBuf> {
+        dir(dir(root()?.join("uploaded"))?.join(format!("{o:032x}")))
+    }
+    fn files(d: &Path) -> Vec<String> {
+        let mut out: Vec<String> = fs::read_dir(d)
+            .into_iter()
+            .flatten()
+            .take(4096)
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|s| name(s))
+            .collect();
+        out.sort_by_cached_key(|s| sort_key(s));
+        out
+    }
     pub fn list() -> Vec<String> {
-        vec![]
+        root().map_or_else(Vec::new, |d| files(&d))
     }
-    pub fn read(_: &str) -> Option<Vec<u8>> {
-        None
+    fn readfile(d: &Path, n: &str) -> Option<Vec<u8>> {
+        if !name(n) {
+            return None;
+        }
+        let p = d.join(n);
+        let m = fs::symlink_metadata(&p).ok()?;
+        if !m.is_file() || m.len() > max() as u64 {
+            return None;
+        }
+        let mut b = vec![];
+        File::open(p).ok()?.take((max() + 1) as u64).read_to_end(&mut b).ok()?;
+        (b.len() <= max()).then_some(b)
     }
-    pub fn uploaded(_: u128, _: &str) -> Option<Vec<u8>> {
-        None
+    pub fn read(n: &str) -> Option<Vec<u8>> {
+        readfile(&root()?, n)
     }
-    pub fn write(_: u128, _: &str, _: &[u8]) -> bool {
-        false
+    pub fn uploaded(o: u128, key: &str) -> Option<Vec<u8>> {
+        let b = readfile(&uploaded_dir(o)?, &address(key)?)?;
+        (digest(&b) == key).then_some(b)
     }
-    pub fn export(_: &str, _: &[u8]) -> Option<String> {
-        None
+    fn write_new(d: &Path, n: &str, bytes: &[u8]) -> bool {
+        if !name(n) || bytes.len() > max() {
+            return false;
+        }
+        let tmp = d.join(format!(".upload-{:032x}.tmp", crate::stocklink::random_uuid()));
+        let Ok(mut f) = OpenOptions::new().write(true).create_new(true).open(&tmp) else {
+            return false;
+        };
+        let complete = f.write_all(bytes).is_ok() && f.sync_all().is_ok();
+        drop(f);
+        // Linking to a new name never replaces a schematic that is already there.
+        let ok = complete && fs::hard_link(&tmp, d.join(n)).is_ok();
+        let _ = fs::remove_file(tmp);
+        ok
     }
-    pub fn folder() {}
+    pub fn write(o: u128, key: &str, bytes: &[u8]) -> bool {
+        let Some(name) = address(key) else {
+            return false;
+        };
+        if bytes.len() > max() || digest(bytes) != key {
+            return false;
+        }
+        let Some(d) = uploaded_dir(o) else {
+            return false;
+        };
+        if let Some(old) = readfile(&d, &name) {
+            return old == bytes;
+        }
+        files(&d).len() < cfg::MAX_SCHEMATICS.get() as usize && write_new(&d, &name, bytes)
+    }
+    fn export_in(d: &Path, n: &str, b: &[u8]) -> Option<String> {
+        if !name(n) {
+            return None;
+        }
+        let stem = n.strip_suffix(".nbt")?;
+        let k = (0..1000)
+            .map(|i| if i == 0 { n.to_owned() } else { format!("{stem}_{i}.nbt") })
+            .find(|k| fs::symlink_metadata(d.join(k)).is_err())?;
+        write_new(d, &k, b).then_some(k)
+    }
+    pub fn export(n: &str, b: &[u8]) -> Option<String> {
+        export_in(&root()?, n, b)
+    }
+    pub fn folder() {
+        if let Some(d) = root() {
+            let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else { "open" }).arg(d).spawn();
+        }
+    }
+    #[cfg(test)]
+    #[test]
+    fn exports_never_overwrite_and_files_are_listed_in_natural_order() {
+        let d = std::env::temp_dir().join(format!("rustified-{:032x}", crate::stocklink::random_uuid()));
+        let d = dir(d).unwrap();
+        assert_eq!(export_in(&d, "a.nbt", b"first").as_deref(), Some("a.nbt"));
+        assert_eq!(export_in(&d, "a.nbt", b"second").as_deref(), Some("a_1.nbt"));
+        assert_eq!(readfile(&d, "a.nbt").as_deref(), Some(b"first".as_slice()));
+        assert!(!write_new(&d, "a.nbt", b"third"));
+        assert!(write_new(&d, "b10.nbt", b"x") && write_new(&d, "b9.nbt", b"x"));
+        assert!(!write_new(&d, "../c.nbt", b"x") && readfile(&d, "..\\c.nbt").is_none());
+        assert_eq!(files(&d), ["a.nbt", "a_1.nbt", "b9.nbt", "b10.nbt"]);
+        for k in files(&d) {
+            fs::remove_file(d.join(k)).unwrap();
+        }
+        fs::remove_dir(d).unwrap();
+    }
 }
 pub use fs::{export, folder, list, read, uploaded, write};
 

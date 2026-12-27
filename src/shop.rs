@@ -644,7 +644,7 @@ impl BlockEntityPart for Cloth {
             if !block {
                 draw.rotate_about([0., 1., 0.], -angle, [0.; 3]);
             }
-            beltinv::draw_stack(draw, s, block, 1, 0, 0);
+            beltinv::draw_stack(h, draw, s, block, 1, 0, crate::client::seen_center(p), beltinv::Surface::Shown);
             draw.pop();
         }
         draw.pop();
@@ -722,7 +722,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let refs = ids.each_ref().map(String::as_str);
     let ty = r.block_entity_type("create:table_cloth").blocks(&refs).build();
     if let Err(e) = r.block_entity_part(&ty, Cloth) {
-        eprintln!("physblock: скатерти: {e:?}");
+        eprintln!("physblock: table cloths: {e:?}");
     }
     for id in refs {
         let key = r.block_key(id);

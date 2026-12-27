@@ -1037,7 +1037,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     });
     let ty = r.block_entity_type("create:heater").blocks(&[BURNER, LIT]).build();
     if let Err(e) = r.block_entity_part(&ty, Heater) {
-        eprintln!("physblock: горелка не подключена: {e:?}");
+        eprintln!("physblock: blaze burner not registered: {e:?}");
     }
     let k = r.item_key(EMPTY);
     r.item_part(k, EmptyItem);

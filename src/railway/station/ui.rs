@@ -153,6 +153,9 @@ pub(crate) fn click(h: &dyn ClientHost, p: IVec3, s: &str, held: &str, sneak: bo
         // `PackagePortTargetSelectionHandler.onUse`: ящик привязывают, окно не открывается.
         return true;
     }
+    if block_of(s) == ID && !sneak && held == "minecraft:filled_map" {
+        return true;
+    }
     if block_of(s) == ID && !sneak && held != "create:wrench" {
         ui().pending = Some(p);
         return true;

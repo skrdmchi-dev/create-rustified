@@ -512,6 +512,18 @@
     "create:secondary_linear_chassis",
     "create:spout",
     "create:stressometer",
-    "create:windmill_bearing"
+    "create:windmill_bearing",
+    "simulated:redstone_magnet",
+    "simulated:velocity_sensor",
+    "simulated:altitude_sensor",
+    "simulated:gimbal_sensor",
+    "simulated:optical_sensor",
+    "simulated:directional_linked_receiver",
+    "simulated:modulating_linked_receiver",
+    "simulated:throttle_lever",
+    "simulated:laser_pointer",
+    "simulated:laser_sensor",
+    "simulated:navigation_table",
+    "simulated:linked_typewriter"
   ]
 }

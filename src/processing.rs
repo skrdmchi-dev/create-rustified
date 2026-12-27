@@ -567,6 +567,9 @@ struct Basin {
     facing: IVec3,
     /// Вылетевшее из носика: id и тик (клиенту на анимацию).
     shown_out: Vec<String>,
+    /// `visualizedOutputFluids` and when they left.
+    shown_fluids: Vec<FluidKind>,
+    fluids_at: i64,
     shown_at: i64,
     /// Миксер над ней мешает (ингредиенты кружатся).
     spin: bool,
@@ -597,6 +600,8 @@ impl Default for Basin {
             overflow_fluid: Vec::new(),
             facing: IVec3::NEG_Y,
             shown_out: Vec::new(),
+            shown_fluids: Vec::new(),
+            fluids_at: i64::MIN / 2,
             shown_at: 0,
             spin: false,
             changed: false,
@@ -1011,6 +1016,7 @@ fn clear_overflow(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: IVec
     }
     if b.overflow_fluid.is_empty() { return; }
     let Some(receiver) = host.block_entity(level, target.to_array()) else { return };
+    let before: Vec<FluidKind> = b.overflow_fluid.iter().map(|f| f.0.clone()).collect();
     if is_basin(&*host, level, target) {
         clear_fluid_buffer(b, |fluid, amount| {
             with_basin(dim, target, |basin| {
@@ -1024,6 +1030,10 @@ fn clear_overflow(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: IVec
                 if cap.insert_any(h, tx, &res, amount) == amount { Ok(()) } else { Err(()) }
             }).is_ok()
         });
+    }
+    if b.overflow_fluid.len() < before.len() {
+        b.shown_fluids = before.into_iter().filter(|f| !b.overflow_fluid.iter().any(|left| left.0 == *f)).take(3).collect();
+        b.fluids_at = level.game_time(&*host).unwrap_or(0);
     }
 }
 
@@ -1224,6 +1234,8 @@ fn basin_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: IVec3, n
         }
         c.insert("OutI".into(), Tag::List(b.shown_out.iter().map(|s| Tag::String(s.as_str().into())).collect()));
         c.insert("OutT".into(), Tag::Long(b.shown_at));
+        c.insert("OutF".into(), Tag::List(b.shown_fluids.iter().map(|f| tank_tag(f, 1)).collect()));
+        c.insert("OutFT".into(), Tag::Long(b.fluids_at));
         nbt.insert(BASIN_SHOW.into(), Tag::Compound(c));
         host.block_entity_sync(p.to_array());
         changed = true;
@@ -1591,6 +1603,29 @@ impl BlockEntityPart for BasinPart {
         Some(c)
     }
 
+    fn block_entity_client_ticks(&self, _host: &dyn ClientHost, e: &mut mod_api::BlockEntityClientTicksEvent<'_>) {
+        e.ticks = true;
+    }
+
+    fn block_entity_client_tick(&self, host: &mut dyn ClientHost, e: &mut mod_api::BlockEntityClientTickEvent<'_>) {
+        let Some(Tag::Compound(c)) = e.entity.nbt.get(&BASIN_SHOW.into()) else { return };
+        let load = |key: &str| -> Vec<(FluidKind, u32)> {
+            match c.get(&key.into()) {
+                Some(Tag::List(l)) => l.iter().take(4).filter_map(tank_load).collect(),
+                _ => Vec::new(),
+            }
+        };
+        let now = host.local_player().and_then(|p| p.entity().level(&*host)).and_then(|l| l.game_time(&*host)).unwrap_or(0);
+        let out: Vec<FluidKind> = match c.get(&"OutFT".into()) {
+            Some(Tag::Long(t)) if (0..10).contains(&now.wrapping_sub(*t)) => load("OutF").into_iter().map(|f| f.0).collect(),
+            _ => Vec::new(),
+        };
+        let facing = host.block_state_string(e.state).and_then(|s| kinetics::prop(&s, "facing").map(dir_of)).unwrap_or(IVec3::NEG_Y);
+        let moving = crate::fluid_fx::int(c, "Spin") == 1;
+        let speed = f64::from(crate::api::kinetics::client_speed([e.pos[0], e.pos[1] + 2, e.pos[2]]));
+        crate::fluid_fx::basin(host, IVec3::from_array(e.pos), &load("Tanks"), moving, &out, facing, speed, now);
+    }
+
     /// `BasinRenderer`: жидкость полосами по бакам, предметы кругом (качаются на жидкости,
     /// кружатся, пока миксер мешает), фильтр на боках и вылетающее из носика.
     fn block_entity_submit(&self, host: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
@@ -1621,6 +1656,7 @@ impl BlockEntityPart for BasinPart {
             }
             fluid_level = y1;
         }
+        crate::fluid_fx::draw_basin(draw, IVec3::from_array(e.pos));
         // Фильтр на четырёх боках.
         if let Some(f) = text_of(c.get(&"Filter".into()))
             && let Some(stack) = shown_stack(host, &f)
@@ -1850,6 +1886,10 @@ pub(crate) fn mixer_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, 
                 let recipe_speed = m.recipe.as_ref().map_or(1.0, |r| if r.time != 0 { r.time as f64 / 100.0 } else { 1.0 });
                 let log = ((512.0 / speed.abs()) as i32).max(1).ilog2() as i32;
                 m.processing = (log * (recipe_speed * 15.0).ceil() as i32 + 1).max(1);
+                if with_basin(dim, basin, |b| b.tanks.iter().any(|t| t.is_some())).unwrap_or(false) {
+                    let pitch = if speed.abs() < 65.0 { 0.75 } else { 1.5 };
+                    let _ = level.play_sound(host, "minecraft:block.bubble_column.whirlpool_ambient", (p.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.75, pitch);
+                }
             } else {
                 m.processing -= 1;
                 if m.processing == 0 {
@@ -1874,16 +1914,16 @@ pub(crate) fn mixer_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, 
                     }
                 }
             }
-            // Звук и крошки, пока мешает (`tickAudio`, `renderParticles`).
-            if m.ticks == 20 && (speed.abs() >= 65.0 || level.game_time(&*host).unwrap_or(0) % 2 == 0) {
-                let at = basin.as_dvec3() + DVec3::new(0.5, 0.4, 0.5);
-                if fx::rand() < 0.3 {
-                    let _ = level.play_sound(host, "minecraft:block.gilded_blackstone.break", at.to_array(), mod_api::SoundSource::Blocks, 0.125, 0.5);
-                    let _ = level.play_sound(host, "minecraft:block.netherrack.break", at.to_array(), mod_api::SoundSource::Blocks, 0.125, 0.5);
+            // `tickAudio` and `renderParticles`, while it mixes.
+            if m.ticks == 20 {
+                if speed.abs() >= 65.0 || level.game_time(&*host).unwrap_or(0) % 2 != 0 {
+                    let at = (p.as_dvec3() + 0.5).to_array();
+                    let _ = level.play_sound(host, "minecraft:block.gilded_blackstone.break", at, mod_api::SoundSource::Blocks, 0.09375, 0.5);
+                    let _ = level.play_sound(host, "minecraft:block.netherrack.break", at, mod_api::SoundSource::Blocks, 0.09375, 0.5);
                 }
-                let first = with_basin(dim, basin, |b| b.input.iter().chain(b.output.iter()).flatten().next().cloned()).flatten();
-                if let Some(s) = first {
-                    fx::item_particles(host, level, at, &s, [0.2, 0.05, 0.2], 0.05, 1);
+                let all: Vec<ItemStack> = with_basin(dim, basin, |b| b.input.iter().chain(b.output.iter()).flatten().cloned().collect()).unwrap_or_default();
+                for s in all {
+                    fx::swirl(host, level, basin.as_dvec3() + DVec3::new(0.5, 0.75, 0.5), &s, 0.25, speed, 0.25);
                 }
             }
         }
@@ -2046,10 +2086,8 @@ pub(crate) fn mill_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p
         if m.timer > 0 {
             m.timer -= step;
             timer_changed = true;
-            if let Some(s) = m.input.clone()
-                && level.game_time(&*host).unwrap_or(0) % 4 == 0
-            {
-                fx::item_particles(host, level, p.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), &s, [0.3, 0.02, 0.3], 0.03, 1);
+            if let Some(s) = m.input.clone() {
+                fx::swirl(host, level, p.as_dvec3() + 0.5, &s, 0.5, speed, 0.0);
             }
             if m.timer <= 0 {
                 // `process`: одна штука — в результаты.
@@ -2065,7 +2103,6 @@ pub(crate) fn mill_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p
                 for o in roll(&rec) {
                     let _ = insert_stacked(&*host, &mut m.output, o);
                 }
-                let _ = level.play_sound(host, "minecraft:block.grindstone.use", (p.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.3, 1.2);
                 if !crate::plot::in_area(p.x, p.z) {
                     crate::advancements::owned_event(&*host, level, nbt, crate::advancements::Builtin::Millstone);
                 }
@@ -2280,7 +2317,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     r.item_part(item, MixerItem);
     let ty = r.block_entity_type("create:basin").blocks(&[BASIN]).build();
     if let Err(e) = r.block_entity_part(&ty, BasinPart) {
-        eprintln!("physblock: чаша не подключена: {e:?}");
+        eprintln!("physblock: basin not registered: {e:?}");
     }
     let key = r.block_key(BASIN);
     r.block_capability(&ITEMS, &key, |host, side, _state, _be| {
