@@ -1,22 +1,17 @@
-//! Nixie Tubes: `NixieTubeBlock`, `NixieTubeBlockEntity` and `NixieTubeRenderer`. Their text lives
-//! in a block entity of the game's own, which is what may draw with the game's font.
-//!
-//! Left out: showing a train signal's state, computers and clipboards, which aren't there yet.
-use mod_api::text::Text;
-use mod_api::*;
+//! Никси-трубки Create (`create:nixie_tube` и 15 крашеных). Порт (Create, MIT):
+//! `DoubleFaceAttachedBlock` (установка: пол, стена, стена наоборот, потолок), `NixieTubeBlock`
+//! (бирка и краситель на ряд трубок, пустая рука снимает текст, сигнал редстоуна, обход ряда
+//! `walkNixies`, `withColor`, `areNixieBlocksEqual`), `NixieTubeBlockEntity` (сила сигнала,
+//! свой текст по две буквы на трубку), `NixieTubeRenderer` (буквы с мерцанием и тенью),
+//! `DyeHelper` (цвета красителей), `AllShapes.NIXIE_TUBE*` (формы — в
+//! `data/create/horizon/block/*nixie_tube.json`).
 
-use crate::engine::kinetics::{Axis, Pos};
-use crate::engine::placement::Direction as Dir;
-use crate::funnels::horizontal_angle;
-use crate::gearshifts::prop;
-use crate::observers::{dir, id_of, looks_from};
-use crate::tunnels::add;
-use crate::replace_prop_in_state_str as with;
+use super::*;
+use crate::{kinetics, plotsrv, transport};
+use mod_api::{BlockEntityPart, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockPart, Compound, InteractionResult, ItemStack, Tag, Text};
 
-pub const ORANGE: &str = "create:nixie_tube";
-
-/// `DyeHelper`'s colours, bright and dark.
-pub const COLORS: [(&str, u32, u32); 16] = [
+/// Цвета в порядке `DyeColor`: (цвет, яркий, тёмный) — `DyeHelper`.
+pub(crate) const DYES: [(&str, u32, u32); 16] = [
     ("white", 0xEDEAE5, 0xBBB6B0),
     ("orange", 0xEE9246, 0xD94927),
     ("magenta", 0xF062B0, 0xC04488),
@@ -35,367 +30,525 @@ pub const COLORS: [(&str, u32, u32); 16] = [
     ("black", 0x45403B, 0x21201F),
 ];
 
-fn id_in(color: &str) -> String {
-    if color == "orange" { ORANGE.to_owned() } else { format!("create:{color}_nixie_tube") }
+/// Блок трубки цвета `c` (оранжевая — `create:nixie_tube`).
+fn block_of_color(c: &str) -> String {
+    if c == "orange" { "create:nixie_tube".into() } else { format!("create:{c}_nixie_tube") }
 }
 
-/// `colorOf`
-fn color_of(id: &str) -> Option<&'static (&'static str, u32, u32)> {
-    let name = id.strip_prefix("create:")?.strip_suffix("nixie_tube")?;
-    let name = if name.is_empty() { "orange" } else { name.strip_suffix('_')? };
-    COLORS.iter().find(|c| c.0 == name)
+/// Цвет трубки или None — не трубка.
+fn color_of(block: &str) -> Option<usize> {
+    if block == "create:nixie_tube" {
+        return Some(1);
+    }
+    let c = block.strip_prefix("create:")?.strip_suffix("_nixie_tube")?;
+    DYES.iter().position(|d| d.0 == c && c != "orange")
 }
 
-pub fn is(state: &str) -> bool {
-    color_of(id_of(state)).is_some()
+pub(crate) fn is_nixie(block: &str) -> bool {
+    color_of(block).is_some()
 }
 
-/// `Color.mixColors`
-fn mix(a: u32, b: u32, weight: f32) -> u32 {
-    let part = |shift: u32| {
-        let (a, b) = ((a >> shift & 0xFF) as f32, (b >> shift & 0xFF) as f32);
-        ((a + (b - a) * weight) as u32) << shift
-    };
-    part(16) | part(8) | part(0)
+pub(crate) fn blocks() -> Vec<String> {
+    DYES.iter().map(|d| block_of_color(d.0)).collect()
 }
 
-/// `getLeftNixieDirection`
-fn left_of(state: &str) -> Dir {
-    match prop(state, "double_face") {
-        Some("wall") => Dir::Up,
-        Some("wall_reversed") => Dir::Down,
-        _ => prop(state, "facing").and_then(dir).unwrap_or(Dir::North).opposite(),
+fn dir_named(n: &str) -> IVec3 {
+    match n {
+        "north" => IVec3::NEG_Z,
+        "south" => IVec3::Z,
+        "west" => IVec3::NEG_X,
+        "east" => IVec3::X,
+        "up" => IVec3::Y,
+        _ => IVec3::NEG_Y,
     }
 }
 
-/// `areNixieBlocksEqual`: the same but for their colour.
-fn same(a: &str, b: &str) -> bool {
-    is(a) && is(b) && ["double_face", "facing", "waterlogged"].iter().all(|key| prop(a, key) == prop(b, key))
+fn facing(state: &str) -> IVec3 {
+    dir_named(kinetics::prop(state, "facing").unwrap_or("north"))
 }
 
-/// `walkNixies`: the row's tubes from the left.
-pub fn row(start: Pos, state: &str, at: impl Fn(Pos) -> Option<String>) -> Vec<Pos> {
-    let left = left_of(state);
-    let joins = |pos| at(pos).is_some_and(|there| same(&there, state));
-    let mut first = start;
-    while joins(add(first, left.vector())) {
-        first = add(first, left.vector());
+fn face(state: &str) -> &str {
+    kinetics::prop(state, "double_face").unwrap_or("floor")
+}
+
+/// `getLeftNixieDirection`.
+fn left(state: &str) -> IVec3 {
+    match face(state) {
+        "wall" => IVec3::Y,
+        "wall_reversed" => IVec3::NEG_Y,
+        _ => -facing(state),
     }
-    let mut row = vec![first];
-    let mut next = add(first, left.opposite().vector());
-    while joins(next) {
-        row.push(next);
-        next = add(next, left.opposite().vector());
+}
+
+/// `areNixieBlocksEqual`: обе трубки, одинаково стоят (цвет не важен).
+fn same_row(a: &str, b: &str) -> bool {
+    is_nixie(kinetics::block_of(a)) && is_nixie(kinetics::block_of(b)) && ["double_face", "facing", "waterlogged"].iter().all(|p| kinetics::prop(a, p) == kinetics::prop(b, p))
+}
+
+/// `walkNixies`: ряд трубок от левой к правой, (клетка, номер в ряду).
+fn walk(host: &dyn Host, level: LevelRef, start: IVec3) -> Vec<(IVec3, usize)> {
+    let state = transport::state_at(host, level, start);
+    if !is_nixie(kinetics::block_of(&state)) {
+        return Vec::new();
     }
-    row
-}
-
-fn int(data: &Compound, key: &str) -> i32 {
-    crate::persistence::int(data, key).unwrap_or(0)
-}
-
-/// `getFullText`
-pub fn full_text(data: &Compound) -> String {
-    text(data).unwrap_or_else(|| int(data, "RedstoneStrength").to_string())
-}
-
-fn text(data: &Compound) -> Option<String> {
-    crate::persistence::text(data, "CustomText")
-}
-
-/// `updateDisplayedStrings`
-fn shown(data: &Compound) -> [String; 2] {
-    if let Some(text) = text(data) {
-        let index = int(data, "CustomTextIndex") as usize * 2;
-        let char = |i| text.chars().nth(i).unwrap_or(' ').to_string();
-        return [char(index), char(index + 1)];
-    }
-    let power = int(data, "RedstoneStrength");
-    [if power < 10 { "0" } else { "1" }.to_owned(), (power % 10).to_string()]
-}
-
-fn data_for(custom: Option<(&str, i32)>, power: i32) -> Compound {
-    let mut data = Compound::new();
-    match custom {
-        Some((text, index)) => {
-            data.insert("CustomText".into(), Tag::String(text.into()));
-            data.insert("CustomTextIndex".into(), Tag::Int(index));
+    let l = left(&state);
+    let mut cur = start;
+    for _ in 0..256 {
+        if !same_row(&transport::state_at(host, level, cur + l), &state) {
+            break;
         }
-        None => {
-            data.insert("RedstoneStrength".into(), Tag::Int(power));
+        cur += l;
+    }
+    let mut out = Vec::new();
+    for i in 0..256 {
+        out.push((cur, i));
+        if !same_row(&transport::state_at(host, level, cur - l), &state) {
+            break;
+        }
+        cur -= l;
+    }
+    out
+}
+
+/// Число трубок в ряду (`DisplayTargetStats` трубки: 2 × это).
+pub(crate) fn row_len(host: &dyn Host, level: LevelRef, pos: IVec3) -> usize {
+    walk(host, level, pos).len().max(1)
+}
+
+/// `NixieTubeBlockEntity.getFullText`: свой текст или сила сигнала.
+pub(crate) fn full_text(host: &dyn Host, level: LevelRef, pos: IVec3) -> String {
+    match tube_at(host, level, pos) {
+        Some(Tube { text: Some((t, _)), .. }) => t,
+        Some(t) => t.strength.to_string(),
+        None => String::new(),
+    }
+}
+
+/// `NixieTubeDisplayTarget.acceptLine`: `displayCustomText` на каждую трубку ряда.
+pub(crate) fn display_row_text(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, text: &str) {
+    for (p, i) in walk(&*host, level, pos) {
+        let mut t = tube_at(&*host, level, p).unwrap_or_default();
+        if t.text.as_ref().is_some_and(|(s, _)| s == text) {
+            continue;
+        }
+        t.text = Some((text.to_owned(), i));
+        save(host, level, p, &t);
+        notify(&*host, level, p);
+    }
+}
+
+/// `DisplayLinkBlock.notifyGatherers`.
+fn notify(host: &dyn Host, level: LevelRef, pos: IVec3) {
+    if let Some(dim) = level.dimension().id(host) {
+        crate::displaylink::notify_gatherers(host, &dim, level, pos);
+    }
+}
+
+// ───────────────────────── данные ─────────────────────────
+
+/// Данные трубки: свой текст (и номер в ряду) или сила сигнала.
+#[derive(Clone, Default, PartialEq)]
+struct Tube {
+    text: Option<(String, usize)>,
+    strength: i32,
+}
+
+impl Tube {
+    fn read(c: &Compound) -> Self {
+        let int = |k: &str| match c.get(&k.into()) {
+            Some(Tag::Int(v)) => *v,
+            _ => 0,
+        };
+        // Индекс −1 — текста нет (`merge_data` не удаляет ключи).
+        let text = match c.get(&"CustomText".into()) {
+            Some(Tag::String(s)) if int("CustomTextIndex") >= 0 => Some((s.to_string_lossy(), int("CustomTextIndex") as usize)),
+            _ => None,
+        };
+        Tube { strength: if text.is_some() { 0 } else { int("RedstoneStrength") }, text }
+    }
+
+    fn write(&self, c: &mut Compound) {
+        c.remove(&"CustomText".into());
+        c.remove(&"CustomTextIndex".into());
+        c.remove(&"RedstoneStrength".into());
+        match &self.text {
+            Some((t, i)) => {
+                c.insert("CustomText".into(), Tag::String(t.as_str().into()));
+                c.insert("CustomTextIndex".into(), Tag::Int(*i as i32));
+            }
+            None => {
+                c.insert("CustomText".into(), Tag::String("".into()));
+                c.insert("CustomTextIndex".into(), Tag::Int(-1));
+                c.insert("RedstoneStrength".into(), Tag::Int(self.strength));
+            }
         }
     }
-    data
+
+    /// `updateDisplayedStrings`: две буквы трубки.
+    fn strings(&self) -> (String, String) {
+        match &self.text {
+            Some((t, i)) => {
+                let ch = |n: usize| t.chars().nth(n).map(String::from).unwrap_or_else(|| " ".into());
+                (ch(i * 2), ch(i * 2 + 1))
+            }
+            None => ((if self.strength < 10 { "0" } else { "1" }).into(), (self.strength % 10).to_string()),
+        }
+    }
 }
 
-/// What using an item on a tube does.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Click {
-    /// An empty hand takes the text away.
-    Clear,
-    Show(String),
-    Dye(&'static str),
+fn tube_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Option<Tube> {
+    host.block_entity(level, pos.to_array()).and_then(|be| be.data(host)).map(|d| Tube::read(&d))
 }
 
-/// `NixieTubeBlock.useItemOn`
-pub fn classify(
-    host: &dyn Host,
-    state: &str,
-    held: Option<(&str, &ItemStack)>,
-    sneaking: bool,
-    custom: impl FnOnce() -> bool,
-) -> Option<Click> {
-    if sneaking || !is(state) {
+fn save(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, t: &Tube) {
+    let Some(be) = host.block_entity(level, pos.to_array()) else { return };
+    let mut c = Compound::new();
+    t.write(&mut c);
+    let _ = be.merge_data(host, c);
+    host.block_entity_sync(pos.to_array());
+}
+
+/// Текст компонента имени (`Component.getString()` на сервере): строка, `text` и `extra`,
+/// у перевода — его запасной текст или ключ.
+pub(crate) fn plain(tag: &Tag) -> String {
+    match tag {
+        Tag::String(s) => s.to_string_lossy(),
+        Tag::List(l) => l.iter().map(plain).collect(),
+        Tag::Compound(c) => {
+            let get = |k: &str| c.get(&k.into());
+            let mut s = match (get("text"), get("translate")) {
+                (Some(t), _) => plain(t),
+                (None, Some(Tag::String(k))) => match get("fallback") {
+                    Some(f) => plain(f),
+                    None => k.to_string_lossy(),
+                },
+                _ => get("").map(plain).unwrap_or_default(),
+            };
+            if let Some(e) = get("extra") {
+                s.push_str(&plain(e));
+            }
+            s
+        }
+        _ => String::new(),
+    }
+}
+
+/// `DyeColor.getColor`: краситель в руке.
+pub(crate) fn dye_of(item: &str) -> Option<usize> {
+    let c = item.strip_prefix("minecraft:")?.strip_suffix("_dye")?;
+    DYES.iter().position(|d| d.0 == c)
+}
+
+/// Предмет клика забирает трубка (`useItemOn`): бирка с именем или краситель, без Shift.
+pub(crate) fn takes_click(state: &str, held: &str, sneaking: bool) -> bool {
+    is_nixie(kinetics::block_of(state)) && !sneaking && (held == "minecraft:name_tag" || dye_of(held).is_some())
+}
+
+/// `withColor`.
+fn with_color(state: &str, c: usize) -> String {
+    let props: Vec<String> = ["double_face", "facing", "waterlogged"].iter().filter_map(|p| kinetics::prop(state, p).map(|v| format!("{p}={v}"))).collect();
+    format!("{}[{}]", block_of_color(DYES[c].0), props.join(","))
+}
+
+/// `NixieTubeBlock.useItemOn`.
+fn use_item(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, stack: &ItemStack, sneaking: bool) -> Option<InteractionResult> {
+    if sneaking {
         return None;
     }
-    let Some((id, stack)) = held.filter(|(id, _)| *id != "minecraft:air") else {
-        return custom().then_some(Click::Clear);
-    };
-    if id == "minecraft:name_tag" {
-        return stack.display_name_plain(host).map(Click::Show);
+    let state = transport::state_at(&*host, level, pos);
+    if !is_nixie(kinetics::block_of(&state)) {
+        return None;
     }
-    if id == crate::clipboard::ID {
-        // The first line of the page it was closed on.
-        let first = crate::clipboard::Content::of(host, stack).and_then(|c| Some(c.last_viewed().first()?.text.clone()));
-        return Some(Click::Show(first.unwrap_or_default()));
+    tube_at(&*host, level, pos)?;
+    let id = stack.item().id(&*host).to_string();
+    let name = crate::package::own(stack, "minecraft:custom_name");
+    let display = id == "minecraft:name_tag" && name.is_some();
+    let dye = dye_of(&id);
+    if !display && dye.is_none() {
+        return None;
     }
-    let dye = id.strip_prefix("minecraft:")?.strip_suffix("_dye")?;
-    COLORS.iter().find(|c| c.0 == dye).map(|c| Click::Dye(c.0))
-}
-
-pub fn has_text(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {
-    host.block_entity(level, pos).and_then(|e| e.data(host)).is_some_and(|data| text(&data).is_some())
-}
-
-pub fn click_server(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, state: &str, click: Click) {
-    let at = |host: &dyn ServerHost, pos| level.block_state(host, pos).and_then(|s| host.block_state_string(s));
-    if click == Click::Clear {
-        let power = level.best_neighbor_signal(&*host, pos).unwrap_or(0);
-        if let Some(tube) = host.block_entity(level, pos) {
-            let _ = tube.replace_data(host, data_for(None, power));
-        }
-        return;
-    }
-    let tubes = row(pos, state, |pos| at(&*host, pos));
-    for (index, tube) in tubes.into_iter().enumerate() {
-        match &click {
-            Click::Show(text) => {
-                if let Some(entity) = host.block_entity(level, tube) {
-                    let _ = entity.replace_data(host, data_for(Some((text, index as i32)), 0));
-                }
+    let text = name.as_ref().map(plain).unwrap_or_default();
+    for (p, i) in walk(&*host, level, pos) {
+        let mut t = tube_at(&*host, level, p).unwrap_or_default();
+        if let Some(c) = dye {
+            // Другой блок — другая блок-сущность: данные переносятся.
+            let s = transport::state_at(&*host, level, p);
+            let new = with_color(&s, c);
+            if new != s
+                && let Some(b) = host.block_state_id(&new)
+            {
+                let _ = level.set_block(host, p.to_array(), b, mod_api::BlockUpdateFlags::CLIENTS | mod_api::BlockUpdateFlags::NEIGHBORS);
             }
-            Click::Dye(color) => {
-                let Some(old) = at(&*host, tube) else { continue };
-                let new = old.replacen(id_of(&old), &id_in(color), 1);
-                let Some(new) = host.block_state_id(&new).filter(|_| new != old) else { continue };
-                let kept = host.block_entity(level, tube).and_then(|e| e.data(&*host));
-                let _ = level.set_block(host, tube, new, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS);
-                if let (Some(kept), Some(entity)) = (kept, host.block_entity(level, tube)) {
-                    let _ = entity.replace_data(host, kept);
-                }
+        }
+        if display {
+            // `displayCustomText`: тот же текст — без изменений.
+            if t.text.as_ref().is_some_and(|(s, _)| *s == text) && dye.is_none() {
+                continue;
             }
-            Click::Clear => {}
+            t.text = Some((text.clone(), i));
+        }
+        save(host, level, p, &t);
+        if display {
+            notify(&*host, level, p);
         }
     }
+    Some(InteractionResult::Success)
 }
 
-pub fn register(registrar: &mut dyn Registrar) {
-    let ids = COLORS.map(|c| id_in(c.0));
-    let names: Vec<&str> = ids.iter().map(String::as_str).collect();
-    let kind = registrar.block_entity_type("create:nixie_tube").blocks(&names).build();
-    // The blocks of the type get the part as well.
-    let _ = registrar.block_entity_part(&kind, TubePart);
-}
+struct Nixie;
 
-struct TubePart;
-
-impl BlockPart for TubePart {
-    fn block_subscribed(&self) -> &'static [Option<HookId>] {
-        &[
-            Some(HookId::StateForPlacement),
-            Some(HookId::ShouldRedstoneWireConnectTo),
-            Some(HookId::CloneItemStack),
-        ]
+#[mod_api::horizon_part]
+impl BlockEntityPart for Nixie {
+    fn block_entity_ticks(&self, _host: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
     }
 
-    /// `DoubleFaceAttachedBlock.getStateForPlacement` and `NixieTubeBlock`'s own.
-    fn state_for_placement(
-        &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
-    ) -> Option<Option<BlockState>> {
-        let PlacementSource::Player { yaw, pitch, .. } = event.context.source else { return None };
-        let clicked = (!event.context.replace_clicked).then(|| crate::dir_from_api(event.context.face));
-        let (face, facing) = placed(looks_from(yaw, pitch, clicked)[0], yaw, pitch);
-        let at = event.context.pos;
-        let there = level.block_state([at.x, at.y, at.z]).and_then(|s| level.state_string(s));
-        let wet = there.is_some_and(|s| s.starts_with("minecraft:water[level=0"));
-        let states = level.block_states();
-        let state = event.state.with(&states, "double_face", face).ok()?;
-        let state = state.with(&states, "facing", facing.name()).ok()?;
-        Some(state.with(&states, "waterlogged", if wet { "true" } else { "false" }).ok())
-    }
-
-    /// `canConnectRedstone`
-    fn should_redstone_wire_connect_to(&self, _: &dyn LevelHost, event: &mut ShouldRedstoneWireConnectToEvent) {
-        event.connected = event.direction.is_some();
-    }
-
-    fn clone_item_stack(&self, host: &dyn Host, _: &mut CloneItemStackEvent<'_>) -> Option<ItemStack> {
-        crate::make_stack(host, ORANGE, 1)
-    }
-}
-
-/// The `double_face` and `facing` of a tube put against what lies `towards`.
-fn placed(towards: Dir, yaw: f32, pitch: f32) -> (&'static str, Dir) {
-    let horizontal = crate::horizontal_from_yaw(yaw);
-    match towards {
-        Dir::Up => ("ceiling", horizontal.clockwise(Axis::Y)),
-        Dir::Down => ("floor", horizontal.clockwise(Axis::Y)),
-        side => {
-            let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
-            let look = [-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos()];
-            let beside = side.clockwise(Axis::Y).vector();
-            let along: f32 = beside.iter().zip(look).map(|(&n, l)| n as f32 * l).sum();
-            (if along < 0.0 { "wall_reversed" } else { "wall" }, side.opposite())
+    /// `neighborChanged` → `updateDisplayedRedstoneValue`: пока своего текста нет, трубка
+    /// показывает силу сигнала соседей.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
+        *e.reply = BlockEntityTickReply::Unchanged;
+        let mut t = Tube::read(&e.entity.nbt);
+        if t.text.is_some() {
+            return;
         }
-    }
-}
-
-impl BlockEntityPart for TubePart {
-    fn block_entity_subscribed(&self) -> &'static [Option<HookId>] {
-        &[
-            Some(HookId::BlockEntity),
-            Some(HookId::BlockEntityTicks),
-            Some(HookId::BlockEntityTickPost),
-            Some(HookId::BlockEntityUpdateTag),
-            Some(HookId::BlockEntityViewDistance),
-            Some(HookId::BlockEntitySubmit),
-        ]
-    }
-
-    fn block_entity(&self, _: LevelSide, _: &mut BlockEntityEvent<'_>) -> Option<Compound> {
-        Some(data_for(None, 0))
-    }
-
-    fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-        event.ticks |= is(event.block);
-    }
-
-    /// `neighborChanged` a tick later: what the tube reads.
-    fn block_entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickPostEvent<'_>) {
-        let entity = event.entity;
-        let Some(data) = entity.data(&*host).filter(|data| text(data).is_none()) else { return };
-        let (Some(level), Some(pos)) = (entity.level(&*host), entity.position(&*host)) else { return };
-        let Some(power) = level.best_neighbor_signal(&*host, pos) else { return };
-        if power != int(&data, "RedstoneStrength") {
-            let _ = entity.replace_data(host, data_for(None, power));
+        let dim = host.dimension().to_owned();
+        let Some(level) = crate::level_of(&*host, &dim) else { return };
+        let signal = level.best_neighbor_signal(&*host, e.pos).unwrap_or(0);
+        let fresh = !e.entity.nbt.contains_key(&"RedstoneStrength".into());
+        if signal == t.strength && !fresh {
+            return;
         }
+        t.strength = signal;
+        t.write(&mut e.entity.nbt);
+        crate::displaylink::notify_gatherers(&*host, &dim, level, IVec3::from_array(e.pos));
+        *e.reply = BlockEntityTickReply::Changed;
+        host.block_entity_sync(e.pos);
     }
 
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        Some(event.entity.data_view().nbt().clone())
+    fn block_entity_update_tag(&self, e: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let mut c = Compound::new();
+        Tube::read(&e.entity.nbt).write(&mut c);
+        Some(c)
     }
 
-    fn block_entity_view_distance(&self, _: &dyn ClientHost, event: &mut BlockEntityViewDistanceEvent<'_>) {
-        event.distance = 128.0;
-    }
-
-    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        let Some(state) = host.block_state_string(event.state) else { return };
-        let Some(&(_, bright, dark)) = color_of(id_of(&state)) else { return };
-        let face = prop(&state, "double_face").unwrap_or("floor");
-        let facing = prop(&state, "facing").and_then(dir).unwrap_or(Dir::North);
-        let y_rot = horizontal_angle(facing) - 90.0 + if face == "wall_reversed" { 180.0 } else { 0.0 };
-        let z_rot = match face {
+    /// `NixieTubeRenderer.renderSafe`.
+    fn block_entity_submit(&self, host: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
+        let Some(level) = host.local_player().and_then(|p| p.entity().level(host)) else { return };
+        let state = transport::state_at(host, level, IVec3::from_array(e.pos));
+        let Some(color) = color_of(kinetics::block_of(&state)) else { return };
+        let mut tube = Tube::read(&e.entity.nbt);
+        // Текст передатчика может быть компонентом (JSON): `getString()` на клиенте.
+        if let Some((t, _)) = tube.text.as_mut()
+            && crate::displaylink::is_json(t)
+        {
+            *t = crate::flapdisplay::resolve_text(host, t);
+        }
+        let (a, b) = tube.strings();
+        let draw = &mut *e.draw;
+        let f = face(&state);
+        let y_rot = transport::horizontal_angle(facing(&state)) - 90.0 + if f == "wall_reversed" { 180.0 } else { 0.0 };
+        let x_rot = match f {
             "wall" => -90.0,
             "wall_reversed" => 90.0,
             _ => 0.0,
         };
-        let height = if face == "ceiling" { 5.0 } else { 3.0 };
-        let draw = &mut *event.draw;
+        // Текст в Horizon виден с обеих сторон: из двух копий Create (лицевая и зеркальная
+        // для обратной стороны) рисуется та, что обращена к камере, — как с отсечением граней.
+        let normal = DVec3::new((y_rot as f64).to_radians().sin(), 0.0, (y_rot as f64).to_radians().cos());
+        let center = IVec3::from_array(e.pos).as_dvec3() + 0.5;
+        let front = match crate::ponder::show::frame() {
+            Some(f) => DVec3::from_array(f.toward()).dot(normal) >= 0.0,
+            None => host.camera().is_none_or(|c| (DVec3::from_array(c.position) - center).dot(normal) >= 0.0),
+        };
+        draw.push();
         draw.rotate_about([0.0, 1.0, 0.0], y_rot, [0.5; 3]);
-        draw.rotate_about([0.0, 0.0, 1.0], z_rot, [0.5; 3]);
+        draw.rotate_about([0.0, 0.0, 1.0], x_rot, [0.5; 3]);
         draw.translate([0.5; 3]);
-        let frame = (draw.animation_time() * 64.0) as i64;
-        for (tube, (text, x)) in shown(event.entity.data_view().nbt()).into_iter().zip([-0.25, 0.25]).enumerate() {
-            let flicker = random(event.pos, frame, tube);
+        let height = if f == "ceiling" { 5.0 } else { 3.0 };
+        let scale = 1.0 / 20.0;
+        let seed = (e.pos[0] as u32).wrapping_mul(73856093) ^ (e.pos[1] as u32).wrapping_mul(19349663) ^ (e.pos[2] as u32).wrapping_mul(83492791);
+        for (i, (s, x)) in [(a, -4.0 / 16.0), (b, 4.0 / 16.0)].into_iter().enumerate() {
             draw.push();
             draw.translate([x, 0.0, 0.0]);
-            tube_text(draw, &text, height, bright, dark, flicker);
+            draw.scale([scale, -scale, scale]);
+            draw_tube(draw, &s, height, DYES[color].1, DYES[color].2, flicker(seed.wrapping_add(i as u32)), front);
             draw.pop();
         }
-    }
-}
-
-/// `drawTube`: the letter from the front, and the darker one of its back.
-fn tube_text(draw: &mut dyn BlockEntityDrawContext, text: &str, height: f32, bright: u32, dark: u32, flicker: f32) {
-    let text = Text::literal(text);
-    let left = (draw.text_width(&text).unwrap_or(0.0) - 0.5) / -2.0;
-    draw.scale([0.05, -0.05, 0.05]);
-    let front = mix(bright, dark, flicker / 4.0);
-    // Create mirrors the back's letters and moves both shadows north; turned round instead, the
-    // back's shadow lies the other way.
-    for (turned, color, shadow) in [(false, front, dark), (true, dark, mix(dark, 0, 0.35))] {
-        draw.push();
-        if turned {
-            draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
-        }
-        let _ = draw.text(&text, [left, -height], color, true, None);
-        draw.translate([0.0, 0.0, if turned { 1.0 / 16.0 } else { -1.0 / 16.0 }]);
-        let _ = draw.text(&text, [left + if turned { -0.5 } else { 0.5 }, -height + 0.5], shadow, true, None);
         draw.pop();
     }
 }
 
-/// `random.nextFloat()`, another one every frame.
-fn random(pos: Pos, frame: i64, tube: usize) -> f32 {
-    let mut seed = frame as u64 ^ (tube as u64) << 60;
-    for part in pos {
-        seed = (seed ^ part as u32 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        seed ^= seed >> 29;
+/// `DyeHelper.getDyeColors`.
+pub(crate) fn dye_colors(name: &str) -> (u32, u32) {
+    DYES.iter().find(|d| d.0 == name).map_or((DYES[0].1, DYES[0].2), |d| (d.1, d.2))
+}
+
+/// `random.nextFloat()` на каждый кадр.
+pub(crate) fn flicker(seed: u32) -> f32 {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static FRAME: AtomicU32 = AtomicU32::new(0x9E37_79B9);
+    let mut x = FRAME.fetch_add(0x6D2B_79F5, Ordering::Relaxed) ^ seed;
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x2C1B_3C6D);
+    x ^= x >> 12;
+    x = x.wrapping_mul(0x297A_2D39);
+    x ^= x >> 15;
+    (x >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// `Color.mixColors`.
+pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
+    let ch = |s: u32| {
+        let (x, y) = (((a >> s) & 0xFF) as f32, ((b >> s) & 0xFF) as f32);
+        ((x + (y - x) * t) as u32).min(255) << s
+    };
+    ch(16) | ch(8) | ch(0)
+}
+
+/// `NixieTubeRenderer.drawTube`.
+fn draw_tube(draw: &mut dyn mod_api::BlockEntityDrawContext, c: &str, height: f32, bright: u32, dark: u32, flicker: f32, front: bool) {
+    // `Font.drawInBatch` без стиля: прямые обычные буквы.
+    let mut style = mod_api::text::TextStyle::default();
+    style.italic = Some(false);
+    style.bold = Some(false);
+    let text = Text::literal(c).with_style(style);
+    let w = draw.text_width(&text).unwrap_or(0.0);
+    let shadow = 0.5;
+    let lit = mix(bright, dark, flicker / 4.0);
+    let put = |draw: &mut dyn mod_api::BlockEntityDrawContext, color: u32| {
+        let _ = draw.text(&text, [0.0, 0.0], color, true, None);
+    };
+    if front {
+        draw.push();
+        draw.translate([(w - shadow) / -2.0, -height, 0.0]);
+        put(draw, lit);
+        draw.push();
+        draw.translate([shadow, shadow, -1.0 / 16.0]);
+        put(draw, dark);
+        draw.pop();
+        draw.pop();
+        return;
     }
-    (seed >> 40) as f32 / (1u64 << 24) as f32
+    draw.push();
+    draw.scale([-1.0, 1.0, 1.0]);
+    draw.translate([(w - shadow) / -2.0, -height, 0.0]);
+    put(draw, dark);
+    draw.push();
+    draw.translate([-shadow, shadow, -1.0 / 16.0]);
+    put(draw, mix(dark, 0, 0.35));
+    draw.pop();
+    draw.pop();
+}
+
+/// `Direction.fromYRot`.
+pub(crate) fn horizontal_of(yaw: f32) -> IVec3 {
+    match ((yaw / 90.0 + 0.5).floor() as i32).rem_euclid(4) {
+        0 => IVec3::Z,
+        1 => IVec3::NEG_X,
+        2 => IVec3::NEG_Z,
+        _ => IVec3::X,
+    }
+}
+
+pub(crate) fn name_of(d: IVec3) -> &'static str {
+    match (d.x, d.y, d.z) {
+        (0, 0, -1) => "north",
+        (0, 0, 1) => "south",
+        (-1, 0, 0) => "west",
+        (1, 0, 0) => "east",
+        (0, 1, 0) => "up",
+        _ => "down",
+    }
+}
+
+/// `Direction.getClockWise` (вокруг вертикали).
+fn clockwise(d: IVec3) -> IVec3 {
+    IVec3::new(-d.z, 0, d.x)
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for Nixie {
+    /// `DoubleFaceAttachedBlock.getStateForPlacement` и поворот `NixieTubeBlock`.
+    fn state_for_placement(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
+        let s = level.state_string(e.state)?;
+        if !is_nixie(kinetics::block_of(&s)) {
+            return None;
+        }
+        let c = e.context;
+        let dir = crate::packager::nearest_looking(c.yaw, c.pitch, IVec3::ZERO, true)[0];
+        let (face, mut facing) = if dir.y != 0 {
+            (if dir.y > 0 { "ceiling" } else { "floor" }, horizontal_of(c.yaw))
+        } else {
+            let n = clockwise(dir).as_dvec3();
+            let (yaw, pitch) = (c.yaw.to_radians() as f64, c.pitch.to_radians() as f64);
+            let look = DVec3::new(-yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos());
+            (if look.dot(n) < 0.0 { "wall_reversed" } else { "wall" }, -dir)
+        };
+        if face != "wall" && face != "wall_reversed" {
+            facing = clockwise(facing);
+        }
+        let mut new = plotsrv::with_prop(&s, "double_face", face);
+        new = plotsrv::with_prop(&new, "facing", name_of(facing));
+        new = plotsrv::with_prop(&new, "waterlogged", if crate::fluids::placed_in_water(level, IVec3::from_array([c.pos.x, c.pos.y, c.pos.z])) { "true" } else { "false" });
+        Some(level.block_state_id(&new))
+    }
+
+    fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        let click = e.click;
+        let stack = click.stack?;
+        if stack.count() == 0 {
+            return None;
+        }
+        let level = host.player(click.player)?.entity().level(&*host)?;
+        let sneaking = crate::create::sneaking(&*host, click.player_entity_id);
+        use_item(host, level, IVec3::from_array(click.pos), stack, sneaking)
+    }
+
+    /// Пустая рука: свой текст снимается, трубка снова показывает сигнал.
+    fn use_without_item(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        let click = e.click;
+        if click.stack.is_some_and(|s| s.count() > 0) || click.hand != mod_api::Hand::Main {
+            return None;
+        }
+        if crate::create::sneaking(&*host, click.player_entity_id) {
+            return None;
+        }
+        let level = host.player(click.player)?.entity().level(&*host)?;
+        let pos = IVec3::from_array(click.pos);
+        if !is_nixie(kinetics::block_of(&transport::state_at(&*host, level, pos))) {
+            return None;
+        }
+        let t = tube_at(&*host, level, pos)?;
+        t.text.as_ref()?;
+        let strength = level.best_neighbor_signal(&*host, click.pos).unwrap_or(0);
+        save(host, level, pos, &Tube { text: None, strength });
+        Some(InteractionResult::Success)
+    }
+}
+
+pub(crate) fn register(r: &mut dyn Registrar) {
+    let all = blocks();
+    let refs: Vec<&str> = all.iter().map(String::as_str).collect();
+    let ty = r.block_entity_type("create:nixie_tube").blocks(&refs).build();
+    if let Err(e) = r.block_entity_part(&ty, Nixie) {
+        eprintln!("physblock: nixie tubes not registered: {e:?}");
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const FLOOR: &str = "create:nixie_tube[double_face=floor,facing=north,waterlogged=false]";
-
     #[test]
-    fn a_tube_shows_its_signal_or_its_two_letters() {
-        assert_eq!(shown(&data_for(None, 7)), ["0", "7"]);
-        assert_eq!(shown(&data_for(None, 15)), ["1", "5"]);
-        assert_eq!(shown(&data_for(Some(("Hello", 1)), 0)), ["l", "l"]);
-        assert_eq!(shown(&data_for(Some(("Hello", 2)), 0)), ["o", " "]);
-    }
-
-    #[test]
-    fn a_row_is_read_from_the_left_whatever_its_colours() {
-        let red = with(FLOOR, "waterlogged", "false").replace("create:", "create:red_");
-        let at = |pos: Pos| match pos {
-            [0, 0, z] if (0..3).contains(&z) => Some(if z == 1 { red.clone() } else { FLOOR.to_owned() }),
-            [0, 0, 3] => Some(with(FLOOR, "facing", "east")),
-            _ => None,
-        };
-        // Facing north, the left is south.
-        assert_eq!(row([0, 0, 1], FLOOR, at), [[0, 0, 2], [0, 0, 1], [0, 0, 0]]);
-        assert_eq!(color_of("create:red_nixie_tube").map(|c| c.0), Some("red"));
-        assert_eq!(color_of("create:pixie_tube"), None);
-    }
-
-    #[test]
-    fn colours_are_mixed_by_weight() {
-        assert_eq!(mix(0x102030, 0x304050, 0.0), 0x102030);
-        assert_eq!(mix(0x102030, 0x304050, 0.5), 0x203040);
-    }
-
-    #[test]
-    fn tubes_stand_across_the_look() {
-        assert_eq!(placed(Dir::Down, 0.0, 40.0), ("floor", Dir::West));
-        assert_eq!(placed(Dir::North, 170.0, 0.0), ("wall_reversed", Dir::South));
-        assert_eq!(placed(Dir::North, 190.0, 0.0), ("wall", Dir::South));
+    fn strings_and_colors() {
+        assert_eq!(Tube { text: None, strength: 12 }.strings(), ("1".into(), "2".into()));
+        assert_eq!(Tube { text: Some(("Привет".into(), 1)), strength: 0 }.strings(), ("и".into(), "в".into()));
+        assert_eq!(Tube { text: Some(("abc".into(), 1)), strength: 0 }.strings(), ("c".into(), " ".into()));
+        assert_eq!(color_of("create:nixie_tube"), Some(1));
+        assert_eq!(color_of("create:light_blue_nixie_tube"), Some(3));
+        assert_eq!(color_of("create:orange_nixie_tube"), None);
+        assert_eq!(blocks().len(), 16);
+        let s = "create:nixie_tube[double_face=wall,facing=east,waterlogged=false]";
+        assert_eq!(with_color(s, 14), "create:red_nixie_tube[double_face=wall,facing=east,waterlogged=false]");
     }
 }

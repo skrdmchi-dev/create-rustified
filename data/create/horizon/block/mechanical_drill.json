@@ -1,162 +1,97 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
     "hardness": 1.5,
-    "explosion_resistance": 6,
-    "requires_tool": true,
-    "map_color": 34,
-    "render_shape": "MODEL",
-    "sounds": "minecraft:andesite"
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:netherite_block"
   },
   "state_properties": {
     "facing": {
       "type": "enum",
       "values": [
-        "down",
         "up",
+        "down",
         "north",
         "south",
         "west",
         "east"
       ]
-    },
-    "waterlogged": {
-      "type": "boolean"
     }
   },
   "default_state": {
-    "facing": "north",
+    "facing": "up",
     "waterlogged": "false"
   },
   "shapes": {
-    "property": "facing",
+    "properties": [
+      "facing"
+    ],
     "values": {
       "up": [
         [
-          0,
-          0,
-          0,
-          1,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
           0.75,
-          1
+          1.0
         ]
       ],
       "down": [
         [
-          0,
+          0.0,
           0.25,
-          0,
-          1,
-          1,
-          1
+          0.0,
+          1.0,
+          1.0,
+          1.0
         ]
       ],
       "north": [
         [
-          0,
-          0,
+          0.0,
+          0.0,
           0.25,
-          1,
-          1,
-          1
+          1.0,
+          1.0,
+          1.0
         ]
       ],
       "south": [
         [
-          0,
-          0,
-          0,
-          1,
-          1,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
           0.75
         ]
       ],
       "west": [
         [
           0.25,
-          0,
-          0,
-          1,
-          1,
-          1
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
         ]
       ],
       "east": [
         [
-          0,
-          0,
-          0,
+          0.0,
+          0.0,
+          0.0,
           0.75,
-          1,
-          1
+          1.0,
+          1.0
         ]
       ]
     }
   },
-  "collision_shapes": {
-    "property": "facing",
-    "values": {
-      "up": [
-        [
-          0,
-          0,
-          0,
-          1,
-          0.75,
-          1
-        ]
-      ],
-      "down": [
-        [
-          0,
-          0.25,
-          0,
-          1,
-          1,
-          1
-        ]
-      ],
-      "north": [
-        [
-          0,
-          0,
-          0.25,
-          1,
-          1,
-          1
-        ]
-      ],
-      "south": [
-        [
-          0,
-          0,
-          0,
-          1,
-          1,
-          0.75
-        ]
-      ],
-      "west": [
-        [
-          0.25,
-          0,
-          0,
-          1,
-          1,
-          1
-        ]
-      ],
-      "east": [
-        [
-          0,
-          0,
-          0,
-          0.75,
-          1,
-          1
-        ]
-      ]
-    }
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

@@ -1,9 +1,10 @@
 {
-  "template": "minecraft:oak_trapdoor",
-  "item": true,
+  "template": "minecraft:iron_trapdoor",
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
+    "hardness": 3,
+    "explosion_resistance": 6,
+    "sounds": "minecraft:glass",
+    "map_color": 0,
     "occludes": false
   }
 }

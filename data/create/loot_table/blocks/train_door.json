@@ -2,25 +2,28 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "bonus_rolls": 0.0,
-      "condition": {
-        "type": "minecraft:survives_explosion"
-      },
+      "rolls": 1,
       "entries": [
         {
           "type": "minecraft:item",
-          "condition": {
+          "name": "create:train_door"
+        }
+      ],
+      "condition": {
+        "type": "minecraft:all_of",
+        "terms": [
+          {
+            "type": "minecraft:survives_explosion"
+          },
+          {
             "type": "minecraft:match_block",
             "blocks": "create:train_door",
             "state": {
               "half": "lower"
             }
-          },
-          "name": "create:train_door"
-        }
-      ],
-      "rolls": 1.0
+          }
+        ]
+      }
     }
-  ],
-  "random_sequence": "create:blocks/train_door"
+  ]
 }

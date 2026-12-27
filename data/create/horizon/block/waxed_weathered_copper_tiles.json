@@ -1,7 +1,3 @@
 {
-  "template": "minecraft:copper_block",
-  "item": true,
-  "properties": {
-    "requires_tool": true
-  }
+  "template": "minecraft:waxed_weathered_cut_copper"
 }

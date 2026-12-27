@@ -1,12 +1,6 @@
 {
   "values": [
-    {
-      "id": "minecraft:water",
-      "required": false
-    },
-    {
-      "id": "minecraft:lava",
-      "required": false
-    }
+    "minecraft:water",
+    "minecraft:lava"
   ]
 }

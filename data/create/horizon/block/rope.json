@@ -1,40 +1,24 @@
 {
-  "template": "minecraft:glass",
-  "item": false,
+  "template": "minecraft:heavy_core",
   "properties": {
-    "hardness": 0,
+    "hardness": 0.5,
+    "explosion_resistance": 6.0,
     "occludes": false,
-    "render_shape": "MODEL",
-    "sounds": "minecraft:brown_wool"
+    "requires_tool": false,
+    "sounds": "minecraft:white_wool"
   },
-  "state_properties": {
-    "waterlogged": {
-      "type": "boolean"
-    }
-  },
-  "default_state": {
-    "waterlogged": "false"
-  },
+  "item": false,
+  "pick_item": "create:rope_pulley",
   "shapes": {
+    "properties": [],
+    "values": {},
     "default": [
       [
         0.375,
-        0.0,
+        0,
         0.375,
         0.625,
-        1.0,
-        0.625
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0.375,
-        0.0,
-        0.375,
-        0.625,
-        1.0,
+        1,
         0.625
       ]
     ]

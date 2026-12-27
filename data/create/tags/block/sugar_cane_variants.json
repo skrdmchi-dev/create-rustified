@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "minecraft:sugar_cane",
-      "required": false
-    }
+    "minecraft:sugar_cane"
   ]
 }

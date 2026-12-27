@@ -1,64 +1,62 @@
 {
-  "template": "minecraft:iron_block",
-  "item": true,
-  "properties": {
-    "hardness": 3.0,
-    "explosion_resistance": 1200.0,
-    "sounds": "minecraft:netherite_block"
+ "template": "minecraft:stone",
+ "properties": {
+  "hardness": 5.0,
+  "explosion_resistance": 1200.0,
+  "requires_tool": true,
+  "sounds": "minecraft:netherite_block"
+ },
+ "state_properties": {
+  "axis": {
+   "type": "enum",
+   "values": [
+    "x",
+    "z"
+   ]
   },
-  "state_properties": {
-    "axis": {
-      "type": "enum",
-      "values": [
-        "x",
-        "z"
-      ]
-    },
-    "large": {
-      "type": "boolean"
-    },
-    "across": {
-      "type": "enum",
-      "values": ["single", "start", "middle", "end"]
-    },
-    "height": {
-      "type": "enum",
-      "values": ["single", "start", "middle", "end"]
-    },
-    "length": {
-      "type": "enum",
-      "values": ["single", "start", "middle", "end"]
-    }
+  "large": {
+   "type": "boolean"
   },
-  "default_state": {
-    "axis": "z",
-    "large": "false",
-    "across": "single",
-    "height": "single",
-    "length": "single"
+  "width": {
+   "type": "enum",
+   "values": [
+    "1",
+    "2",
+    "3"
+   ]
   },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
+  "col": {
+   "type": "enum",
+   "values": [
+    "0",
+    "1",
+    "2"
+   ]
   },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
+  "row": {
+   "type": "enum",
+   "values": [
+    "0",
+    "1",
+    "2"
+   ]
+  },
+  "part": {
+   "type": "enum",
+   "values": [
+    "single",
+    "start",
+    "middle",
+    "end"
+   ]
   }
+ },
+ "default_state": {
+  "axis": "x",
+  "large": "false",
+  "width": "1",
+  "col": "0",
+  "row": "0",
+  "part": "single"
+ }
 }

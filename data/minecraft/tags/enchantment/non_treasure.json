@@ -1,11 +1,12 @@
 {
+  "replace": false,
   "values": [
     {
-      "id": "create:capacity",
+      "id": "create:potato_recovery",
       "required": false
     },
     {
-      "id": "create:potato_recovery",
+      "id": "create:capacity",
       "required": false
     }
   ]

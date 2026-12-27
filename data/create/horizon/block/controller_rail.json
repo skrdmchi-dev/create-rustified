@@ -1,101 +1,39 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:rail",
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
+    "requires_tool": true,
     "occludes": false
   },
   "state_properties": {
     "backwards": {
       "type": "boolean"
     },
-    "shape": {
+    "power": {
       "type": "enum",
       "values": [
-        "ascending_east",
-        "ascending_north",
-        "ascending_south",
-        "ascending_west",
-        "east_west",
-        "north_south"
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15"
       ]
-    },
-    "waterlogged": {
-      "type": "boolean"
     }
   },
   "default_state": {
+    "shape": "north_south",
     "backwards": "false",
-    "shape": "ascending_east",
+    "power": "0",
     "waterlogged": "false"
-  },
-  "shapes": {
-    "property": "shape",
-    "values": {
-      "ascending_east": [
-        [
-          0,
-          0,
-          0,
-          1,
-          0.5,
-          1
-        ]
-      ],
-      "ascending_north": [
-        [
-          0,
-          0,
-          0,
-          1,
-          0.5,
-          1
-        ]
-      ],
-      "ascending_south": [
-        [
-          0,
-          0,
-          0,
-          1,
-          0.5,
-          1
-        ]
-      ],
-      "ascending_west": [
-        [
-          0,
-          0,
-          0,
-          1,
-          0.5,
-          1
-        ]
-      ],
-      "east_west": [
-        [
-          0,
-          0,
-          0,
-          1,
-          0.125,
-          1
-        ]
-      ],
-      "north_south": [
-        [
-          0,
-          0,
-          0,
-          1,
-          0.125,
-          1
-        ]
-      ]
-    }
-  },
-  "collision_shapes": {
-    "default": []
   }
 }

@@ -1,15 +1,11 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
-    "hardness": 0.0,
-    "explosion_resistance": 0.0,
-    "occludes": false,
-    "requires_tool": false,
-    "instrument": "HARP",
-    "map_color": 0,
+    "hardness": 0,
+    "explosion_resistance": 0,
     "sounds": "minecraft:scaffolding",
-    "skip_same_block_faces": false
+    "requires_tool": false,
+    "map_color": 0
   },
   "state_properties": {
     "axis_along_first": {
@@ -19,49 +15,25 @@
       "type": "enum",
       "values": [
         "down",
-        "east",
+        "up",
         "north",
         "south",
-        "up",
-        "west"
+        "west",
+        "east"
       ]
     },
     "type": {
       "type": "enum",
       "values": [
-        "cog",
         "pipe",
+        "cog",
         "shaft"
       ]
     }
   },
   "default_state": {
-    "axis_along_first": "false",
+    "axis_along_first": "true",
     "facing": "down",
-    "type": "cog"
-  },
-  "shapes": {
-    "default": [
-      [
-        0.25,
-        0,
-        0.25,
-        0.75,
-        0.5,
-        0.75
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0.25,
-        0,
-        0.25,
-        0.75,
-        0.5,
-        0.75
-      ]
-    ]
+    "type": "pipe"
   }
 }

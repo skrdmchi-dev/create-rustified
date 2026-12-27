@@ -1,4 +1,4 @@
 {
-  "template": "minecraft:iron_ingot",
-  "max_stack_size": 64
+  "template": "minecraft:paper",
+  "rarity": "uncommon"
 }

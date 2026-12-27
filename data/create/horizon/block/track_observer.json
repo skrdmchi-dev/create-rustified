@@ -1,10 +1,12 @@
 {
-  "template": "minecraft:gold_block",
-  "item": true,
+  "template": "minecraft:glass",
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
-    "occludes": false
+    "hardness": 3,
+    "explosion_resistance": 6,
+    "map_color": 34,
+    "sounds": "minecraft:netherite_block",
+    "occludes": false,
+    "requires_tool": true
   },
   "state_properties": {
     "powered": {
@@ -13,29 +15,5 @@
   },
   "default_state": {
     "powered": "false"
-  },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
   }
 }

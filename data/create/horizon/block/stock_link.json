@@ -1,46 +1,12 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
     "hardness": 3.0,
     "explosion_resistance": 6.0,
     "occludes": false,
     "requires_tool": true,
-    "instrument": "BELL",
-    "map_color": 47,
     "sounds": "minecraft:netherite_block",
-    "skip_same_block_faces": false
-  },
-  "state_properties": {
-    "face": {
-      "type": "enum",
-      "values": [
-        "ceiling",
-        "floor",
-        "wall"
-      ]
-    },
-    "facing": {
-      "type": "enum",
-      "values": [
-        "east",
-        "north",
-        "south",
-        "west"
-      ]
-    },
-    "powered": {
-      "type": "boolean"
-    },
-    "waterlogged": {
-      "type": "boolean"
-    }
-  },
-  "default_state": {
-    "face": "ceiling",
-    "facing": "east",
-    "powered": "false",
-    "waterlogged": "false"
+    "map_color": 47
   },
   "shapes": {
     "properties": [
@@ -48,60 +14,10 @@
       "facing"
     ],
     "values": {
-      "ceiling,east": [
-        [
-          0.0625,
-          0.6875,
-          0.0625,
-          0.9375,
-          1,
-          0.9375
-        ]
-      ],
-      "ceiling,north": [
-        [
-          0.0625,
-          0.6875,
-          0.0625,
-          0.9375,
-          1,
-          0.9375
-        ]
-      ],
-      "ceiling,south": [
-        [
-          0.0625,
-          0.6875,
-          0.0625,
-          0.9375,
-          1,
-          0.9375
-        ]
-      ],
-      "ceiling,west": [
-        [
-          0.0625,
-          0.6875,
-          0.0625,
-          0.9375,
-          1,
-          0.9375
-        ]
-      ],
-      "floor,east": [
-        [
-          0.0625,
-          0,
-          0.0625,
-          0.9375,
-          0.3125,
-          0.9375
-        ]
-      ],
       "floor,north": [
         [
           0.0625,
-          0,
+          0.0,
           0.0625,
           0.9375,
           0.3125,
@@ -111,7 +27,7 @@
       "floor,south": [
         [
           0.0625,
-          0,
+          0.0,
           0.0625,
           0.9375,
           0.3125,
@@ -121,20 +37,20 @@
       "floor,west": [
         [
           0.0625,
-          0,
+          0.0,
           0.0625,
           0.9375,
           0.3125,
           0.9375
         ]
       ],
-      "wall,east": [
+      "floor,east": [
         [
-          0,
           0.0625,
+          0.0,
           0.0625,
-          0.3125,
           0.9375,
+          0.3125,
           0.9375
         ]
       ],
@@ -145,14 +61,14 @@
           0.6875,
           0.9375,
           0.9375,
-          1
+          1.0
         ]
       ],
       "wall,south": [
         [
           0.0625,
           0.0625,
-          0,
+          0.0,
           0.9375,
           0.9375,
           0.3125
@@ -163,139 +79,91 @@
           0.6875,
           0.0625,
           0.0625,
-          1,
+          1.0,
           0.9375,
+          0.9375
+        ]
+      ],
+      "wall,east": [
+        [
+          0.0,
+          0.0625,
+          0.0625,
+          0.3125,
+          0.9375,
+          0.9375
+        ]
+      ],
+      "ceiling,north": [
+        [
+          0.0625,
+          0.6875,
+          0.0625,
+          0.9375,
+          1.0,
+          0.9375
+        ]
+      ],
+      "ceiling,south": [
+        [
+          0.0625,
+          0.6875,
+          0.0625,
+          0.9375,
+          1.0,
+          0.9375
+        ]
+      ],
+      "ceiling,west": [
+        [
+          0.0625,
+          0.6875,
+          0.0625,
+          0.9375,
+          1.0,
+          0.9375
+        ]
+      ],
+      "ceiling,east": [
+        [
+          0.0625,
+          0.6875,
+          0.0625,
+          0.9375,
+          1.0,
           0.9375
         ]
       ]
     }
   },
-  "collision_shapes": {
-    "properties": [
-      "face",
-      "facing"
-    ],
-    "values": {
-      "ceiling,east": [
-        [
-          0.0625,
-          0.6875,
-          0.0625,
-          0.9375,
-          1,
-          0.9375
-        ]
-      ],
-      "ceiling,north": [
-        [
-          0.0625,
-          0.6875,
-          0.0625,
-          0.9375,
-          1,
-          0.9375
-        ]
-      ],
-      "ceiling,south": [
-        [
-          0.0625,
-          0.6875,
-          0.0625,
-          0.9375,
-          1,
-          0.9375
-        ]
-      ],
-      "ceiling,west": [
-        [
-          0.0625,
-          0.6875,
-          0.0625,
-          0.9375,
-          1,
-          0.9375
-        ]
-      ],
-      "floor,east": [
-        [
-          0.0625,
-          0,
-          0.0625,
-          0.9375,
-          0.3125,
-          0.9375
-        ]
-      ],
-      "floor,north": [
-        [
-          0.0625,
-          0,
-          0.0625,
-          0.9375,
-          0.3125,
-          0.9375
-        ]
-      ],
-      "floor,south": [
-        [
-          0.0625,
-          0,
-          0.0625,
-          0.9375,
-          0.3125,
-          0.9375
-        ]
-      ],
-      "floor,west": [
-        [
-          0.0625,
-          0,
-          0.0625,
-          0.9375,
-          0.3125,
-          0.9375
-        ]
-      ],
-      "wall,east": [
-        [
-          0,
-          0.0625,
-          0.0625,
-          0.3125,
-          0.9375,
-          0.9375
-        ]
-      ],
-      "wall,north": [
-        [
-          0.0625,
-          0.0625,
-          0.6875,
-          0.9375,
-          0.9375,
-          1
-        ]
-      ],
-      "wall,south": [
-        [
-          0.0625,
-          0.0625,
-          0,
-          0.9375,
-          0.9375,
-          0.3125
-        ]
-      ],
-      "wall,west": [
-        [
-          0.6875,
-          0.0625,
-          0.0625,
-          1,
-          0.9375,
-          0.9375
-        ]
+  "state_properties": {
+    "face": {
+      "type": "enum",
+      "values": [
+        "floor",
+        "wall",
+        "ceiling"
       ]
+    },
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "powered": {
+      "type": "boolean"
     }
+  },
+  "default_state": {
+    "face": "floor",
+    "facing": "north",
+    "powered": "false"
+  },
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

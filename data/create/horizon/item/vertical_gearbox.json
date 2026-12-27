@@ -1,4 +1,7 @@
 {
-  "template": "minecraft:iron_ingot",
-  "max_stack_size": 64
+  "template": "minecraft:stick",
+  "block": "create:gearbox",
+  "components": {
+    "!minecraft:cooking_fuel": {}
+  }
 }

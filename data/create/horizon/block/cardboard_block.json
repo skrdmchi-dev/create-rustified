@@ -1,10 +1,10 @@
 {
   "template": "minecraft:oak_planks",
-  "item": true,
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
-    "occludes": false
+    "hardness": 0.2,
+    "explosion_resistance": 0.2,
+    "map_color": 26,
+    "sounds": "minecraft:chiseled_bookshelf"
   },
   "state_properties": {
     "axis": {
@@ -18,28 +18,10 @@
   "default_state": {
     "axis": "x"
   },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
+  "components": {
+    "minecraft:cooking_fuel": {
+      "burn_time": 4000,
+      "speed_multiplier": 1.0
+    }
   }
 }

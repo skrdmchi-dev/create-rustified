@@ -18,7 +18,7 @@
     "create:ornate_iron_window_pane",
     "create:industrial_iron_window_pane",
     "create:weathered_iron_window_pane",
-    "minecraft:glass_pane",
+    "#c:glass_panes/colorless",
     "minecraft:white_stained_glass_pane",
     "minecraft:orange_stained_glass_pane",
     "minecraft:magenta_stained_glass_pane",

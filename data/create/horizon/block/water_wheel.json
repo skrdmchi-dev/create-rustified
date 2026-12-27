@@ -1,25 +1,26 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
     "hardness": 1.5,
-    "sounds": "minecraft:stripped_spruce_wood",
-    "render_shape": "ENTITYBLOCK_ANIMATED"
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:oak_planks"
   },
   "state_properties": {
     "facing": {
       "type": "enum",
       "values": [
-        "down",
-        "up",
         "north",
+        "east",
         "south",
         "west",
-        "east"
+        "up",
+        "down"
       ]
     }
   },
   "default_state": {
-    "facing": "north"
+    "facing": "up"
   }
 }

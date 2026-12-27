@@ -1,29 +1,27 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
     "hardness": 1.5,
-    "render_shape": "MODEL",
-    "sounds": "minecraft:andesite"
-  },
-  "state_properties": {
-    "waterlogged": {
-      "type": "boolean"
-    }
-  },
-  "default_state": {
-    "waterlogged": "false"
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:stone"
   },
   "shapes": {
+    "properties": [],
+    "values": {},
     "default": [
       [
-        0,
-        0,
-        0,
-        1,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
         0.8125,
-        1
+        1.0
       ]
     ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

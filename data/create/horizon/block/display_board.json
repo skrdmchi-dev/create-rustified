@@ -1,55 +1,40 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
     "hardness": 3.0,
     "explosion_resistance": 6.0,
-    "occludes": false,
     "requires_tool": true,
-    "instrument": "BELL",
-    "map_color": 21,
+    "occludes": false,
     "sounds": "minecraft:gold_block",
-    "skip_same_block_faces": false
+    "map_color": 21
   },
   "state_properties": {
-    "down": {
-      "type": "boolean"
-    },
     "facing": {
       "type": "enum",
       "values": [
-        "east",
         "north",
         "south",
-        "west"
+        "west",
+        "east"
       ]
     },
     "up": {
       "type": "boolean"
     },
-    "waterlogged": {
+    "down": {
       "type": "boolean"
     }
   },
   "default_state": {
-    "down": "false",
-    "facing": "east",
+    "facing": "north",
     "up": "false",
-    "waterlogged": "false"
+    "down": "false"
   },
   "shapes": {
-    "property": "facing",
+    "properties": [
+      "facing"
+    ],
     "values": {
-      "east": [
-        [
-          0.1875,
-          0,
-          0,
-          0.8125,
-          1,
-          1
-        ]
-      ],
       "north": [
         [
           0,
@@ -79,52 +64,30 @@
           1,
           1
         ]
+      ],
+      "east": [
+        [
+          0.1875,
+          0,
+          0,
+          0.8125,
+          1,
+          1
+        ]
       ]
-    }
+    },
+    "default": [
+      [
+        0,
+        0,
+        0.1875,
+        1,
+        1,
+        0.8125
+      ]
+    ]
   },
-  "collision_shapes": {
-    "property": "facing",
-    "values": {
-      "east": [
-        [
-          0.1875,
-          0,
-          0,
-          0.8125,
-          1,
-          1
-        ]
-      ],
-      "north": [
-        [
-          0,
-          0,
-          0.1875,
-          1,
-          1,
-          0.8125
-        ]
-      ],
-      "south": [
-        [
-          0,
-          0,
-          0.1875,
-          1,
-          1,
-          0.8125
-        ]
-      ],
-      "west": [
-        [
-          0.1875,
-          0,
-          0,
-          0.8125,
-          1,
-          1
-        ]
-      ]
-    }
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

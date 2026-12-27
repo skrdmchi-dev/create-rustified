@@ -1,33 +1,8 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:andesite",
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
-    "occludes": false
-  },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
+    "sounds": "minecraft:oak_planks",
+    "map_color": 29,
+    "light": 0
   }
 }

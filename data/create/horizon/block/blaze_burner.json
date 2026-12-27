@@ -1,87 +1,12 @@
 {
-  "template": "minecraft:glass",
-  "shapes": {
-    "default": [
-      [
-        0.0625,
-        0,
-        0.0625,
-        0.9375,
-        0.875,
-        0.9375
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        0.25,
-        1
-      ]
-    ]
-  },
-  "collision_context_shapes": {
-    "player": {
-      "default": [
-        [
-          0.0625,
-          0,
-          0.0625,
-          0.9375,
-          0.875,
-          0.9375
-        ]
-      ]
-    },
-    "item": {
-      "default": [
-        [
-          0.0625,
-          0,
-          0.0625,
-          0.9375,
-          0.875,
-          0.9375
-        ]
-      ]
-    },
-    "living": {
-      "default": [
-        [
-          0.0625,
-          0,
-          0.0625,
-          0.9375,
-          0.875,
-          0.9375
-        ]
-      ]
-    },
-    "other": {
-      "default": [
-        [
-          0.0625,
-          0,
-          0.0625,
-          0.9375,
-          0.875,
-          0.9375
-        ]
-      ]
-    }
-  },
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
-    "hardness": 3,
-    "explosion_resistance": 6,
+    "hardness": 3.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
     "requires_tool": true,
-    "map_color": 21,
     "sounds": "minecraft:gold_block",
-    "render_shape": "MODEL"
+    "map_color": 21
   },
   "state_properties": {
     "blaze": {
@@ -106,10 +31,13 @@
   },
   "default_state": {
     "blaze": "none",
-    "facing": "north"
+    "facing": "north",
+    "waterlogged": "false"
   },
   "state_light": {
-    "property": "blaze",
+    "properties": [
+      "blaze"
+    ],
     "values": {
       "none": 0,
       "smouldering": 8,
@@ -117,5 +45,20 @@
       "kindled": 15,
       "seething": 15
     }
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0625,
+        0,
+        0.0625,
+        0.9375,
+        0.875,
+        0.9375
+      ]
+    ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

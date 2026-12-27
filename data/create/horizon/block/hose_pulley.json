@@ -1,8 +1,12 @@
 {
-  "template": "minecraft:copper_block",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
-    "occludes": false
+    "hardness": 1.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:copper_block",
+    "map_color": 15
   },
   "state_properties": {
     "facing": {
@@ -17,29 +21,5 @@
   },
   "default_state": {
     "facing": "north"
-  },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
   }
 }

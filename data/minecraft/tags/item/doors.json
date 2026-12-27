@@ -1,4 +1,5 @@
 {
+  "replace": false,
   "values": [
     "create:andesite_door",
     "create:brass_door",

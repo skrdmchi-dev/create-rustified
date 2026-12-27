@@ -1,9 +1,9 @@
 {
   "values": [
+    "create:cardboard_package_12x12",
     "create:cardboard_package_10x12",
     "create:cardboard_package_10x8",
     "create:cardboard_package_12x10",
-    "create:cardboard_package_12x12",
     "create:rare_creeper_package",
     "create:rare_darcy_package",
     "create:rare_evan_package",

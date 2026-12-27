@@ -2,7 +2,7 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "bonus_rolls": 0.0,
+      "rolls": 1,
       "condition": {
         "type": "minecraft:survives_explosion"
       },
@@ -11,8 +11,7 @@
           "type": "minecraft:item",
           "name": "create:copycat_step"
         }
-      ],
-      "rolls": 1.0
+      ]
     }
   ],
   "random_sequence": "create:blocks/copycat_step"

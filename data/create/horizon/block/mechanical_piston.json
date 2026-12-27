@@ -1,27 +1,26 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
     "hardness": 1.5,
-    "explosion_resistance": 6,
+    "explosion_resistance": 6.0,
     "occludes": false,
-    "render_shape": "MODEL",
-    "sounds": "minecraft:andesite"
+    "requires_tool": false,
+    "sounds": "minecraft:netherite_block"
   },
   "state_properties": {
+    "axis_along_first": {
+      "type": "boolean"
+    },
     "facing": {
       "type": "enum",
       "values": [
-        "down",
         "up",
+        "down",
         "north",
         "south",
         "west",
         "east"
       ]
-    },
-    "axis_along_first": {
-      "type": "boolean"
     },
     "state": {
       "type": "enum",
@@ -30,12 +29,21 @@
         "moving",
         "extended"
       ]
+    },
+    "mode": {
+      "type": "enum",
+      "values": [
+        "place",
+        "place_returned",
+        "never_place"
+      ]
     }
   },
   "default_state": {
-    "facing": "north",
-    "axis_along_first": "true",
-    "state": "retracted"
+    "axis_along_first": "false",
+    "facing": "up",
+    "state": "retracted",
+    "mode": "place"
   },
   "shapes": {
     "properties": [
@@ -43,32 +51,14 @@
       "state"
     ],
     "values": {
-      "down,moving": [
+      "up,retracted": [
         [
-          0.0,
-          0.25,
-          0.0,
-          1.0,
-          1.0,
-          1.0
-        ]
-      ],
-      "down,extended": [
-        [
-          0.0,
-          0.25,
-          0.0,
-          1.0,
-          1.0,
-          1.0
-        ],
-        [
-          0.375,
-          0.0,
-          0.375,
-          0.625,
-          0.25,
-          0.625
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
         ]
       ],
       "up,moving": [
@@ -79,6 +69,14 @@
           1.0,
           0.75,
           1.0
+        ],
+        [
+          0.375,
+          0.75,
+          0.375,
+          0.625,
+          1.0,
+          0.625
         ]
       ],
       "up,extended": [
@@ -99,6 +97,62 @@
           0.625
         ]
       ],
+      "down,retracted": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "down,moving": [
+        [
+          0.0,
+          0.25,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.375,
+          0.0,
+          0.375,
+          0.625,
+          0.25,
+          0.625
+        ]
+      ],
+      "down,extended": [
+        [
+          0.0,
+          0.25,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.375,
+          0.0,
+          0.375,
+          0.625,
+          0.25,
+          0.625
+        ]
+      ],
+      "north,retracted": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
       "north,moving": [
         [
           0.0,
@@ -107,6 +161,14 @@
           1.0,
           1.0,
           1.0
+        ],
+        [
+          0.375,
+          0.375,
+          0.0,
+          0.625,
+          0.625,
+          0.25
         ]
       ],
       "north,extended": [
@@ -127,6 +189,16 @@
           0.25
         ]
       ],
+      "south,retracted": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
       "south,moving": [
         [
           0.0,
@@ -135,6 +207,14 @@
           1.0,
           1.0,
           0.75
+        ],
+        [
+          0.375,
+          0.375,
+          0.75,
+          0.625,
+          0.625,
+          1.0
         ]
       ],
       "south,extended": [
@@ -155,6 +235,16 @@
           1.0
         ]
       ],
+      "west,retracted": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
       "west,moving": [
         [
           0.25,
@@ -163,6 +253,14 @@
           1.0,
           1.0,
           1.0
+        ],
+        [
+          0.0,
+          0.375,
+          0.375,
+          0.25,
+          0.625,
+          0.625
         ]
       ],
       "west,extended": [
@@ -183,6 +281,16 @@
           0.625
         ]
       ],
+      "east,retracted": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
       "east,moving": [
         [
           0.0,
@@ -191,6 +299,14 @@
           0.75,
           1.0,
           1.0
+        ],
+        [
+          0.75,
+          0.375,
+          0.375,
+          1.0,
+          0.625,
+          0.625
         ]
       ],
       "east,extended": [
@@ -211,16 +327,6 @@
           0.625
         ]
       ]
-    },
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
+    }
   }
 }

@@ -1,32 +1,26 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
     "hardness": 3.0,
     "explosion_resistance": 6.0,
     "occludes": false,
     "requires_tool": true,
-    "instrument": "HARP",
-    "map_color": 15,
     "sounds": "minecraft:copper_block",
-    "skip_same_block_faces": false
+    "map_color": 15
   },
   "state_properties": {
     "facing": {
       "type": "enum",
       "values": [
-        "east",
         "north",
         "south",
-        "west"
+        "west",
+        "east"
       ]
-    },
-    "waterlogged": {
-      "type": "boolean"
     }
   },
   "default_state": {
-    "facing": "east",
+    "facing": "north",
     "waterlogged": "false"
   },
   "shapes": {
@@ -49,24 +43,6 @@
       ]
     ]
   },
-  "collision_shapes": {
-    "default": [
-      [
-        0.1875,
-        0,
-        0.1875,
-        0.8125,
-        0.75,
-        0.8125
-      ],
-      [
-        0.3125,
-        0,
-        0.3125,
-        0.6875,
-        1,
-        0.6875
-      ]
-    ]
-  }
+  "item": false,
+  "pick_item": "create:copper_backtank"
 }

@@ -1,6 +1,9 @@
 {
   "values": [
     "minecraft:lava",
-    "minecraft:flowing_lava"
+    {
+      "id": "minecraft:flowing_lava",
+      "required": false
+    }
   ]
 }

@@ -1,19 +1,20 @@
 {
-  "template": "minecraft:glass",
+  "template": "minecraft:stone",
   "item": false,
+  "pick_item": "create:fluid_pipe",
   "properties": {
-    "hardness": 3.0,
+    "hardness": 1.0,
     "explosion_resistance": 6.0,
-    "sounds": "minecraft:copper_block",
-    "requires_tool": true,
     "occludes": false,
-    "map_color": 22
+    "requires_tool": false,
+    "sounds": "minecraft:copper_block",
+    "map_color": 44
   },
   "state_properties": {
     "down": {
       "type": "boolean"
     },
-    "up": {
+    "east": {
       "type": "boolean"
     },
     "north": {
@@ -22,19 +23,19 @@
     "south": {
       "type": "boolean"
     },
-    "west": {
+    "up": {
       "type": "boolean"
     },
-    "east": {
+    "west": {
       "type": "boolean"
     }
   },
   "default_state": {
     "down": "false",
-    "up": "false",
+    "east": "false",
     "north": "false",
     "south": "false",
-    "west": "false",
-    "east": "false"
+    "up": "false",
+    "west": "false"
   }
 }

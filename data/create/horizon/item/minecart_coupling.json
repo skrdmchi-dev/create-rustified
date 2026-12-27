@@ -1,4 +1,6 @@
 {
-  "template": "minecraft:iron_ingot",
-  "max_stack_size": 64
+  "template": "minecraft:stick",
+  "components": {
+    "!minecraft:cooking_fuel": {}
+  }
 }

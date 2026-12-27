@@ -1,37 +1,25 @@
 {
-  "template": "minecraft:glass",
-  "item": false,
+  "template": "minecraft:iron_chain",
   "properties": {
     "hardness": 1.5,
+    "explosion_resistance": 6.0,
     "render_shape": "ENTITYBLOCK_ANIMATED",
+    "occludes": false,
+    "requires_tool": true,
+    "map_color": 6,
     "sounds": "minecraft:andesite"
   },
-  "state_properties": {
-    "axis": {
-      "type": "enum",
-      "values": [
-        "x",
-        "y",
-        "z"
-      ]
-    },
-    "waterlogged": {
-      "type": "boolean"
-    }
-  },
-  "default_state": {
-    "axis": "y",
-    "waterlogged": "false"
-  },
   "shapes": {
-    "property": "axis",
+    "properties": [
+      "axis"
+    ],
     "values": {
       "x": [
         [
-          0,
+          0.0,
           0.25,
           0.25,
-          1,
+          1.0,
           0.75,
           0.75
         ]
@@ -39,10 +27,10 @@
       "y": [
         [
           0.25,
-          0,
+          0.0,
           0.25,
           0.75,
-          1,
+          1.0,
           0.75
         ]
       ],
@@ -50,12 +38,13 @@
         [
           0.25,
           0.25,
-          0,
+          0.0,
           0.75,
           0.75,
-          1
+          1.0
         ]
       ]
     }
-  }
+  },
+  "item": false
 }

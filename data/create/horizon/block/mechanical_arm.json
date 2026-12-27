@@ -1,31 +1,38 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
-    "occludes": false,
-    "hardness": 3.0,
+    "hardness": 1.5,
     "explosion_resistance": 6.0,
-    "requires_tool": true,
-    "instrument": "BELL",
-    "map_color": 40,
-    "sounds": "minecraft:gold_block",
-    "skip_same_block_faces": false
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:iron_block"
   },
   "state_properties": {
     "ceiling": {
       "type": "boolean"
+    },
+    "mode": {
+      "type": "enum",
+      "values": [
+        "round_robin",
+        "forced_round_robin",
+        "prefer_first"
+      ]
     }
   },
   "default_state": {
-    "ceiling": "false"
+    "ceiling": "false",
+    "mode": "round_robin"
   },
   "shapes": {
-    "property": "ceiling",
+    "properties": [
+      "ceiling"
+    ],
     "values": {
       "false": [
         [
           0.125,
-          0,
+          0.0,
           0.125,
           0.875,
           0.625,
@@ -33,19 +40,19 @@
         ],
         [
           0.1875,
-          0,
+          0.0,
           0.1875,
           0.8125,
           0.875,
           0.8125
         ],
         [
-          0,
-          0,
-          0,
-          1,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
           0.375,
-          1
+          1.0
         ]
       ],
       "true": [
@@ -54,7 +61,7 @@
           0.375,
           0.125,
           0.875,
-          1,
+          1.0,
           0.875
         ],
         [
@@ -62,75 +69,47 @@
           0.125,
           0.1875,
           0.8125,
-          1,
+          1.0,
           0.8125
         ],
         [
-          0,
+          0.0,
           0.625,
-          0,
-          1,
-          1,
-          1
+          0.0,
+          1.0,
+          1.0,
+          1.0
         ]
       ]
-    }
+    },
+    "default": [
+      [
+        0.125,
+        0.0,
+        0.125,
+        0.875,
+        0.625,
+        0.875
+      ],
+      [
+        0.1875,
+        0.0,
+        0.1875,
+        0.8125,
+        0.875,
+        0.8125
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.375,
+        1.0
+      ]
+    ]
   },
-  "collision_shapes": {
-    "property": "ceiling",
-    "values": {
-      "false": [
-        [
-          0.125,
-          0,
-          0.125,
-          0.875,
-          0.625,
-          0.875
-        ],
-        [
-          0.1875,
-          0,
-          0.1875,
-          0.8125,
-          0.875,
-          0.8125
-        ],
-        [
-          0,
-          0,
-          0,
-          1,
-          0.375,
-          1
-        ]
-      ],
-      "true": [
-        [
-          0.125,
-          0.375,
-          0.125,
-          0.875,
-          1,
-          0.875
-        ],
-        [
-          0.1875,
-          0.125,
-          0.1875,
-          0.8125,
-          1,
-          0.8125
-        ],
-        [
-          0,
-          0.625,
-          0,
-          1,
-          1,
-          1
-        ]
-      ]
-    }
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

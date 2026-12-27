@@ -1,23 +1,13 @@
 {
-  "template": "minecraft:andesite",
-  "item": true,
+  "template": "minecraft:stripped_spruce_log",
   "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "render_shape": "ENTITYBLOCK_ANIMATED",
     "occludes": false,
-    "requires_tool": true,
-    "map_color": 6,
-    "render_shape": "ENTITYBLOCK_ANIMATED"
+    "sounds": "minecraft:stone"
   },
-  "state_properties": {
-    "axis": {
-      "type": "enum",
-      "values": [
-        "x",
-        "y",
-        "z"
-      ]
-    }
-  },
-  "default_state": {
-    "axis": "y"
+  "components": {
+    "!minecraft:cooking_fuel": {}
   }
 }

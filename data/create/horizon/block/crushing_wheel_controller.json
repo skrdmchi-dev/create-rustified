@@ -1,10 +1,12 @@
 {
-  "template": "minecraft:glass",
-  "item": false,
+  "template": "minecraft:structure_void",
   "properties": {
+    "hardness": -1.0,
+    "explosion_resistance": 3600000.0,
+    "render_shape": "INVISIBLE",
     "occludes": false,
-    "map_color": 11,
-    "render_shape": "INVISIBLE"
+    "requires_tool": false,
+    "push_reaction": "IMMOVEABLE"
   },
   "state_properties": {
     "facing": {
@@ -23,157 +25,13 @@
     }
   },
   "default_state": {
-    "facing": "north",
+    "facing": "down",
     "valid": "false"
   },
-  "collision_shapes": {
-    "property": "facing",
-    "values": {
-      "down": [
-        [
-          0,
-          0,
-          0,
-          1,
-          0.8125,
-          1
-        ]
-      ],
-      "up": [
-        [
-          0,
-          0.1875,
-          0,
-          1,
-          1,
-          1
-        ]
-      ],
-      "north": [
-        [
-          0,
-          0,
-          0,
-          1,
-          1,
-          0.8125
-        ]
-      ],
-      "south": [
-        [
-          0,
-          0,
-          0.1875,
-          1,
-          1,
-          1
-        ]
-      ],
-      "west": [
-        [
-          0,
-          0,
-          0,
-          0.8125,
-          1,
-          1
-        ]
-      ],
-      "east": [
-        [
-          0.1875,
-          0,
-          0,
-          1,
-          1,
-          1
-        ]
-      ]
-    }
+  "shapes": {
+    "default": []
   },
-  "collision_context_shapes": {
-    "item": {
-      "properties": [
-        "facing",
-        "valid"
-      ],
-      "values": {
-        "down,false": [
-          [
-            0,
-            0,
-            0,
-            1,
-            0.8125,
-            1
-          ]
-        ],
-        "down,true": [],
-        "up,false": [
-          [
-            0,
-            0.1875,
-            0,
-            1,
-            1,
-            1
-          ]
-        ],
-        "up,true": [
-          [
-            0,
-            0.1875,
-            0,
-            1,
-            1,
-            1
-          ]
-        ],
-        "north,false": [
-          [
-            0,
-            0,
-            0,
-            1,
-            1,
-            0.8125
-          ]
-        ],
-        "north,true": [],
-        "south,false": [
-          [
-            0,
-            0,
-            0.1875,
-            1,
-            1,
-            1
-          ]
-        ],
-        "south,true": [],
-        "west,false": [
-          [
-            0,
-            0,
-            0,
-            0.8125,
-            1,
-            1
-          ]
-        ],
-        "west,true": [],
-        "east,false": [
-          [
-            0.1875,
-            0,
-            0,
-            1,
-            1,
-            1
-          ]
-        ],
-        "east,true": []
-      }
-    }
+  "collision_shapes": {
+    "default": []
   }
 }

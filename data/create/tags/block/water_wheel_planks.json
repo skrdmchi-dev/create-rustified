@@ -1,9 +1,6 @@
 {
   "values": [
-    {
-      "id": "#minecraft:planks",
-      "required": false
-    },
+    "#minecraft:planks",
     {
       "id": "aether:skyroot_planks",
       "required": false

@@ -1,13 +1,11 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
     "hardness": 1.5,
-    "explosion_resistance": 6,
-    "requires_tool": true,
+    "explosion_resistance": 6.0,
     "occludes": false,
-    "render_shape": "MODEL",
-    "sounds": "minecraft:andesite"
+    "requires_tool": false,
+    "sounds": "minecraft:netherite_block"
   },
   "state_properties": {
     "axis": {
@@ -16,9 +14,18 @@
         "x",
         "z"
       ]
+    },
+    "mode": {
+      "type": "enum",
+      "values": [
+        "place",
+        "place_returned",
+        "never_place"
+      ]
     }
   },
   "default_state": {
-    "axis": "x"
+    "axis": "x",
+    "mode": "place"
   }
 }

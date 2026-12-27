@@ -1,19 +1,54 @@
 {
-  "template": "minecraft:iron_door",
-  "item": true,
+  "template": "minecraft:glass",
   "properties": {
     "hardness": 3.0,
     "explosion_resistance": 6.0,
-    "occludes": false,
     "requires_tool": true,
-    "sounds": "minecraft:glass"
+    "occludes": false,
+    "map_color": 0,
+    "sounds": "minecraft:glass",
+    "push_reaction": "POPPED"
   },
   "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "east",
+        "south",
+        "west",
+        "north"
+      ]
+    },
+    "half": {
+      "type": "enum",
+      "values": [
+        "lower",
+        "upper"
+      ]
+    },
+    "hinge": {
+      "type": "enum",
+      "values": [
+        "left",
+        "right"
+      ]
+    },
+    "open": {
+      "type": "boolean"
+    },
+    "powered": {
+      "type": "boolean"
+    },
     "visible": {
       "type": "boolean"
     }
   },
   "default_state": {
+    "facing": "north",
+    "half": "lower",
+    "hinge": "left",
+    "open": "false",
+    "powered": "false",
     "visible": "true"
   },
   "shapes": {
@@ -24,91 +59,91 @@
       "visible"
     ],
     "values": {
-      "north,left,false,false": [
+      "east,left,false,false": [
         [
+          0.0,
+          0,
           -0.8125,
+          0.1875,
+          1,
+          0.1875
+        ]
+      ],
+      "east,left,false,true": [
+        [
+          0.0,
+          0,
+          0.0,
+          0.1875,
+          1,
+          1.0
+        ]
+      ],
+      "east,left,true,false": [
+        [
+          0.0,
+          0,
+          -0.8125,
+          0.1875,
+          1,
+          0.1875
+        ]
+      ],
+      "east,left,true,true": [
+        [
+          0.0,
+          0,
+          -0.8125,
+          0.1875,
+          1,
+          0.1875
+        ]
+      ],
+      "east,right,false,false": [
+        [
+          0.0,
           0,
           0.8125,
           0.1875,
           1,
-          1
+          1.8125
         ]
       ],
-      "north,left,false,true": [
+      "east,right,false,true": [
         [
+          0.0,
           0,
-          0,
-          0.8125,
+          0.0,
+          0.1875,
           1,
-          1,
-          1
+          1.0
         ]
       ],
-      "north,left,true,false": [
+      "east,right,true,false": [
         [
-          -0.8125,
+          0.0,
           0,
           0.8125,
           0.1875,
           1,
-          1
+          1.8125
         ]
       ],
-      "north,left,true,true": [
+      "east,right,true,true": [
         [
-          -0.8125,
+          0.0,
           0,
           0.8125,
           0.1875,
           1,
-          1
-        ]
-      ],
-      "north,right,false,false": [
-        [
-          0.8125,
-          0,
-          0.8125,
-          1.8125,
-          1,
-          1
-        ]
-      ],
-      "north,right,false,true": [
-        [
-          0,
-          0,
-          0.8125,
-          1,
-          1,
-          1
-        ]
-      ],
-      "north,right,true,false": [
-        [
-          0.8125,
-          0,
-          0.8125,
-          1.8125,
-          1,
-          1
-        ]
-      ],
-      "north,right,true,true": [
-        [
-          0.8125,
-          0,
-          0.8125,
-          1.8125,
-          1,
-          1
+          1.8125
         ]
       ],
       "south,left,false,false": [
         [
           0.8125,
           0,
-          0,
+          0.0,
           1.8125,
           1,
           0.1875
@@ -116,10 +151,10 @@
       ],
       "south,left,false,true": [
         [
+          0.0,
           0,
-          0,
-          0,
-          1,
+          0.0,
+          1.0,
           1,
           0.1875
         ]
@@ -128,7 +163,7 @@
         [
           0.8125,
           0,
-          0,
+          0.0,
           1.8125,
           1,
           0.1875
@@ -138,7 +173,7 @@
         [
           0.8125,
           0,
-          0,
+          0.0,
           1.8125,
           1,
           0.1875
@@ -148,7 +183,7 @@
         [
           -0.8125,
           0,
-          0,
+          0.0,
           0.1875,
           1,
           0.1875
@@ -156,10 +191,10 @@
       ],
       "south,right,false,true": [
         [
+          0.0,
           0,
-          0,
-          0,
-          1,
+          0.0,
+          1.0,
           1,
           0.1875
         ]
@@ -168,7 +203,7 @@
         [
           -0.8125,
           0,
-          0,
+          0.0,
           0.1875,
           1,
           0.1875
@@ -178,7 +213,7 @@
         [
           -0.8125,
           0,
-          0,
+          0.0,
           0.1875,
           1,
           0.1875
@@ -189,7 +224,7 @@
           0.8125,
           0,
           0.8125,
-          1,
+          1.0,
           1,
           1.8125
         ]
@@ -198,10 +233,10 @@
         [
           0.8125,
           0,
-          0,
+          0.0,
+          1.0,
           1,
-          1,
-          1
+          1.0
         ]
       ],
       "west,left,true,false": [
@@ -209,7 +244,7 @@
           0.8125,
           0,
           0.8125,
-          1,
+          1.0,
           1,
           1.8125
         ]
@@ -219,7 +254,7 @@
           0.8125,
           0,
           0.8125,
-          1,
+          1.0,
           1,
           1.8125
         ]
@@ -229,7 +264,7 @@
           0.8125,
           0,
           -0.8125,
-          1,
+          1.0,
           1,
           0.1875
         ]
@@ -238,10 +273,10 @@
         [
           0.8125,
           0,
-          0,
+          0.0,
+          1.0,
           1,
-          1,
-          1
+          1.0
         ]
       ],
       "west,right,true,false": [
@@ -249,7 +284,7 @@
           0.8125,
           0,
           -0.8125,
-          1,
+          1.0,
           1,
           0.1875
         ]
@@ -259,101 +294,11 @@
           0.8125,
           0,
           -0.8125,
-          1,
-          1,
-          0.1875
-        ]
-      ],
-      "east,left,false,false": [
-        [
-          0,
-          0,
-          -0.8125,
-          0.1875,
+          1.0,
           1,
           0.1875
         ]
       ],
-      "east,left,false,true": [
-        [
-          0,
-          0,
-          0,
-          0.1875,
-          1,
-          1
-        ]
-      ],
-      "east,left,true,false": [
-        [
-          0,
-          0,
-          -0.8125,
-          0.1875,
-          1,
-          0.1875
-        ]
-      ],
-      "east,left,true,true": [
-        [
-          0,
-          0,
-          -0.8125,
-          0.1875,
-          1,
-          0.1875
-        ]
-      ],
-      "east,right,false,false": [
-        [
-          0,
-          0,
-          0.8125,
-          0.1875,
-          1,
-          1.8125
-        ]
-      ],
-      "east,right,false,true": [
-        [
-          0,
-          0,
-          0,
-          0.1875,
-          1,
-          1
-        ]
-      ],
-      "east,right,true,false": [
-        [
-          0,
-          0,
-          0.8125,
-          0.1875,
-          1,
-          1.8125
-        ]
-      ],
-      "east,right,true,true": [
-        [
-          0,
-          0,
-          0.8125,
-          0.1875,
-          1,
-          1.8125
-        ]
-      ]
-    }
-  },
-  "collision_shapes": {
-    "properties": [
-      "facing",
-      "hinge",
-      "open",
-      "visible"
-    ],
-    "values": {
       "north,left,false,false": [
         [
           -0.8125,
@@ -361,17 +306,17 @@
           0.8125,
           0.1875,
           1,
-          1
+          1.0
         ]
       ],
       "north,left,false,true": [
         [
-          0,
+          0.0,
           0,
           0.8125,
+          1.0,
           1,
-          1,
-          1
+          1.0
         ]
       ],
       "north,left,true,false": [
@@ -381,7 +326,7 @@
           0.8125,
           0.1875,
           1,
-          1
+          1.0
         ]
       ],
       "north,left,true,true": [
@@ -391,7 +336,7 @@
           0.8125,
           0.1875,
           1,
-          1
+          1.0
         ]
       ],
       "north,right,false,false": [
@@ -401,17 +346,17 @@
           0.8125,
           1.8125,
           1,
-          1
+          1.0
         ]
       ],
       "north,right,false,true": [
         [
-          0,
+          0.0,
           0,
           0.8125,
+          1.0,
           1,
-          1,
-          1
+          1.0
         ]
       ],
       "north,right,true,false": [
@@ -421,7 +366,7 @@
           0.8125,
           1.8125,
           1,
-          1
+          1.0
         ]
       ],
       "north,right,true,true": [
@@ -431,247 +376,7 @@
           0.8125,
           1.8125,
           1,
-          1
-        ]
-      ],
-      "south,left,false,false": [
-        [
-          0.8125,
-          0,
-          0,
-          1.8125,
-          1,
-          0.1875
-        ]
-      ],
-      "south,left,false,true": [
-        [
-          0,
-          0,
-          0,
-          1,
-          1,
-          0.1875
-        ]
-      ],
-      "south,left,true,false": [
-        [
-          0.8125,
-          0,
-          0,
-          1.8125,
-          1,
-          0.1875
-        ]
-      ],
-      "south,left,true,true": [
-        [
-          0.8125,
-          0,
-          0,
-          1.8125,
-          1,
-          0.1875
-        ]
-      ],
-      "south,right,false,false": [
-        [
-          -0.8125,
-          0,
-          0,
-          0.1875,
-          1,
-          0.1875
-        ]
-      ],
-      "south,right,false,true": [
-        [
-          0,
-          0,
-          0,
-          1,
-          1,
-          0.1875
-        ]
-      ],
-      "south,right,true,false": [
-        [
-          -0.8125,
-          0,
-          0,
-          0.1875,
-          1,
-          0.1875
-        ]
-      ],
-      "south,right,true,true": [
-        [
-          -0.8125,
-          0,
-          0,
-          0.1875,
-          1,
-          0.1875
-        ]
-      ],
-      "west,left,false,false": [
-        [
-          0.8125,
-          0,
-          0.8125,
-          1,
-          1,
-          1.8125
-        ]
-      ],
-      "west,left,false,true": [
-        [
-          0.8125,
-          0,
-          0,
-          1,
-          1,
-          1
-        ]
-      ],
-      "west,left,true,false": [
-        [
-          0.8125,
-          0,
-          0.8125,
-          1,
-          1,
-          1.8125
-        ]
-      ],
-      "west,left,true,true": [
-        [
-          0.8125,
-          0,
-          0.8125,
-          1,
-          1,
-          1.8125
-        ]
-      ],
-      "west,right,false,false": [
-        [
-          0.8125,
-          0,
-          -0.8125,
-          1,
-          1,
-          0.1875
-        ]
-      ],
-      "west,right,false,true": [
-        [
-          0.8125,
-          0,
-          0,
-          1,
-          1,
-          1
-        ]
-      ],
-      "west,right,true,false": [
-        [
-          0.8125,
-          0,
-          -0.8125,
-          1,
-          1,
-          0.1875
-        ]
-      ],
-      "west,right,true,true": [
-        [
-          0.8125,
-          0,
-          -0.8125,
-          1,
-          1,
-          0.1875
-        ]
-      ],
-      "east,left,false,false": [
-        [
-          0,
-          0,
-          -0.8125,
-          0.1875,
-          1,
-          0.1875
-        ]
-      ],
-      "east,left,false,true": [
-        [
-          0,
-          0,
-          0,
-          0.1875,
-          1,
-          1
-        ]
-      ],
-      "east,left,true,false": [
-        [
-          0,
-          0,
-          -0.8125,
-          0.1875,
-          1,
-          0.1875
-        ]
-      ],
-      "east,left,true,true": [
-        [
-          0,
-          0,
-          -0.8125,
-          0.1875,
-          1,
-          0.1875
-        ]
-      ],
-      "east,right,false,false": [
-        [
-          0,
-          0,
-          0.8125,
-          0.1875,
-          1,
-          1.8125
-        ]
-      ],
-      "east,right,false,true": [
-        [
-          0,
-          0,
-          0,
-          0.1875,
-          1,
-          1
-        ]
-      ],
-      "east,right,true,false": [
-        [
-          0,
-          0,
-          0.8125,
-          0.1875,
-          1,
-          1.8125
-        ]
-      ],
-      "east,right,true,true": [
-        [
-          0,
-          0,
-          0.8125,
-          0.1875,
-          1,
-          1.8125
+          1.0
         ]
       ]
     }

@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "minecraft:barrel",
-      "required": false
-    }
+    "minecraft:barrel"
   ]
 }

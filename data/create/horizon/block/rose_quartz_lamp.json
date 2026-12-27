@@ -1,10 +1,11 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
-    "occludes": false
+    "hardness": 0.3,
+    "explosion_resistance": 0.3,
+    "requires_tool": false,
+    "map_color": 42,
+    "sounds": "minecraft:glass"
   },
   "state_properties": {
     "activate": {
@@ -22,28 +23,13 @@
     "powered": "false",
     "powering": "false"
   },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
+  "state_light": {
+    "properties": [
+      "powering"
+    ],
+    "values": {
+      "true": 15,
+      "false": 0
+    }
   }
 }

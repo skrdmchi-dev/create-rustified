@@ -1,25 +1,20 @@
 {
-  "template": "minecraft:andesite",
-  "item": true,
+  "template": "minecraft:quartz_pillar",
   "properties": {
+    "hardness": 1.25,
+    "explosion_resistance": 6,
+    "map_color": 25,
+    "sounds": "minecraft:deepslate",
     "requires_tool": true
   },
   "state_properties": {
-    "axis": {
-      "type": "enum",
-      "values": [
-        "x",
-        "y",
-        "z"
-      ]
-    },
-    "east": {
-      "type": "boolean"
-    },
     "north": {
       "type": "boolean"
     },
     "south": {
+      "type": "boolean"
+    },
+    "east": {
       "type": "boolean"
     },
     "west": {
@@ -27,10 +22,9 @@
     }
   },
   "default_state": {
-    "axis": "y",
-    "east": "false",
     "north": "false",
     "south": "false",
+    "east": "false",
     "west": "false"
   }
 }

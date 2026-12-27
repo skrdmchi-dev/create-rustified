@@ -1,61 +1,73 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stripped_spruce_log",
   "properties": {
     "hardness": 1.5,
+    "explosion_resistance": 6.0,
     "render_shape": "ENTITYBLOCK_ANIMATED",
-    "sounds": "minecraft:stripped_spruce_wood"
-  },
-  "state_properties": {
-    "axis": {
-      "type": "enum",
-      "values": [
-        "x",
-        "y",
-        "z"
-      ]
-    },
-    "waterlogged": {
-      "type": "boolean"
-    }
-  },
-  "default_state": {
-    "axis": "y",
-    "waterlogged": "false"
+    "occludes": false
   },
   "shapes": {
-    "property": "axis",
+    "properties": [
+      "axis"
+    ],
     "values": {
       "x": [
         [
+          0.0,
           0.375,
-          0,
-          0,
+          0.375,
+          1.0,
           0.625,
-          1,
-          1
+          0.625
+        ],
+        [
+          0.375,
+          0.125,
+          0.125,
+          0.625,
+          0.875,
+          0.875
         ]
       ],
       "y": [
         [
-          0,
           0.375,
-          0,
-          1,
+          0.0,
+          0.375,
           0.625,
-          1
+          1.0,
+          0.625
+        ],
+        [
+          0.125,
+          0.375,
+          0.125,
+          0.875,
+          0.625,
+          0.875
         ]
       ],
       "z": [
         [
-          0,
-          0,
           0.375,
-          1,
-          1,
+          0.375,
+          0.0,
+          0.625,
+          0.625,
+          1.0
+        ],
+        [
+          0.125,
+          0.125,
+          0.375,
+          0.875,
+          0.875,
           0.625
         ]
       ]
     }
+  },
+  "components": {
+    "!minecraft:cooking_fuel": {}
   }
 }

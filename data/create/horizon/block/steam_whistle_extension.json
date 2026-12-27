@@ -4,12 +4,10 @@
   "properties": {
     "hardness": 3.0,
     "explosion_resistance": 6.0,
+    "map_color": 30,
     "occludes": false,
     "requires_tool": true,
-    "instrument": "HARP",
-    "map_color": 30,
-    "sounds": "minecraft:copper_block",
-    "skip_same_block_faces": false
+    "sounds": "minecraft:copper_block"
   },
   "state_properties": {
     "shape": {
@@ -35,100 +33,110 @@
   },
   "shapes": {
     "properties": [
-      "shape",
-      "size"
+      "size",
+      "shape"
     ],
     "values": {
-      "single,small": [
+      "small,single": [
         [
           0.25,
-          0,
+          0.0,
           0.25,
           0.75,
           0.625,
           0.75
         ]
       ],
-      "single,medium": [
-        [
-          0.1875,
-          0,
-          0.1875,
-          0.8125,
-          0.625,
-          0.8125
-        ]
-      ],
-      "single,large": [
-        [
-          0.125,
-          0,
-          0.125,
-          0.875,
-          0.625,
-          0.875
-        ]
-      ],
-      "double,small": [
+      "small,double": [
         [
           0.25,
-          0,
+          0.0,
           0.25,
           0.75,
           1.125,
           0.75
         ]
       ],
-      "double,medium": [
-        [
-          0.1875,
-          0,
-          0.1875,
-          0.8125,
-          1.125,
-          0.8125
-        ]
-      ],
-      "double,large": [
-        [
-          0.125,
-          0,
-          0.125,
-          0.875,
-          1.125,
-          0.875
-        ]
-      ],
-      "double_connected,small": [
+      "small,double_connected": [
         [
           0.25,
-          0,
+          0.0,
           0.25,
           0.75,
           1.0,
           0.75
         ]
       ],
-      "double_connected,medium": [
+      "medium,single": [
         [
           0.1875,
-          0,
+          0.0,
+          0.1875,
+          0.8125,
+          0.625,
+          0.8125
+        ]
+      ],
+      "medium,double": [
+        [
+          0.1875,
+          0.0,
+          0.1875,
+          0.8125,
+          1.125,
+          0.8125
+        ]
+      ],
+      "medium,double_connected": [
+        [
+          0.1875,
+          0.0,
           0.1875,
           0.8125,
           1.0,
           0.8125
         ]
       ],
-      "double_connected,large": [
+      "large,single": [
         [
           0.125,
-          0,
+          0.0,
+          0.125,
+          0.875,
+          0.625,
+          0.875
+        ]
+      ],
+      "large,double": [
+        [
+          0.125,
+          0.0,
+          0.125,
+          0.875,
+          1.125,
+          0.875
+        ]
+      ],
+      "large,double_connected": [
+        [
+          0.125,
+          0.0,
           0.125,
           0.875,
           1.0,
           0.875
         ]
       ]
-    }
+    },
+    "default": [
+      [
+        0.1875,
+        0.0,
+        0.1875,
+        0.8125,
+        0.625,
+        0.8125
+      ]
+    ]
   }
 }

@@ -1,9 +1,10 @@
 {
   "template": "minecraft:ladder",
-  "item": true,
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
-    "occludes": false
+    "sounds": "minecraft:copper_block",
+    "map_color": 15
+  },
+  "components": {
+    "!minecraft:cooking_fuel": {}
   }
 }

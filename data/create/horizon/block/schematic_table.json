@@ -1,60 +1,46 @@
 {
   "template": "minecraft:glass",
-  "item": true,
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
-    "occludes": false
+    "hardness": 2.5,
+    "explosion_resistance": 2.5,
+    "map_color": 34,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:lectern"
   },
   "state_properties": {
     "facing": {
       "type": "enum",
       "values": [
-        "east",
         "north",
         "south",
+        "east",
         "west"
       ]
     }
   },
   "default_state": {
-    "facing": "east"
+    "facing": "north"
   },
   "shapes": {
-    "property": "facing",
+    "properties": [
+      "facing"
+    ],
     "values": {
-      "east": [
-        [
-          0.25,
-          0,
-          0.25,
-          0.75,
-          0.75,
-          0.75
-        ],
-        [
-          0.125,
-          0.6875,
-          0,
-          0.875,
-          0.875,
-          1
-        ]
-      ],
       "north": [
         [
           0.25,
-          0,
+          0.0,
           0.25,
           0.75,
           0.75,
           0.75
         ],
         [
-          0,
+          0.0,
           0.6875,
           0.125,
-          1,
+          1.0,
           0.875,
           0.875
         ]
@@ -62,25 +48,43 @@
       "south": [
         [
           0.25,
-          0,
+          0.0,
           0.25,
           0.75,
           0.75,
           0.75
         ],
         [
-          0,
+          0.0,
           0.6875,
           0.125,
-          1,
+          1.0,
           0.875,
           0.875
+        ]
+      ],
+      "east": [
+        [
+          0.25,
+          0.0,
+          0.25,
+          0.75,
+          0.75,
+          0.75
+        ],
+        [
+          0.125,
+          0.6875,
+          0.0,
+          0.875,
+          0.875,
+          1.0
         ]
       ],
       "west": [
         [
           0.25,
-          0,
+          0.0,
           0.25,
           0.75,
           0.75,
@@ -89,10 +93,10 @@
         [
           0.125,
           0.6875,
-          0,
+          0.0,
           0.875,
           0.875,
-          1
+          1.0
         ]
       ]
     }
@@ -101,7 +105,7 @@
     "default": [
       [
         0.25,
-        0,
+        0.0,
         0.25,
         0.75,
         0.125,

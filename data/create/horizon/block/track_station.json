@@ -1,29 +1,37 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
-    "hardness": 3.0,
-    "explosion_resistance": 6.0,
-    "occludes": false,
-    "requires_tool": true,
-    "instrument": "BELL",
+    "hardness": 3,
+    "explosion_resistance": 6,
     "map_color": 34,
     "sounds": "minecraft:netherite_block",
-    "skip_same_block_faces": false
+    "occludes": false,
+    "requires_tool": true
+  },
+  "state_properties": {
+    "assembling": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "waterlogged": "false",
+    "assembling": "false"
   },
   "shapes": {
+    "properties": [],
+    "values": {},
     "default": [
       [
-        0,
-        0,
-        0,
-        1,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
         0.125,
-        1
+        1.0
       ],
       [
         0.0625,
-        0,
+        0.0,
         0.0625,
         0.9375,
         0.8125,
@@ -32,23 +40,28 @@
     ]
   },
   "collision_shapes": {
+    "properties": [],
+    "values": {},
     "default": [
       [
-        0,
-        0,
-        0,
-        1,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
         0.125,
-        1
+        1.0
       ],
       [
         0.0625,
-        0,
+        0.0,
         0.0625,
         0.9375,
         0.8125,
         0.9375
       ]
     ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

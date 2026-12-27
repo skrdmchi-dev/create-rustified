@@ -1,16 +1,14 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:activator_rail",
   "properties": {
     "hardness": 1.5,
     "explosion_resistance": 6.0,
-    "occludes": false
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:stone"
   },
   "state_properties": {
     "backwards": {
-      "type": "boolean"
-    },
-    "powered": {
       "type": "boolean"
     },
     "rail_type": {
@@ -23,27 +21,54 @@
         "regular"
       ]
     },
-    "shape": {
+    "mode": {
       "type": "enum",
       "values": [
-        "east_west",
-        "north_south"
+        "rotate",
+        "rotate_paused",
+        "rotation_locked"
       ]
-    },
-    "waterlogged": {
-      "type": "boolean"
     }
   },
   "default_state": {
     "backwards": "false",
+    "rail_type": "powered_rail",
+    "mode": "rotate",
+    "shape": "north_south",
     "powered": "false",
-    "rail_type": "activator_rail",
-    "shape": "east_west",
     "waterlogged": "false"
   },
   "shapes": {
-    "property": "shape",
+    "properties": [
+      "shape"
+    ],
     "values": {
+      "north_south": [
+        [
+          0,
+          0.75,
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0.0625,
+          0.125,
+          0.875,
+          0.9375
+        ],
+        [
+          0.875,
+          0,
+          0.0625,
+          1,
+          0.875,
+          0.9375
+        ]
+      ],
       "east_west": [
         [
           0,
@@ -56,55 +81,313 @@
         [
           0.0625,
           0,
-          -0.125,
+          0,
           0.9375,
           0.875,
-          1.125
-        ]
-      ],
-      "north_south": [
-        [
-          0,
-          0.75,
-          0,
-          1,
-          1,
-          1
+          0.125
         ],
         [
-          -0.125,
-          0,
           0.0625,
-          1.125,
+          0,
           0.875,
-          0.9375
+          0.9375,
+          0.875,
+          1
         ]
       ]
-    }
+    },
+    "default": [
+      [
+        0,
+        0.75,
+        0,
+        1,
+        1,
+        1
+      ],
+      [
+        0,
+        0,
+        0.0625,
+        0.125,
+        0.875,
+        0.9375
+      ],
+      [
+        0.875,
+        0,
+        0.0625,
+        1,
+        0.875,
+        0.9375
+      ]
+    ]
   },
   "collision_shapes": {
-    "property": "shape",
-    "values": {
-      "east_west": [
+    "properties": [],
+    "values": {},
+    "default": []
+  },
+  "collision_context_shapes": {
+    "player": {
+      "properties": [
+        "shape"
+      ],
+      "values": {
+        "north_south": [
+          [
+            0,
+            0.75,
+            0,
+            1,
+            1,
+            1
+          ],
+          [
+            0,
+            0,
+            0.0625,
+            0.125,
+            0.875,
+            0.9375
+          ],
+          [
+            0.875,
+            0,
+            0.0625,
+            1,
+            0.875,
+            0.9375
+          ]
+        ],
+        "east_west": [
+          [
+            0,
+            0.75,
+            0,
+            1,
+            1,
+            1
+          ],
+          [
+            0.0625,
+            0,
+            0,
+            0.9375,
+            0.875,
+            0.125
+          ],
+          [
+            0.0625,
+            0,
+            0.875,
+            0.9375,
+            0.875,
+            1
+          ]
+        ]
+      },
+      "default": [
         [
-          0.0625,
           0,
+          0.75,
           0,
-          0.9375,
+          1,
           1,
           1
-        ]
-      ],
-      "north_south": [
+        ],
         [
           0,
           0,
           0.0625,
+          0.125,
+          0.875,
+          0.9375
+        ],
+        [
+          0.875,
+          0,
+          0.0625,
           1,
-          1,
+          0.875,
           0.9375
         ]
       ]
+    },
+    "living": {
+      "properties": [
+        "shape"
+      ],
+      "values": {
+        "north_south": [
+          [
+            0,
+            0.75,
+            0,
+            1,
+            1,
+            1
+          ],
+          [
+            0,
+            0,
+            0.0625,
+            0.125,
+            0.875,
+            0.9375
+          ],
+          [
+            0.875,
+            0,
+            0.0625,
+            1,
+            0.875,
+            0.9375
+          ]
+        ],
+        "east_west": [
+          [
+            0,
+            0.75,
+            0,
+            1,
+            1,
+            1
+          ],
+          [
+            0.0625,
+            0,
+            0,
+            0.9375,
+            0.875,
+            0.125
+          ],
+          [
+            0.0625,
+            0,
+            0.875,
+            0.9375,
+            0.875,
+            1
+          ]
+        ]
+      },
+      "default": [
+        [
+          0,
+          0.75,
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0.0625,
+          0.125,
+          0.875,
+          0.9375
+        ],
+        [
+          0.875,
+          0,
+          0.0625,
+          1,
+          0.875,
+          0.9375
+        ]
+      ]
+    },
+    "item": {
+      "properties": [
+        "shape"
+      ],
+      "values": {
+        "north_south": [
+          [
+            0,
+            0.75,
+            0,
+            1,
+            1,
+            1
+          ],
+          [
+            0,
+            0,
+            0.0625,
+            0.125,
+            0.875,
+            0.9375
+          ],
+          [
+            0.875,
+            0,
+            0.0625,
+            1,
+            0.875,
+            0.9375
+          ]
+        ],
+        "east_west": [
+          [
+            0,
+            0.75,
+            0,
+            1,
+            1,
+            1
+          ],
+          [
+            0.0625,
+            0,
+            0,
+            0.9375,
+            0.875,
+            0.125
+          ],
+          [
+            0.0625,
+            0,
+            0.875,
+            0.9375,
+            0.875,
+            1
+          ]
+        ]
+      },
+      "default": [
+        [
+          0,
+          0.75,
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0.0625,
+          0.125,
+          0.875,
+          0.9375
+        ],
+        [
+          0.875,
+          0,
+          0.0625,
+          1,
+          0.875,
+          0.9375
+        ]
+      ]
+    },
+    "other": {
+      "properties": [],
+      "values": {},
+      "default": []
     }
   }
 }

@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "minecraft:fire",
-      "required": false
-    }
+    "minecraft:fire"
   ]
 }

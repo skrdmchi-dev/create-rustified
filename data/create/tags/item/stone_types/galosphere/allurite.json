@@ -9,6 +9,10 @@
       "required": false
     },
     {
+      "id": "galosphere:allurite_slab",
+      "required": false
+    },
+    {
       "id": "galosphere:smooth_allurite",
       "required": false
     },
@@ -17,11 +21,19 @@
       "required": false
     },
     {
+      "id": "galosphere:smooth_allurite_slab",
+      "required": false
+    },
+    {
       "id": "galosphere:allurite_bricks",
       "required": false
     },
     {
       "id": "galosphere:allurite_brick_stairs",
+      "required": false
+    },
+    {
+      "id": "galosphere:allurite_brick_slab",
       "required": false
     },
     {

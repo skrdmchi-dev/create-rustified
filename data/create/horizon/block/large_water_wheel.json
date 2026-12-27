@@ -1,10 +1,13 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
     "hardness": 1.5,
-    "sounds": "minecraft:stripped_spruce_wood",
-    "render_shape": "ENTITYBLOCK_ANIMATED"
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:oak_planks",
+    "render_shape": "ENTITYBLOCK_ANIMATED",
+    "push_reaction": "IMMOVEABLE"
   },
   "state_properties": {
     "axis": {

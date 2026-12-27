@@ -1,12 +1,11 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
     "hardness": 1.5,
-    "explosion_resistance": 6,
-    "map_color": 34,
-    "render_shape": "MODEL",
-    "sounds": "minecraft:stone"
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:oak_planks"
   },
   "state_properties": {
     "axis": {
@@ -23,40 +22,16 @@
     "part": {
       "type": "enum",
       "values": [
+        "none",
         "start",
         "middle",
-        "end",
-        "none"
+        "end"
       ]
     }
   },
   "default_state": {
     "axis": "y",
-    "axis_along_first": "true",
+    "axis_along_first": "false",
     "part": "none"
-  },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
   }
 }

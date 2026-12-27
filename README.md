@@ -1,62 +1,65 @@
 # Create Rustified
 
-A native Rust port of the **Create** mod (6.0.10) for **Horizon** — bringing rotational kinetics, cogwheels, shafts, water wheels, creative motors, mechanical presses, mechanical mixers, basins, blaze burners, engineer's goggles, placement helpers, and Create recipes directly to Horizon's native mod runtime.
+A port of **[Create](https://github.com/Creators-of-Create/Create) 6.0.10** to
+[Horizon](https://github.com/horizon-rust/horizon), Minecraft rewritten in Rust, with block physics on top: a build can
+leave the world and become a rigid body with mass, friction and buoyancy.
 
-> **Code License:** This project's code is licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)).  
-> **Asset License Notice (All Rights Reserved):** Original Create textures, models, blockstates, and sounds are **All Rights Reserved** by [The Create Team (`Creators-of-Create/Create`)](https://github.com/Creators-of-Create/Create) and are **NOT distributed in this repository**. You must supply your own legitimately downloaded Create 6.0.10 JAR locally before building (see [Setup & Building](#setup--building)).  
-> **Attribution:** Original Create mod design and mechanics by [The Create Team](https://github.com/Creators-of-Create/Create) (code MIT-licensed).
+> **Built on [physblock](https://github.com/peshkapeshka/physblock).** Create Rustified continues physblock 0.1.4 by the
+> physblock contributors (MIT). Its kinetics, machines, trains and block physics are the ground this mod stands on. Thank you!
 
----
+![Train](docs/images/train.png)
 
-## Features
+> An unofficial port. The authors of Create, Create Aeronautics and Horizon are not involved:
+> report problems with the port here, not to them.
 
-- **Kinetic Network Engine:** Exact rotational speed (RPM) propagation, cogwheel gear ratios (1:2 / 2:1), stress capacity & impact calculations, directional reversal, conflict detection, and over-speed (`> 256 RPM`) breaking with break particles and item drops.
-- **Generators & Controls:**
-  - **Creative Motor** with interactive 3D Value Box (4 bright white hover corners) and Create's `ValueSettingsScreen` (`-256` to `+256 RPM`, Shift-snap milestones, scroll wheel & drag-release).
-  - **Water Wheel & Large Water Wheel** with directional water-flow torque scoring.
-  - **Hand Crank** with smooth angular motion and survival exhaustion.
-  - **Wrench** rotation & disassembly, plus **Gearbox**, **Clutch**, **Gearshift**, **Flywheel**, and **Rotational Speed Controller**.
-- **Processing Machines:**
-  - **Mechanical Press** (depot & ground-drop pressing with cubic slam/retract animation and item-crush particles).
-  - **Mechanical Mixer + Basin + Blaze Burner** (real animated water/lava/chocolate/honey fluid levels, 3D extruded bobbing ores/ingots, swirling splash particles, coal/blaze-cake heating with flame bursts & real world lighting, and heated recipes like Brass alloying).
-- **UI & Building Tools:**
-  - **Engineer's Goggles** overlay (`Generator Stats:`, `Kinetic Network Stats:`, `Kinetic Stats:`, `Basin Contents:`).
-  - **Placement Helpers** with directional crosshair arrow indicator and translucent amber ghost previews.
-  - **Speed-colored rotation indicator arcs** (green / aqua / magenta) on kinetic startup and speed changes.
+## What's inside
 
----
+* **Create's machines**: rotation and stress, belts, fans, presses, mixers, crushers, crafters, steam, fluids.
+* **Logistics**: funnels, tunnels, chutes, mechanical arms, packages, stock network, factory gauges.
+* **Contraptions**: bearings, pistons, pulleys, elevators, minecarts. Blocks on them keep working, other mods' blocks too.
+* **Trains**: tracks, stations, schedules, signals, portals. A train keeps its own chunks loaded.
+* **Ponder**: 225 scenes (169 of Create, 56 of the flying mods), with `/ponder` or by holding W on an item.
+* **Flying and driving**: blocks of Create Simulated, Aeronautics and Offroad: physics assembler, hot air balloons, propellers, levitite,
+  ropes, winches, wheels, swivel bearings, portable engines, borehead bearings, sensors and redstone parts.
+* **Config**: Create's config screen, which edits other mods' settings as well.
+* **Addon API**: a few lines put your own block into Create's kinetic network.
 
-## Setup & Building
+## Install
 
-Requires Python 3, the **Horizon Launcher** (`nightly-2026-12-20-c666da0` or compatible Horizon native SDK), and the Rust toolchain.
+You need the Horizon launcher and the game version `nightly-2026-12-25-0342a42` (Minecraft 26.4.1). Native mods are tied to
+one exact build.
 
-### 1. Import Create Assets Locally (Required Once)
+Put `create.hmod` into the instance's `horizon-native-mods/` folder and turn the mod on in the launcher.
 
-Download **Create 6.0.10 for Minecraft 1.21.1** (`create-1.21.1-6.0.10.jar`) from [Modrinth](https://modrinth.com/mod/create) or [CurseForge](https://www.curseforge.com/minecraft/mc-mods/create), place it inside `create-assets/`, and run:
+On first start the launcher asks you to trust the native code (it runs with your rights) and to download the original mod files:
+models, textures and sounds are not part of this mod and come straight from their authors. The mod is then compiled on your
+computer, which takes a few minutes once per version.
 
-```bash
-python scripts/import_create_assets.py
-```
+A server and all its players need the same version.
 
-(Or pass a custom path: `python scripts/import_create_assets.py path/to/create-1.21.1-6.0.10.jar`.)  
-Both `create-assets/*.jar` and the generated `assets/` directory are gitignored and stay local on your machine.
+## Use
 
-### 2. Build for Horizon
+Everything works as in Create, so its guides apply. Start with `/ponder index`. The goggles button in the title and pause menus
+opens the settings; so does `/catnip config`. `/physblock` commands control the physics.
 
-```bash
-horizon-launcher native-build . --instance create --version nightly-2026-12-20-c666da0 --trust-native-code
-```
+## Addons
 
----
+An addon is a native Horizon mod that depends on this one; its internal id is still `physblock`. See
+[docs/addons](docs/addons/README.md) (in Russian; the code samples speak for themselves).
 
-## Contributing
+## Credits and licences
 
-Contributions are welcome! Whether you want to port additional Create blocks, improve kinetic/rendering parity, fix bugs, or add recipes, please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Never commit files under `assets/` or Create JARs.
+| Project | What it gave this mod | Licence |
+|---|---|---|
+| **[physblock](https://github.com/peshkapeshka/physblock)** by the physblock contributors | The base of this mod, and most of its code | MIT |
+| **[Create](https://github.com/Creators-of-Create/Create)** and Ponder/Catnip | The original mod: machines, contraptions, trains, scenes | MIT (code) |
+| **Create Simulated, Aeronautics and Offroad** by The Simulated Team / The Creators of Aeronautics | Flying and driving: the original blocks and their behaviour | MIT (code) |
+| **[Sable](https://github.com/ryanhcode/sable)** by RyanHCode | Parts of the block physics | MIT with attribution |
+| **[Rapier](https://rapier.rs)** | The physics engine | Apache-2.0 |
 
-## License
+Create Rustified is licensed under the [GNU GPL v3.0](LICENSE). The parts taken from the projects above stay under their own
+licences, and their notices are kept: physblock's is in [LICENSE-physblock.txt](LICENSE-physblock.txt), the others are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The port is written with AI (Claude).
 
-Copyright (C) 2026 create-horizon contributors
-
-This program is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License as published by the Free Software Foundation, version 3**.
-
-See [LICENSE](LICENSE) for the full license text.
+**The assets of Create and its addons belong to their authors (All Rights Reserved)** and are not included.
+Not affiliated with Mojang or Microsoft.

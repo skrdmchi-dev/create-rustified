@@ -1,25 +1,30 @@
 {
-  "template": "minecraft:glass",
+  "template": "minecraft:stone",
   "item": false,
+  "pick_item": "create:large_water_wheel",
   "properties": {
     "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:oak_planks",
     "render_shape": "INVISIBLE",
-    "sounds": "minecraft:stripped_spruce_wood"
+    "push_reaction": "IMMOVEABLE"
   },
   "state_properties": {
     "facing": {
       "type": "enum",
       "values": [
-        "down",
-        "up",
         "north",
+        "east",
         "south",
         "west",
-        "east"
+        "up",
+        "down"
       ]
     }
   },
   "default_state": {
-    "facing": "north"
+    "facing": "up"
   }
 }

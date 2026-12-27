@@ -11,8 +11,14 @@
     "create:mechanical_roller",
     "create:andesite_funnel",
     "create:brass_funnel",
-    "create:peculiar_bell",
-    "create:haunted_bell",
+    {
+      "id": "create:peculiar_bell",
+      "required": false
+    },
+    {
+      "id": "create:haunted_bell",
+      "required": false
+    },
     "create:andesite_door",
     "create:brass_door",
     "create:copper_door",
@@ -22,6 +28,9 @@
     "minecraft:campfire",
     "minecraft:soul_campfire",
     "minecraft:dispenser",
-    "minecraft:dropper"
-  ]
+    "minecraft:dropper",
+    "create:peculiar_bell",
+    "create:haunted_bell"
+  ],
+  "replace": false
 }

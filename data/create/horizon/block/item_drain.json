@@ -1,17 +1,15 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
-    "occludes": false,
-    "hardness": 3.0,
+    "hardness": 2.0,
     "explosion_resistance": 6.0,
-    "requires_tool": true,
-    "instrument": "HARP",
-    "map_color": 15,
-    "sounds": "minecraft:copper_block",
-    "skip_same_block_faces": false
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:copper_block"
   },
   "shapes": {
+    "properties": [],
+    "values": {},
     "default": [
       [
         0,
@@ -23,16 +21,7 @@
       ]
     ]
   },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        0.8125,
-        1
-      ]
-    ]
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

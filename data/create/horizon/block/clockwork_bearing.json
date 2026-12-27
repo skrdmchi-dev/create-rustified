@@ -1,12 +1,11 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
     "hardness": 1.5,
-    "explosion_resistance": 6,
-    "requires_tool": true,
-    "render_shape": "MODEL",
-    "sounds": "minecraft:andesite"
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:netherite_block"
   },
   "state_properties": {
     "facing": {
@@ -15,13 +14,22 @@
         "up",
         "down",
         "north",
-        "east",
         "south",
-        "west"
+        "west",
+        "east"
+      ]
+    },
+    "mode": {
+      "type": "enum",
+      "values": [
+        "hour_first",
+        "minute_first",
+        "hour_first_24"
       ]
     }
   },
   "default_state": {
-    "facing": "north"
+    "facing": "up",
+    "mode": "hour_first"
   }
 }

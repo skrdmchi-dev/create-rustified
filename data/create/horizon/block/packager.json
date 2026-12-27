@@ -1,21 +1,22 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
-    "hardness": 1.5,
+    "hardness": 3.0,
     "explosion_resistance": 6.0,
-    "occludes": false
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:netherite_block"
   },
   "state_properties": {
     "facing": {
       "type": "enum",
       "values": [
         "down",
-        "east",
+        "up",
         "north",
         "south",
-        "up",
-        "west"
+        "west",
+        "east"
       ]
     },
     "linked": {
@@ -26,32 +27,8 @@
     }
   },
   "default_state": {
-    "facing": "down",
+    "facing": "up",
     "linked": "false",
     "powered": "false"
-  },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
   }
 }

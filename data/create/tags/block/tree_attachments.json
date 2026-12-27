@@ -1,28 +1,10 @@
 {
   "values": [
-    {
-      "id": "minecraft:bee_nest",
-      "required": false
-    },
-    {
-      "id": "minecraft:cocoa",
-      "required": false
-    },
-    {
-      "id": "minecraft:mangrove_propagule",
-      "required": false
-    },
-    {
-      "id": "minecraft:moss_carpet",
-      "required": false
-    },
-    {
-      "id": "minecraft:shroomlight",
-      "required": false
-    },
-    {
-      "id": "minecraft:vine",
-      "required": false
-    }
+    "minecraft:bee_nest",
+    "minecraft:cocoa",
+    "minecraft:mangrove_propagule",
+    "minecraft:moss_carpet",
+    "minecraft:shroomlight",
+    "minecraft:vine"
   ]
 }

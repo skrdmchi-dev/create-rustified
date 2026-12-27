@@ -1,12 +1,6 @@
 {
   "values": [
-    {
-      "id": "minecraft:chest",
-      "required": false
-    },
-    {
-      "id": "minecraft:trapped_chest",
-      "required": false
-    }
+    "minecraft:chest",
+    "minecraft:trapped_chest"
   ]
 }

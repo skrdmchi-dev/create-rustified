@@ -1,10 +1,12 @@
 {
-  "template": "minecraft:copper_block",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
-    "hardness": 1.5,
+    "hardness": 2.0,
     "explosion_resistance": 6.0,
-    "occludes": false
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:copper_block",
+    "map_color": 24
   },
   "state_properties": {
     "top": {
@@ -24,27 +26,28 @@
         "window_se"
       ]
     },
-    "create_light": {
+    "width": {
+      "type": "enum",
+      "values": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    "col": {
       "type": "enum",
       "values": [
         "0",
         "1",
-        "12"
+        "2"
       ]
     },
-    "create_connections": {
+    "row": {
       "type": "enum",
       "values": [
         "0",
-        "5",
-        "6",
-        "7",
-        "9",
-        "10",
-        "11",
-        "13",
-        "14",
-        "15"
+        "1",
+        "2"
       ]
     }
   },
@@ -52,41 +55,11 @@
     "top": "true",
     "bottom": "true",
     "shape": "window",
-    "create_light": "0",
-    "create_connections": "0"
+    "width": "1",
+    "col": "0",
+    "row": "0"
   },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "state_light": {
-    "properties": [
-      "create_light"
-    ],
-    "values": {
-      "0": 0,
-      "1": 1,
-      "12": 12
-    }
+  "components": {
+    "minecraft:rarity": "epic"
   }
 }

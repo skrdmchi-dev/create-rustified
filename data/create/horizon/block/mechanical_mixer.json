@@ -1,98 +1,49 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
     "hardness": 1.5,
-    "explosion_resistance": 6,
-    "requires_tool": true,
-    "map_color": 11,
-    "sounds": "minecraft:stone",
-    "render_shape": "MODEL"
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:stone"
   },
   "shapes": {
     "default": [
       [
-        0,
-        0,
-        0,
+        0.0,
+        0.0,
+        0.0,
         0.25,
-        1,
-        1
+        1.0,
+        1.0
       ],
       [
         0.75,
-        0,
-        0,
-        1,
-        1,
-        1
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0
       ],
       [
         0.25,
-        0,
-        0,
+        0.0,
+        0.0,
         0.75,
-        1,
+        1.0,
         0.25
       ],
       [
         0.25,
-        0,
+        0.0,
         0.75,
         0.75,
-        1,
-        1
+        1.0,
+        1.0
       ]
     ]
   },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        0.25,
-        1,
-        1
-      ],
-      [
-        0.75,
-        0,
-        0,
-        1,
-        1,
-        1
-      ],
-      [
-        0.25,
-        0,
-        0,
-        0.75,
-        1,
-        0.25
-      ],
-      [
-        0.25,
-        0,
-        0.75,
-        0.75,
-        1,
-        1
-      ]
-    ]
-  },
-  "outline_context_shapes": {
-    "player": {
-      "default": [
-        [
-          0,
-          0.125,
-          0,
-          1,
-          1,
-          1
-        ]
-      ]
-    }
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

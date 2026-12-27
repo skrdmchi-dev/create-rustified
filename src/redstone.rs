@@ -1,1012 +1,1284 @@
-//! Redstone Links, pulse blocks and latches: `RedstoneLinkBlockEntity`, `LinkBehaviour`,
-//! `RedstoneLinkNetworkHandler`, `BrassDiodeBlock` and its block entities, `PoweredLatchBlock`
-//! and `ToggleLatchBlock`. The latches' repeater template already is a `DiodeBlock`, so support,
-//! facing and telling the block in front are the game's own.
+//! Редстоун-компоненты Create: аналоговый рычаг (`create:analog_lever`), импульсный
+//! повторитель, удлинитель импульса и генератор импульса (`create:pulse_repeater`,
+//! `pulse_extender`, `pulse_timer`), триггер и триггер-защёлка (`create:powered_latch`,
+//! `powered_toggle_latch`). Порт `AnalogLeverBlock`, `AnalogLeverBlockEntity`,
+//! `AnalogLeverRenderer`, `AbstractDiodeBlock`, `BrassDiodeBlock`, `BrassDiodeBlockEntity`,
+//! `PulseRepeaterBlockEntity`, `PulseExtenderBlockEntity`, `PulseTimerBlockEntity`,
+//! `BrassDiodeScrollSlot`, `BrassDiodeScrollValueBehaviour`, `BrassDiodeRenderer`,
+//! `ToggleLatchBlock` и `PoweredLatchBlock` из Create (MIT, см. THIRD_PARTY_NOTICES.md).
 //!
-//! The game asks for signals in the middle of any block write, also while the mod's state is
-//! locked, so this has a lock of its own that is never held while calling the game.
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+//! Диоды Create — наследники ванильного `DiodeBlock`. Его поведение здесь повторено по
+//! ванильному коду: вход сзади (`getInputSignal`, с силой провода), запланированный тик через
+//! `getDelay` тиков при смене входа (`checkTickOnNeighbor`), тик (`DiodeBlock.tick`),
+//! обновление блока спереди и его соседей при каждой смене состояния
+//! (`updateNeighborsInFront`), опора — «жёсткая» верхняя грань блока снизу
+//! (`canSurviveOn`), тик через 1 после установки игроком при поданном входе (`setPlacedBy`).
+//!
+//! Рычаг — на шаблоне ванильного рычага: его частицы (`animateTick`, при `powered`), клик на
+//! клиенте и обновление соседей при поломке совпадают с Create, если `powered` — «сила > 0».
 
-use mod_api::*;
+use super::*;
+use mod_api::{
+    BlockEntityPart, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockKey,
+    BlockPart, ClientHost, Compound, Direction, InteractionResult, ItemPart, NeighbourUpdate, ParticleKey, ParticleOptions, Tag,
+};
 
-use crate::dims::{self, PerLevel};
-use crate::engine::kinetics::{Axis, Pos};
-use crate::engine::placement::Direction as Dir;
-use crate::funnels::{Slot, horizontal_angle};
-use crate::observers::{SMART, THRESHOLD, Watcher};
-use crate::tunnels::add;
-use crate::{dir_from_api, dir_from_str, replace_prop_in_state_str as with};
+pub(crate) const ANALOG_LEVER: &str = "create:analog_lever";
+pub(crate) const PULSE_REPEATER: &str = "create:pulse_repeater";
+pub(crate) const PULSE_EXTENDER: &str = "create:pulse_extender";
+pub(crate) const PULSE_TIMER: &str = "create:pulse_timer";
+pub(crate) const POWERED_LATCH: &str = "create:powered_latch";
+pub(crate) const TOGGLE_LATCH: &str = "create:powered_toggle_latch";
 
-pub const LINK: &str = "create:redstone_link";
-const LATCH: &str = "create:powered_latch";
-const TOGGLE_LATCH: &str = "create:powered_toggle_latch";
-const DIODES: [&str; 5] =
-    ["create:pulse_repeater", "create:pulse_extender", "create:pulse_timer", LATCH, TOGGLE_LATCH];
-const WRENCH: &str = "create:wrench";
-/// `CLogistics.linkRange`
-const RANGE: i64 = 256;
-/// The longest interval, an hour.
-const LONGEST: i32 = 60 * 20 * 60;
+const DIODES: [&str; 5] = [PULSE_REPEATER, PULSE_EXTENDER, PULSE_TIMER, POWERED_LATCH, TOGGLE_LATCH];
 
-fn id_of(text: &str) -> &str {
-    text.split('[').next().unwrap_or(text)
-}
+/// `ScrollValueBehaviour.between(2, 60 * 20 * 60)`.
+pub(crate) const INTERVAL_MIN: i32 = 2;
+pub(crate) const INTERVAL_MAX: i32 = 60 * 20 * 60;
 
-fn prop<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    let list = text.split_once('[')?.1.trim_end_matches(']');
-    list.split(',').find_map(|p| p.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v))
-}
+/// Сохранение (имена как у Create: `SmartBlockEntity.write`).
+const KEY_STATE: &str = "State";
+const KEY_VALUE: &str = "ScrollValue";
+const KEY_CHANGE: &str = "ChangeTimer";
+/// Что видит клиент.
+const KEY_SHOW: &str = "PbShow";
 
-fn flag(text: &str, key: &str) -> bool {
-    prop(text, key) == Some("true")
-}
-
-fn set(text: &str, key: &str, value: bool) -> String {
-    with(text, key, if value { "true" } else { "false" })
-}
-
-fn facing_of(text: &str) -> Dir {
-    dir_from_str(prop(text, "facing").unwrap_or("north"))
-}
-
-fn at(pos: BlockPos) -> Pos {
-    [pos.x, pos.y, pos.z]
-}
-
-// ---------------------------------------------------------------------------------------------
-// Pulse blocks
-// ---------------------------------------------------------------------------------------------
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
     Repeater,
     Extender,
     Timer,
+    Powered,
+    Toggle,
+}
+
+fn kind_of(block: &str) -> Option<Kind> {
+    Some(match block {
+        PULSE_REPEATER => Kind::Repeater,
+        PULSE_EXTENDER => Kind::Extender,
+        PULSE_TIMER => Kind::Timer,
+        POWERED_LATCH => Kind::Powered,
+        TOGGLE_LATCH => Kind::Toggle,
+        _ => return None,
+    })
+}
+
+pub(crate) fn is_brass(block: &str) -> bool {
+    matches!(kind_of(block), Some(Kind::Repeater | Kind::Extender | Kind::Timer))
+}
+
+pub(crate) fn is_diode(block: &str) -> bool {
+    kind_of(block).is_some() || crate::simulated::is_diode(block)
 }
 
 impl Kind {
-    fn of(id: &str) -> Option<Self> {
-        match id {
-            "create:pulse_repeater" => Some(Self::Repeater),
-            "create:pulse_extender" => Some(Self::Extender),
-            "create:pulse_timer" => Some(Self::Timer),
-            _ => None,
+    /// `getDelay`: латунные диоды — 2, триггеры — 1.
+    fn delay(self) -> i32 {
+        match self {
+            Kind::Powered | Kind::Toggle => 1,
+            _ => 2,
         }
     }
+    /// `BrassDiodeBlockEntity.defaultValue`.
+    fn default_interval(self) -> i32 {
+        if self == Kind::Timer { 20 } else { 2 }
+    }
 }
 
-/// `BrassDiodeBlockEntity`
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Diode {
-    pub kind: Kind,
-    pub facing: Dir,
-    pub state: i32,
-    pub interval: i32,
+// ───────────────────────── направления и сигналы ─────────────────────────
+
+fn dir(v: IVec3) -> Direction {
+    match (v.x, v.y, v.z) {
+        (0, -1, 0) => Direction::Down,
+        (0, 1, 0) => Direction::Up,
+        (0, 0, -1) => Direction::North,
+        (0, 0, 1) => Direction::South,
+        (-1, 0, 0) => Direction::West,
+        _ => Direction::East,
+    }
 }
 
-impl Diode {
-    fn new(kind: Kind, facing: Dir) -> Self {
-        let interval = if kind == Kind::Timer { 20 } else { 2 };
-        Self { kind, facing, state: 0, interval }
+fn vec(d: Direction) -> IVec3 {
+    IVec3::from_array(d.normal())
+}
+
+fn facing(s: &str) -> IVec3 {
+    kinetics::prop(s, "facing").and_then(plotsrv::direction_named).unwrap_or(IVec3::NEG_Z)
+}
+
+fn flag(s: &str, key: &str) -> bool {
+    kinetics::prop(s, key) == Some("true")
+}
+
+fn with_flag(s: &str, key: &str, v: bool) -> String {
+    plotsrv::with_prop(s, key, if v { "true" } else { "false" })
+}
+
+/// `Direction.getClockWise()` (вокруг вертикали): север → восток → юг → запад.
+fn clockwise(v: IVec3) -> IVec3 {
+    IVec3::new(-v.z, 0, v.x)
+}
+
+fn counter_clockwise(v: IVec3) -> IVec3 {
+    IVec3::new(v.z, 0, -v.x)
+}
+
+/// Чтение мира для логики диода: сила, с которой блок в `pos` питает соседа со стороны `d`
+/// (`SignalGetter.getSignal`), и состояние блока строкой.
+struct Reader<'a> {
+    signal: &'a dyn Fn(IVec3, Direction) -> i32,
+    state: &'a dyn Fn(IVec3) -> Option<String>,
+}
+
+impl Reader<'_> {
+    fn wire_power(&self, p: IVec3) -> i32 {
+        (self.state)(p)
+            .filter(|s| kinetics::block_of(s) == "minecraft:redstone_wire")
+            .and_then(|s| kinetics::prop(&s, "power").and_then(|v| v.parse().ok()))
+            .unwrap_or(0)
     }
 
-    pub fn progress(&self) -> f32 {
-        let max = self.interval.max(2);
-        self.state.clamp(0, max) as f32 / max as f32
+    /// `DiodeBlock.getInputSignal`: сзади (со стороны `facing`), провод — своей силой.
+    fn input(&self, pos: IVec3, f: IVec3) -> i32 {
+        let back = pos + f;
+        let i = (self.signal)(back, dir(f));
+        if i >= 15 {
+            return i;
+        }
+        i.max(self.wire_power(back))
     }
 
-    /// `onMaxDelayChanged`
-    pub fn set_interval(&mut self, interval: i32) -> bool {
-        let interval = interval.clamp(2, LONGEST);
-        let changed = interval != self.interval;
-        self.interval = interval;
-        self.state = self.state.clamp(0, interval);
-        changed
+    /// `PoweredLatchBlock.isPoweredOnSides`.
+    fn sides(&self, pos: IVec3, f: IVec3) -> bool {
+        [clockwise(f), counter_clockwise(f)].into_iter().any(|d| (self.signal)(pos + d, dir(d)) > 0 || self.wire_power(pos + d) > 0)
     }
+}
 
-    /// `updateState`: what `powering` becomes.
-    fn step(&mut self, powered: bool, powering: bool) -> bool {
-        let at_min = self.state <= 0;
-        match self.kind {
-            Kind::Repeater => {
-                if at_min && !powered {
-                    return powering;
+/// `checkTickOnNeighbor`: нужен ли тик (тогда — через `delay`).
+fn needs_tick(kind: Kind, s: &str, pos: IVec3, r: &Reader<'_>) -> bool {
+    let f = facing(s);
+    let back = flag(s, "powered");
+    let should_back = r.input(pos, f) > 0;
+    match kind {
+        Kind::Powered => back != should_back || flag(s, "powered_side") != r.sides(pos, f),
+        _ => back != should_back,
+    }
+}
+
+/// Запланированный тик: новое состояние и нужен ли ещё один тик через `delay`.
+fn tick_state(kind: Kind, s: &str, pos: IVec3, r: &Reader<'_>) -> (String, bool) {
+    let f = facing(s);
+    let back = flag(s, "powered");
+    let should_back = r.input(pos, f) > 0;
+    match kind {
+        Kind::Powered => {
+            // `PoweredLatchBlock.tick`.
+            let side = flag(s, "powered_side");
+            let should_side = r.sides(pos, f);
+            let mut st = s.to_owned();
+            if back != should_back {
+                st = with_flag(&st, "powered", should_back);
+                if should_back {
+                    st = with_flag(&st, "powering", true);
+                } else if side {
+                    st = with_flag(&st, "powering", false);
                 }
-                if self.state > self.interval + 1 {
-                    if !powered && !powering {
-                        self.state = 0;
-                    }
-                    return powering;
-                }
-                self.state += 1;
-                let starts = self.state == self.interval - 1 && !powering;
-                let ends = self.state == self.interval + 1 && powering;
-                powering ^ (starts || ends)
             }
-            Kind::Extender => {
-                if powered {
-                    self.state = self.interval;
-                    return true;
+            if side != should_side {
+                st = with_flag(&st, "powered_side", should_side);
+                if should_side {
+                    st = with_flag(&st, "powering", false);
+                } else if back {
+                    st = with_flag(&st, "powering", true);
                 }
-                if at_min {
-                    return powering;
-                }
-                self.state -= 1;
-                powering && self.state > 0
             }
-            Kind::Timer => {
-                if powered || self.state >= self.interval - 1 {
-                    self.state = 0;
-                } else {
-                    self.state += 1;
-                }
-                !powered && if self.interval == 2 { self.state == 0 } else { self.state <= 1 }
-            }
-        }
-    }
-
-    /// `BrassDiodeBlockEntity.format`
-    pub fn label(&self) -> String {
-        match self.interval {
-            v if v < 60 => format!("{v}t"),
-            v if v < 20 * 60 => format!("{}s", v / 20),
-            v => format!("{}m", v / 20 / 60),
-        }
-    }
-
-    /// `BrassDiodeScrollValueBehaviour.getValueSettings`: row and value.
-    pub fn setting(&self) -> (i32, i32) {
-        match self.interval {
-            v if v > 60 * 20 => (2, v / (60 * 20)),
-            v if v > 60 => (1, v / 20),
-            v => (0, v),
-        }
-    }
-
-    /// `BrassDiodeScrollSlot`
-    pub fn slot(&self) -> Slot {
-        diode_slot(self.facing)
-    }
-}
-
-/// `BrassDiodeScrollValueBehaviour.setValueSettings`
-pub fn interval_of(row: i32, value: i32) -> i32 {
-    let unit = [1, 20, 60 * 20][row.clamp(0, 2) as usize];
-    (value.max(1) * unit).max(2)
-}
-
-fn diode_slot(facing: Dir) -> Slot {
-    Slot { centre: [0.5, 2.6 / 16.0, 0.5], y_rot: horizontal_angle(facing) + 180.0, x_rot: 90.0 }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Redstone Links
-// ---------------------------------------------------------------------------------------------
-
-/// `Frequency`: the item and its dye decide which links hear each other.
-type Tone = Option<(ItemKey, i32)>;
-
-#[derive(Clone, Debug)]
-pub struct Link {
-    pub facing: Dir,
-    pub receiver: bool,
-    pub items: [Option<ItemStack>; 2],
-    tones: [Tone; 2],
-    pub transmitted: i32,
-    pub received: i32,
-    pub changed: bool,
-    /// In its network, which it leaves with its chunk.
-    online: bool,
-    /// Powered by a Factory Gauge that has enough.
-    gauge: bool,
-}
-
-impl Link {
-    fn new(facing: Dir, receiver: bool) -> Self {
-        Self {
-            facing,
-            receiver,
-            items: [None, None],
-            tones: [None, None],
-            transmitted: 0,
-            received: 0,
-            changed: false,
-            online: false,
-            gauge: false,
-        }
-    }
-
-    pub fn restore(&mut self, host: &dyn Host, items: [Option<ItemStack>; 2]) {
-        self.tones = [tone(host, items[0].as_ref()), tone(host, items[1].as_ref())];
-        self.items = items;
-    }
-}
-
-fn tone(host: &dyn Host, item: Option<&ItemStack>) -> Tone {
-    let item = item?;
-    let saved = item.to_saved_nbt(host);
-    let color = saved.as_ref().and_then(crate::persistence::dyed_color);
-    Some((item.item(), color.unwrap_or(-1)))
-}
-
-/// `LinkBehaviour.setFrequency`
-pub fn set_frequency(host: &dyn Host, pos: Pos, which: usize, item: Option<ItemStack>) {
-    let tone = tone(host, item.as_ref());
-    redstone().set_tone(pos, which, item, tone);
-}
-
-/// `RedstoneLinkFrequencySlot`
-pub fn link_slot(facing: Dir, first: bool) -> Slot {
-    let up = if first { 5.0 } else { 0.0 };
-    match facing {
-        Dir::Up => Slot { centre: [0.5, 3.01 / 16.0, (5.5 + up) / 16.0], y_rot: 0.0, x_rot: 90.0 },
-        Dir::Down => {
-            Slot { centre: [0.5, 1.0 - 3.01 / 16.0, 1.0 - (5.5 + up) / 16.0], y_rot: 0.0, x_rot: 270.0 }
+            (st, false)
         }
         _ => {
-            let out = facing.vector().map(|v| v as f32 * (3.01 / 16.0 - 0.5));
-            Slot {
-                centre: [0.5 + out[0], (5.5 + up) / 16.0, 0.5 + out[2]],
-                y_rot: horizontal_angle(facing) + 180.0,
-                x_rot: 0.0,
+            // `DiodeBlock.tick` (без блокировки: `isLocked` у этих диодов — false).
+            let mut again = false;
+            let mut st = s.to_owned();
+            if back && !should_back {
+                st = with_flag(&st, "powered", false);
+            } else if !back {
+                st = with_flag(&st, "powered", true);
+                again = !should_back;
             }
+            // `ToggleLatchBlock.tick`: вход включился — переключить выход.
+            if kind == Kind::Toggle && flag(&st, "powered") && !back {
+                st = with_flag(&st, "powering", !flag(&st, "powering"));
+            }
+            (st, again)
         }
     }
 }
 
-/// `RedstoneLinkFrequencySlot.getScale`
-pub const LINK_SCALE: f32 = 0.4975;
-
-fn hits(slot: Slot, pos: Pos, hit: [f64; 3], reach: f64) -> bool {
-    let away: f64 =
-        (0..3).map(|i| (hit[i] - f64::from(pos[i]) - f64::from(slot.centre[i])).powi(2)).sum();
-    away.sqrt() < reach
+/// Сила на грани `face` (сторона диода, которой он касается читающего блока): вперёд —
+/// против `facing` (`getSignal`: `FACING == side` в ванильных направлениях).
+fn diode_signal(kind: Kind, s: &str, face: IVec3) -> i32 {
+    if face != -facing(s) {
+        return 0;
+    }
+    let on = match kind {
+        Kind::Repeater | Kind::Extender | Kind::Timer => flag(s, "powering") ^ flag(s, "inverted"),
+        _ => flag(s, "powering"),
+    };
+    if on { 15 } else { 0 }
 }
 
-/// The frequency slot at `hit`: `ValueBoxTransform.Dual.testHit`.
-fn aimed_tone(facing: Dir, pos: Pos, hit: [f64; 3]) -> Option<usize> {
-    [1, 0].into_iter().find(|i| hits(link_slot(facing, *i == 0), pos, hit, f64::from(LINK_SCALE) / 3.5))
-}
+// ───────────────────────── сервер: отложенные действия ─────────────────────────
 
 #[derive(Default)]
-pub struct Redstone {
-    pub links: BTreeMap<Pos, Link>,
-    pub diodes: BTreeMap<Pos, Diode>,
-    /// Links that are gone, and what they were attached to.
-    gone: Vec<[Pos; 2]>,
-    /// Pulse blocks clicked on their value box, and by whom.
-    pub clicked: Vec<(Pos, u128)>,
-    /// Threshold Switches and Smart Observers.
-    pub watchers: BTreeMap<Pos, Watcher>,
-    /// What went through a funnel this tick.
-    pub passed: Vec<(Pos, ItemStack)>,
-    /// Levers, bells and placards.
-    pub fixtures: crate::fixtures::Fixtures,
-    /// What the Threshold Switch's window sent.
-    pub edits: Vec<crate::observers::Edit>,
+struct Pending {
+    /// Обновить блок перед диодом и его соседей (`updateNeighborsInFront`): измерение,
+    /// клетка, состояние диода.
+    fronts: Vec<(String, IVec3, String)>,
+    /// Проверить опору (`canSurvive` при обновлении снизу).
+    survive: Vec<(String, IVec3)>,
+    /// Тик после установки (`setPlacedBy`): измерение, клетка, игровое время.
+    placed: Vec<(String, IVec3, i64)>,
 }
 
-static REDSTONE: PerLevel<Redstone> = PerLevel::new(
-    [const {
-        Mutex::new(Redstone {
-            links: BTreeMap::new(),
-            diodes: BTreeMap::new(),
-            gone: Vec::new(),
-            clicked: Vec::new(),
-            watchers: BTreeMap::new(),
-            passed: Vec::new(),
-            fixtures: crate::fixtures::Fixtures::new(),
-            edits: Vec::new(),
-        })
-    }; crate::dims::SLOTS],
-);
+static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(|| Mutex::new(Pending::default()));
 
-/// This level's.
-pub fn here() -> &'static Mutex<Redstone> {
-    REDSTONE.here()
+fn pending<R>(f: impl FnOnce(&mut Pending) -> R) -> R {
+    f(&mut PENDING.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// Don't call the game with the result in hand.
-pub fn redstone() -> MutexGuard<'static, Redstone> {
-    REDSTONE.lock()
+static KEYS: OnceLock<HashMap<&'static str, BlockKey>> = OnceLock::new();
+pub(crate) static DUST: OnceLock<ParticleKey> = OnceLock::new();
+
+fn key_of(block: &str) -> Option<BlockKey> {
+    KEYS.get()?.get(block).copied()
 }
 
-pub fn forget_world() {
-    *redstone() = Redstone::default();
+/// Латунный диод на сервере.
+#[derive(Clone, Copy, Default)]
+struct Brass {
+    state: i32,
+    max: i32,
+    loaded: bool,
+    /// Отправленное клиенту: состояние, игровое время, прирост за тик, интервал.
+    shown: Option<(i32, i64, i32, i32)>,
+    prev: i32,
 }
 
-fn in_range(a: Pos, b: Pos) -> bool {
-    (0..3).map(|i| i64::from(a[i] - b[i]).pow(2)).sum::<i64>() < RANGE * RANGE
-}
-
-impl Redstone {
-    /// `RedstoneLinkNetworkHandler.updateNetworkOf`, seen from `actor`.
-    fn update_network(&mut self, actor: Pos, tones: &[Tone; 2]) {
-        let heard = |pos: &Pos, link: &Link| link.online && link.tones == *tones && in_range(actor, *pos);
-        let power = self
-            .links
-            .iter()
-            .filter(|(pos, link)| !link.receiver && heard(pos, link))
-            .map(|(_, link)| link.transmitted)
-            .max()
-            .unwrap_or(0)
-            .min(15);
-        for (pos, link) in &mut self.links {
-            if link.receiver && heard(pos, link) && link.received != power {
-                link.received = power;
-                link.changed = true;
-            }
-        }
+impl Brass {
+    fn from_saved(nbt: &Compound, kind: Kind) -> Self {
+        let state = nbt_int(nbt, KEY_STATE).unwrap_or(0);
+        let max = nbt_int(nbt, KEY_VALUE).unwrap_or(kind.default_interval()).clamp(INTERVAL_MIN, INTERVAL_MAX);
+        Self { state, max, loaded: true, shown: None, prev: state }
     }
 
-    fn refresh(&mut self, pos: Pos) {
-        if let Some(tones) = self.links.get(&pos).map(|l| l.tones.clone()) {
-            self.update_network(pos, &tones);
-        }
+    fn configure(&mut self, interval: i32) {
+        self.max = interval;
+        self.state = self.state.clamp(0, interval);
     }
 
-    fn set_online(&mut self, pos: Pos, online: bool) {
-        if let Some(link) = self.links.get_mut(&pos).filter(|l| l.online != online) {
-            link.online = online;
-            self.refresh(pos);
+    // Compare to the durable data, not this tick's first runtime read:
+    // the value board can change both fields before an idle diode ticks.
+    fn persist(self, nbt: &mut Compound) -> bool {
+        if nbt_int(nbt, KEY_STATE) == Some(self.state) && nbt_int(nbt, KEY_VALUE) == Some(self.max) {
+            return false;
         }
-    }
-
-    /// The caller lets the link tick after it.
-    pub fn set_gauge(&mut self, pos: Pos, powers: bool) {
-        if let Some(link) = self.links.get_mut(&pos) {
-            link.gauge = powers;
-        }
-    }
-
-    fn transmit(&mut self, pos: Pos, power: i32) {
-        if let Some(link) = self.links.get_mut(&pos) {
-            link.transmitted = power;
-            self.refresh(pos);
-        }
-    }
-
-    fn set_tone(&mut self, pos: Pos, which: usize, item: Option<ItemStack>, tone: Tone) {
-        let Some(link) = self.links.get_mut(&pos) else { return };
-        let old = link.tones.clone();
-        link.items[which] = item;
-        link.tones[which] = tone;
-        if link.tones != old {
-            self.update_network(pos, &old);
-            self.refresh(pos);
-        }
-    }
-
-    /// Follows the block at `pos`.
-    pub fn set_state(&mut self, pos: Pos, text: Option<&str>) {
-        let id = text.map(id_of);
-        match text.filter(|_| id == Some(LINK)) {
-            Some(text) => {
-                let (facing, receiver) = (facing_of(text), flag(text, "receiver"));
-                let link = self.links.entry(pos).or_insert_with(|| Link::new(facing, receiver));
-                link.facing = facing;
-                if link.receiver != receiver {
-                    link.receiver = receiver;
-                    self.refresh(pos);
-                }
-            }
-            None => {
-                if let Some(old) = self.links.remove(&pos) {
-                    self.update_network(pos, &old.tones);
-                    self.gone.push([pos, add(pos, old.facing.opposite().vector())]);
-                }
-            }
-        }
-        match id.filter(|i| matches!(*i, SMART | THRESHOLD | crate::fixtures::HATCH)) {
-            // Another one of the same kind is only turned, or shows another level.
-            Some(id) => {
-                if let Some(new) = Watcher::of(id) {
-                    let kind = |w: &Watcher| std::mem::discriminant(&w.kind);
-                    if self.watchers.get(&pos).is_none_or(|w| kind(w) != kind(&new)) {
-                        self.watchers.insert(pos, new);
-                    }
-                }
-            }
-            None => {
-                self.watchers.remove(&pos);
-            }
-        }
-        match text.and_then(|t| Some((Kind::of(id_of(t))?, facing_of(t)))) {
-            Some((kind, facing)) => {
-                let diode = self.diodes.entry(pos).or_insert_with(|| Diode::new(kind, facing));
-                if diode.kind != kind {
-                    *diode = Diode::new(kind, facing);
-                }
-                diode.facing = facing;
-            }
-            None => {
-                self.diodes.remove(&pos);
-            }
-        }
+        nbt.insert(KEY_STATE.into(), Tag::Int(self.state));
+        nbt.insert(KEY_VALUE.into(), Tag::Int(self.max));
+        true
     }
 }
 
-pub fn set_state(pos: Pos, text: Option<&str>) {
-    redstone().set_state(pos, text);
+/// Аналоговый рычаг на сервере.
+#[derive(Clone, Copy, Default)]
+struct Lever {
+    state: i32,
+    last_change: i32,
+    loaded: bool,
+    dirty: bool,
 }
 
-/// Whether a change to or from this block is one to follow.
-pub fn follows(id: &str) -> bool {
-    matches!(id, LINK | THRESHOLD | SMART | crate::fixtures::HATCH) || DIODES.contains(&id)
+static BRASS: LazyLock<Mutex<HashMap<(String, IVec3), Brass>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static LEVERS: LazyLock<Mutex<HashMap<(String, IVec3), Lever>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn brass<R>(f: impl FnOnce(&mut HashMap<(String, IVec3), Brass>) -> R) -> R {
+    f(&mut BRASS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-// ---------------------------------------------------------------------------------------------
-// The server
-// ---------------------------------------------------------------------------------------------
-
-fn write(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, text: &str, flags: BlockUpdateFlags) -> bool {
-    host.block_state_id(text).is_some_and(|s| level.set_block(host, pos, s, flags).is_ok())
+fn levers<R>(f: impl FnOnce(&mut HashMap<(String, IVec3), Lever>) -> R) -> R {
+    f(&mut LEVERS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// `Block.UPDATE_ALL`
-fn all() -> BlockUpdateFlags {
-    BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS
+pub(crate) fn clear_server() {
+    brass(|m| m.clear());
+    levers(|m| m.clear());
+    pending(|p| *p = Pending::default());
 }
 
-fn text_at(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<String> {
-    level.block_state(host, pos).and_then(|s| host.block_state_string(s))
+fn state_at(host: &dyn ServerHost, level: LevelRef, p: IVec3) -> Option<String> {
+    level.block_state(host, p.to_array()).and_then(|b| host.block_state_string(b))
 }
 
-/// The block entities' ticks, after the level's own, as in Create.
-pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
-    let clicked = std::mem::take(&mut redstone().clicked);
-    for (pos, player) in clicked {
-        if host.player(player).and_then(|p| p.may_build(&*host)).unwrap_or(false) {
-            toggle(host, level, pos);
-        }
-    }
-    let (diodes, links, gone) = {
-        let mut r = redstone();
-        let diodes: Vec<Pos> = r.diodes.keys().copied().collect();
-        let links: Vec<Pos> = r.links.keys().copied().collect();
-        (diodes, links, std::mem::take(&mut r.gone))
+/// `setBlock(UPDATE_ALL)`.
+fn set_state(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &str) -> bool {
+    let Some(id) = host.block_state_id(s) else { return false };
+    level.set_block(host, pos.to_array(), id, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS).unwrap_or(false)
+}
+
+/// Выполнить отложенное измерения `dim` (только в клетке `only`, если задана).
+fn flush(host: &mut dyn ServerHost, level: LevelRef, dim: &str, only: Option<IVec3>) {
+    let take = |v: &mut Vec<(String, IVec3, String)>| {
+        let (mine, rest): (Vec<_>, Vec<_>) = v.drain(..).partition(|(d, p, _)| d == dim && only.is_none_or(|o| o == *p));
+        *v = rest;
+        mine
     };
-    for pos in diodes {
-        let Some(text) = text_at(&*host, level, pos) else { continue };
-        let powering = flag(&text, "powering");
-        let next = match redstone().diodes.get_mut(&pos) {
-            Some(diode) if Kind::of(id_of(&text)) == Some(diode.kind) => {
-                diode.step(flag(&text, "powered"), powering)
-            }
-            _ => continue,
-        };
-        if next != powering {
-            write(host, level, pos, &set(&text, "powering", next), all());
+    let fronts = pending(|p| take(&mut p.fronts));
+    for (_, pos, s) in fronts {
+        // `DiodeBlock.updateNeighborsInFront`.
+        let f = facing(&s);
+        let front = (pos - f).to_array();
+        let Some(id) = host.block_state_id(&s) else { continue };
+        let _ = level.neighbor_changed(host, front, id);
+        let _ = level.update_neighbors(host, front, id, NeighbourUpdate::NeighboursExcept(dir(f)));
+    }
+    if only.is_some() {
+        return;
+    }
+    let survive: Vec<IVec3> = pending(|p| {
+        let (mine, rest): (Vec<_>, Vec<_>) = p.survive.drain(..).partition(|(d, _)| d == dim);
+        p.survive = rest;
+        mine.into_iter().map(|(_, q)| q).collect::<HashSet<_>>().into_iter().collect()
+    });
+    for pos in survive {
+        let Some(s) = state_at(&*host, level, pos) else { continue };
+        if !is_diode(kinetics::block_of(&s)) {
+            continue;
+        }
+        // `DiodeBlock.canSurviveOn`: верх блока снизу — «жёсткая» опора.
+        let below = (pos - IVec3::Y).to_array();
+        if level.block_face_sturdy(&*host, below, mod_api::BlockFace::Up, mod_api::SupportType::Rigid) != Some(true) {
+            let _ = level.destroy_block(host, pos.to_array(), true, None, false);
         }
     }
-    for cells in gone {
-        notify(host, level, cells);
+    let now = level.game_time(&*host).unwrap_or(0);
+    let due: Vec<IVec3> = pending(|p| {
+        let (mine, rest): (Vec<_>, Vec<_>) = p.placed.drain(..).partition(|(d, _, t)| d == dim && *t <= now);
+        p.placed = rest;
+        mine.into_iter().map(|(_, q, _)| q).collect()
+    });
+    for pos in due {
+        // Тик идёт тем же путём, что и запланированный (`tick_block` ниже).
+        let _ = level.block_tick(host, pos.to_array());
     }
-    // Every link joins or leaves its network before the receivers answer.
-    let states: Vec<(Pos, Option<String>)> =
-        links.into_iter().map(|pos| (pos, text_at(&*host, level, pos))).collect();
-    for (pos, text) in &states {
-        redstone().set_online(*pos, text.as_deref().is_some_and(|t| id_of(t) == LINK));
-    }
-    for (pos, text) in states {
-        let Some(text) = text.filter(|t| id_of(t) == LINK) else { continue };
-        let (powered, mut changed) = {
-            let mut r = redstone();
-            let Some(link) = r.links.get_mut(&pos).filter(|l| l.receiver) else { continue };
-            (link.received > 0, std::mem::take(&mut link.changed))
-        };
-        if powered != flag(&text, "powered") {
-            changed = true;
-            write(host, level, pos, &set(&text, "powered", powered), all());
-        }
-        if changed {
-            notify(host, level, [pos, add(pos, facing_of(&text).opposite().vector())]);
-        }
+    // Тики могли сменить состояние — их обновления спереди тоже сейчас.
+    let fronts = pending(|p| take(&mut p.fronts));
+    for (_, pos, s) in fronts {
+        let f = facing(&s);
+        let front = (pos - f).to_array();
+        let Some(id) = host.block_state_id(&s) else { continue };
+        let _ = level.neighbor_changed(host, front, id);
+        let _ = level.update_neighbors(host, front, id, NeighbourUpdate::NeighboursExcept(dir(f)));
     }
 }
 
-/// `updateSelfAndAttached`
-fn notify(host: &mut dyn ServerHost, level: LevelRef, cells: [Pos; 2]) {
-    for cell in cells {
-        if let Some(state) = level.block_state(&*host, cell) {
-            let _ = level.update_neighbors(host, cell, state, NeighbourUpdate::Neighbours);
-        }
+/// Конец тика уровня: обновления перед диодами, опора, тики после установки.
+pub(crate) fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
+    let Some(dim) = level.dimension().id(&*host) else { return };
+    let dim = dim.as_str().to_owned();
+    flush(host, level, &dim, None);
+}
+
+/// Установка диода (`BlockItem.canPlace` → `DiodeBlock.canSurvive`): без «жёсткой» опоры
+/// снизу — нельзя.
+pub(crate) fn entity_place(host: &mut dyn ServerHost, e: &mut mod_api::EntityPlaceEvent) -> Flow {
+    let Some(s) = host.block_state_string(e.state) else { return Flow::Continue };
+    if !is_diode(kinetics::block_of(&s)) {
+        return Flow::Continue;
     }
+    let Some(level) = e.placer.and_then(|p| p.level(&*host)) else { return Flow::Continue };
+    let below = [e.pos.x, e.pos.y - 1, e.pos.z];
+    if level.block_face_sturdy(&*host, below, mod_api::BlockFace::Up, mod_api::SupportType::Rigid) == Some(false) {
+        e.cancelled = true;
+        return Flow::Cancel;
+    }
+    Flow::Continue
 }
 
-// ---------------------------------------------------------------------------------------------
-// Clicks
-// ---------------------------------------------------------------------------------------------
+// ───────────────────────── клики ─────────────────────────
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Click {
-    /// One of a link's two slots.
-    Tone(usize),
-    /// Transmitter or receiver.
-    Mode,
-    /// The value box of a pulse block. The client opens its board.
-    Interval,
-    Toggle,
-    Rotate,
-    Dismantle,
-    /// Nothing happens.
-    Refuse,
+fn mode_ok(host: &dyn Host, player: Option<PlayerRef>) -> bool {
+    player.and_then(|p| p.may_build(host)).unwrap_or(true)
 }
 
-pub fn classify(
-    text: &str,
-    pos: Pos,
-    held: Option<&str>,
-    sneaking: bool,
-    face: Dir,
-    hit: [f64; 3],
-) -> Option<Click> {
-    let id = id_of(text);
-    if !follows(id) || crate::observers::is(text) || id == crate::fixtures::HATCH {
+/// Клиент и сервер: заберёт ли блок `state` ПКМ предметом `held` (`useItemOn` диодов).
+pub(crate) fn takes_click(state: &str, held: &str, sneaking: bool) -> bool {
+    let Some(kind) = kind_of(kinetics::block_of(state)) else { return false };
+    if sneaking || held == "create:wrench" {
+        return false;
+    }
+    // `PoweredLatchBlock.activated`: со входом сзади или сбоку — не переключается.
+    kind != Kind::Powered || flag(state, "powered") == flag(state, "powered_side")
+}
+
+fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
+    let dim = click.dimension.key().id().to_owned();
+    let level = level_of(&*host, &dim)?;
+    let pos = IVec3::from_array(click.pos);
+    let s = state_at(&*host, level, pos)?;
+    let block = kinetics::block_of(&s).to_owned();
+    if block == ANALOG_LEVER {
+        return lever_click(host, level, &dim, pos, &s, click);
+    }
+    let kind = kind_of(&block)?;
+    let held = click.stack.map(|st| st.item().id(&*host).as_str().to_owned()).filter(|id| id != "minecraft:air" && !id.is_empty()).unwrap_or_default();
+    let sneak = create::sneaking(&*host, click.player_entity_id);
+    let player = host.player(click.player);
+    if !mode_ok(&*host, player) || !takes_click(&s, &held, sneak) {
         return None;
     }
-    if held == Some(WRENCH) {
-        return Some(match id {
-            _ if sneaking => Click::Dismantle,
-            LINK => Click::Mode,
-            // `getRotatedBlockState` leaves the block as it is from the side.
-            _ if face.axis() == Axis::Y => Click::Rotate,
-            _ => return None,
-        });
+    toggle(host, level, &dim, pos, &s, kind);
+    Some(InteractionResult::Success)
+}
+
+/// `BrassDiodeBlock.toggle` и `ToggleLatchBlock.activated`.
+fn toggle(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3, s: &str, kind: Kind) {
+    let key = if matches!(kind, Kind::Powered | Kind::Toggle) { "powering" } else { "inverted" };
+    let pitch = if !flag(s, key) { 0.6 } else { 0.5 };
+    let new = with_flag(s, key, !flag(s, key));
+    set_state(host, level, pos, &new);
+    let _ = level.play_sound(host, "minecraft:block.lever.click", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.3, pitch);
+    flush(host, level, dim, Some(pos));
+}
+
+/// Короткий клик по окошку интервала (`BrassDiodeScrollValueBehaviour.onShortInteract`).
+pub(crate) fn short_interact(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3, player: PlayerRef) {
+    let Some(s) = state_at(&*host, level, pos) else { return };
+    let Some(kind) = kind_of(kinetics::block_of(&s)) else { return };
+    if !is_brass(kinetics::block_of(&s)) || !mode_ok(&*host, Some(player)) {
+        return;
     }
-    if id == LINK {
-        if sneaking {
-            return held.is_none().then_some(Click::Mode);
+    let sneak = player.entity().is_shift_key_down(&*host).unwrap_or(false);
+    let held = mod_api::LivingRef::new(player.entity())
+        .hand_item(&*host, mod_api::Hand::Main)
+        .map(|st| st.item().id(&*host).as_str().to_owned())
+        .unwrap_or_default();
+    if sneak || held == "create:wrench" {
+        return;
+    }
+    toggle(host, level, dim, pos, &s, kind);
+}
+
+/// Интервал с доски (`BrassDiodeScrollValueBehaviour.setValueSettings`): ряд и значение.
+pub(crate) fn set_interval(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3, row: i32, value: i32) {
+    let Some(s) = state_at(&*host, level, pos) else { return };
+    if !is_brass(kinetics::block_of(&s)) {
+        return;
+    }
+    let key = (dim.to_owned(), pos);
+    let Some(cur) = brass(|m| m.get(&key).filter(|b| b.loaded).map(|b| b.max)) else { return };
+    let mult = match row {
+        0 => 1,
+        1 => 20,
+        _ => 60 * 20,
+    };
+    if (row, value) != value_settings(cur) {
+        // `playFeedbackSound`.
+        let at = (pos.as_dvec3() + 0.5).to_array();
+        let _ = level.play_sound(host, "minecraft:entity.item_frame.add_item", at, mod_api::SoundSource::Blocks, 0.25, 2.0);
+        let _ = level.play_sound(host, "minecraft:block.note_block.iron_xylophone", at, mod_api::SoundSource::Blocks, 0.03, 1.125);
+    }
+    let v = (value.max(1) * mult).max(2).clamp(INTERVAL_MIN, INTERVAL_MAX);
+    brass(|m| {
+        if let Some(b) = m.get_mut(&key) {
+            // `onMaxDelayChanged`.
+            b.configure(v);
         }
-        if held == Some("create:linked_controller") {
+    });
+}
+
+pub(crate) fn interval(dim: &str, pos: IVec3) -> Option<i32> {
+    brass(|m| m.get(&(dim.to_owned(), pos)).filter(|b| b.loaded).map(|b| b.max))
+}
+
+/// `BrassDiodeScrollValueBehaviour.getValueSettings`: ряд (тики, секунды, минуты) и значение.
+pub(crate) fn value_settings(v: i32) -> (i32, i32) {
+    if v > 60 * 20 {
+        (2, v / (60 * 20))
+    } else if v > 60 {
+        (1, v / 20)
+    } else {
+        (0, v)
+    }
+}
+
+/// `BrassDiodeBlockEntity.format`.
+pub(crate) fn format_interval(v: i32) -> String {
+    if v < 60 {
+        format!("{v}t")
+    } else if v < 20 * 60 {
+        format!("{}s", v / 20)
+    } else {
+        format!("{}m", v / 20 / 60)
+    }
+}
+
+/// `BrassDiodeScrollValueBehaviour.formatSettings`.
+pub(crate) fn format_settings(row: i32, value: i32) -> String {
+    let v = value.max(1);
+    match row {
+        0 => format!("{}t", v.max(2)),
+        1 => format!("0:{}{v}", if v < 10 { "0" } else { "" }),
+        _ => format!("{v}:00"),
+    }
+}
+
+// ───────────────────────── аналоговый рычаг ─────────────────────────
+
+/// `getConnectedDirection`: пол — вверх, потолок — вниз, стена — `facing`.
+fn lever_connected(s: &str) -> IVec3 {
+    match kinetics::prop(s, "face") {
+        Some("floor") => IVec3::Y,
+        Some("ceiling") => IVec3::NEG_Y,
+        _ => facing(s),
+    }
+}
+
+/// `AnalogLeverBlock.useWithoutItem` → `AnalogLeverBlockEntity.changeState`.
+fn lever_click(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3, s: &str, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
+    let key = (dim.to_owned(), pos);
+    let back = create::sneaking(&*host, click.player_entity_id);
+    // Данные ещё не прочитаны (не было тика блока) — подождать.
+    let state = levers(|m| {
+        let l = m.get_mut(&key).filter(|l| l.loaded)?;
+        let prev = l.state;
+        l.state = (l.state + if back { -1 } else { 1 }).clamp(0, 15);
+        if prev != l.state {
+            l.last_change = 15;
+        }
+        l.dirty = true;
+        Some(l.state)
+    })?;
+    let f = 0.25 + ((state + 5) as f32 / 15.0) * 0.5;
+    let _ = level.play_sound(host, "minecraft:block.lever.click", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.2, f);
+    sync_powered(host, level, pos, s, state);
+    Some(InteractionResult::Success)
+}
+
+/// `powered` шаблона-рычага = «сила > 0»: так его частицы совпадают с `AnalogLeverBlock.animateTick`.
+/// Без обновления соседей и их форм: у Create состояние блока не меняется.
+fn sync_powered(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &str, state: i32) {
+    if flag(s, "powered") == (state != 0) {
+        return;
+    }
+    let new = with_flag(s, "powered", state != 0);
+    if let Some(id) = host.block_state_id(&new) {
+        let _ = level.set_block(host, pos.to_array(), id, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE);
+    }
+}
+
+fn nbt_int(nbt: &Compound, key: &str) -> Option<i32> {
+    match nbt.get(&key.into()) {
+        Some(Tag::Int(v)) => Some(*v),
+        _ => None,
+    }
+}
+
+// ───────────────────────── части ─────────────────────────
+
+struct Diodes;
+
+#[mod_api::horizon_part]
+impl BlockPart for Diodes {
+    /// `DiodeBlock.getStateForPlacement`: выходом от игрока.
+    fn state_for_placement(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
+        let s = level.state_string(e.state)?;
+        if !is_diode(kinetics::block_of(&s)) {
             return None;
         }
-        return aimed_tone(facing_of(text), pos, hit).map(Click::Tone);
+        // `Direction.fromYRot`: 0 юг, 1 запад, 2 север, 3 восток; `facing` — обратно.
+        let q = ((e.context.yaw as f64 / 90.0 + 0.5).floor() as i64).rem_euclid(4);
+        let f = ["north", "east", "south", "west"][q as usize];
+        level.state_with_property(e.state, "facing", f).map(Some)
     }
-    if sneaking && held.is_none() {
-        // The template would change a repeater's delay.
-        return Some(Click::Refuse);
-    }
-    if sneaking || id == LATCH && flag(text, "powered") != flag(text, "powered_side") {
-        return None;
-    }
-    let on_slot = Kind::of(id).is_some() && hits(diode_slot(facing_of(text)), pos, hit, 0.25);
-    Some(if on_slot { Click::Interval } else { Click::Toggle })
-}
 
-pub fn click_server(
-    host: &mut dyn ServerHost,
-    level: LevelRef,
-    pos: Pos,
-    text: &str,
-    player: u128,
-    click: Click,
-) {
-    let centre = pos.map(|v| f64::from(v) + 0.5);
-    let may_build = host.player(player).and_then(|p| p.may_build(&*host)).unwrap_or(true);
-    match click {
-        // The client opens the board and sends what was chosen.
-        Click::Interval | Click::Refuse => {}
-        Click::Tone(which) => {
-            let held = host.player(player).and_then(|p| {
-                let slot = p.selected_slot(&*host)? as u32;
-                p.inventory_slots(&*host)?.into_iter().find(|(i, _)| *i == slot).map(|(_, s)| s)
-            });
-            let item = held.map(|mut stack| {
-                let _ = stack.set_count(1);
-                stack
-            });
-            let tone = tone(&*host, item.as_ref());
-            redstone().set_tone(pos, which, item, tone);
-            let sound = "minecraft:entity.item_frame.add_item";
-            let _ = level.play_sound(host, sound, centre, SoundSource::Blocks, 0.25, 0.1);
+    fn neighbor_changed(&self, level: &mut dyn mod_api::LevelTicksHost, e: &mut mod_api::NeighborChangedEvent) {
+        let Some(s) = level.state_string(e.state) else { return };
+        let block = kinetics::block_of(&s).to_owned();
+        let Some(kind) = kind_of(&block) else { return };
+        let pos = IVec3::new(e.pos.x, e.pos.y, e.pos.z);
+        let dim = e.dimension.key().id().to_owned();
+        // `DiodeBlock.neighborChanged`: сначала опора.
+        pending(|p| p.survive.push((dim, pos)));
+        let tick = {
+            let lv: &dyn mod_api::LevelTicksHost = &*level;
+            let signal = |p: IVec3, d: Direction| lv.signal(p.to_array(), d);
+            let state = |p: IVec3| lv.block_state(p.to_array()).and_then(|b| lv.state_string(b));
+            needs_tick(kind, &s, pos, &Reader { signal: &signal, state: &state })
+        };
+        if tick && let Some(k) = key_of(&block) {
+            // Уже запланированный тик не повторяется (`LevelTicks` хранит один на клетку).
+            let _ = level.schedule_block_tick(pos.to_array(), k, kind.delay());
         }
-        Click::Mode => {
-            let was_receiver = flag(text, "receiver");
-            let power = level.best_neighbor_signal(&*host, pos).unwrap_or(0);
-            let new = set(&set(text, "receiver", !was_receiver), "powered", power > 0);
-            if write(host, level, pos, &new, all()) {
-                redstone().transmit(pos, if was_receiver { 0 } else { power });
-                level.block_tick(host, pos);
-            }
-        }
-        Click::Toggle if may_build => toggle(host, level, pos),
-        Click::Toggle => {}
-        Click::Rotate => {
-            let turned = facing_of(text).clockwise(Axis::Y);
-            if write(host, level, pos, &with(text, "facing", turned.name()), all()) {
-                let _ = level.play_sound(host, "create:wrench_rotate", centre, SoundSource::Blocks, 1.0, 1.0);
-            }
-        }
-        Click::Dismantle => crate::funnel_hooks::dismantle(host, level, pos, player),
     }
-}
 
-/// `BrassDiodeBlock.toggle` and the latches' `activated`.
-pub fn toggle(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
-    let Some(text) = text_at(&*host, level, pos) else { return };
-    let (key, flags) = match id_of(&text) {
-        LATCH | TOGGLE_LATCH => ("powering", BlockUpdateFlags::CLIENTS),
-        id if Kind::of(id).is_some() => ("inverted", all()),
-        _ => return,
-    };
-    let was = flag(&text, key);
-    if write(host, level, pos, &set(&text, key, !was), flags) {
-        let centre = pos.map(|v| f64::from(v) + 0.5);
-        let pitch = if was { 0.5 } else { 0.6 };
-        let _ = level.play_sound(host, "minecraft:block.lever.click", centre, SoundSource::Blocks, 0.3, pitch);
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// The client
-// ---------------------------------------------------------------------------------------------
-
-/// What a player looks at.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Aimed {
-    Tone(Pos, Dir, usize),
-    Interval(Pos),
-}
-
-pub fn aimed(host: &dyn ClientHost) -> Option<Aimed> {
-    let CrosshairTarget::Block { pos, hit, state, .. } = crate::contraptions::crosshair(host)? else {
-        return None;
-    };
-    let text = host.block_state_string(state)?;
-    let (pos, id, facing) = (at(pos), id_of(&text), facing_of(&text));
-    if id == LINK {
-        return aimed_tone(facing, pos, hit.point).map(|i| Aimed::Tone(pos, facing, i));
-    }
-    (Kind::of(id).is_some() && hits(diode_slot(facing), pos, hit.point, 0.25)).then_some(Aimed::Interval(pos))
-}
-
-// ---------------------------------------------------------------------------------------------
-// Parts
-// ---------------------------------------------------------------------------------------------
-
-pub fn register(registrar: &mut dyn Registrar) {
-    let link = registrar.block_key(LINK);
-    registrar.block_part(link, LinkPart);
-    let part: Arc<dyn BlockPart> = Arc::new(DiodePart);
-    for id in DIODES {
-        let key = registrar.block_key(id);
-        registrar.attach_block_part(key, "create_diode", Arc::clone(&part));
-    }
-}
-
-struct LinkPart;
-
-impl LinkPart {
-    /// `RedstoneLinkBlock.updateTransmittedSignal`
-    fn transmit(level: &mut dyn LevelWriteHost, pos: Pos, text: &str) {
-        let mut power = level.best_neighbor_signal(pos);
-        if redstone().links.get(&pos).is_some_and(|l| l.gauge) {
-            power = 15;
-        }
-        if flag(text, "powered") != (power > 0)
-            && let Some(new) = level.block_state_id(&set(text, "powered", power > 0))
+    fn tick_block(&self, level: &mut dyn mod_api::LevelWriteHost, e: &mut mod_api::TickBlockEvent) -> Flow {
+        let Some(s) = level.state_string(e.state) else { return Flow::Continue };
+        let block = kinetics::block_of(&s).to_owned();
+        let Some(kind) = kind_of(&block) else { return Flow::Continue };
+        let pos = IVec3::new(e.pos.x, e.pos.y, e.pos.z);
+        let (new, again) = {
+            let lv: &dyn mod_api::LevelTicksHost = &*level;
+            let signal = |p: IVec3, d: Direction| lv.signal(p.to_array(), d);
+            let state = |p: IVec3| lv.block_state(p.to_array()).and_then(|b| lv.state_string(b));
+            tick_state(kind, &s, pos, &Reader { signal: &signal, state: &state })
+        };
+        if new != s
+            && let Some(id) = level.block_state_id(&new)
         {
-            level.set_block(pos, new, BlockUpdateFlags::CLIENTS);
+            // Ванильный диод пишет с `UPDATE_CLIENTS` и обновляет блок спереди в `onPlace`;
+            // здесь соседи — сразу, а соседи блока спереди — в серверной части тика.
+            let _ = level.set_block(pos.to_array(), id, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS);
         }
-        redstone().transmit(pos, power);
-    }
-}
-
-fn free(level: &dyn LevelHost, pos: Pos) -> bool {
-    level.block_state(pos).is_some_and(|s| level.block_states().replaceable(s).unwrap_or(false))
-}
-
-impl BlockPart for LinkPart {
-    fn block_subscribed(&self) -> &'static [Option<HookId>] {
-        &[
-            Some(HookId::StateForPlacement),
-            Some(HookId::CanSurvive),
-            Some(HookId::UpdateShape),
-            Some(HookId::OnPlace),
-            Some(HookId::NeighborChanged),
-            Some(HookId::TickBlock),
-            Some(HookId::BlockSignal),
-            Some(HookId::IsSignalSource),
-            Some(HookId::ShouldRedstoneWireConnectTo),
-        ]
-    }
-
-    fn state_for_placement(
-        &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
-    ) -> Option<Option<BlockState>> {
-        let face = dir_from_api(event.context.face);
-        let pos = at(event.context.pos);
-        if free(level, add(pos, face.opposite().vector())) {
-            return Some(None);
+        if again && let Some(k) = key_of(&block) {
+            let _ = level.schedule_block_tick(pos.to_array(), k, kind.delay());
         }
-        Some(event.state.with(&level.block_states(), "facing", face.name()).ok())
+        Flow::Cancel
     }
 
-    fn can_survive(&self, level: &dyn LevelHost, event: &mut CanSurviveEvent) -> Option<bool> {
-        let facing = facing_of(&level.state_string(event.state)?);
-        Some(!free(level, add(at(event.pos), facing.opposite().vector())))
+    /// `DiodeBlock.updateShape`: блок снизу сменился — проверить опору.
+    fn update_shape(&self, level: &mut dyn mod_api::LevelTicksHost, e: &mut mod_api::UpdateShapeEvent) -> Option<mod_api::BlockState> {
+        let s = level.state_string(e.state)?;
+        if !is_diode(kinetics::block_of(&s)) {
+            return None;
+        }
+        if e.direction == Direction::Down {
+            let dim = e.dimension.key().id().to_owned();
+            pending(|p| p.survive.push((dim, IVec3::new(e.pos.x, e.pos.y, e.pos.z))));
+        }
+        Some(e.state)
     }
 
-    fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockState> {
-        let facing = facing_of(&level.state_string(event.state)?);
-        let loose = dir_from_api(event.direction) == facing.opposite()
-            && level.block_states().replaceable(event.neighbour).unwrap_or(false);
-        loose.then(|| level.block_state_id("minecraft:air"))?
+    /// Свойства ванильного повторителя (`initialProperties(() -> Blocks.REPEATER)`): поршень
+    /// ломает. Часть висит только на диодах.
+    fn piston_push_reaction(&self, _e: &mut mod_api::PistonPushReactionEvent) -> Option<mod_api::PushReaction> {
+        Some(mod_api::PushReaction::Popped)
     }
 
-    fn on_place(&self, level: &mut dyn LevelWriteHost, event: &mut OnPlaceEvent) -> Flow {
-        let _in = dims::enter(event.dimension);
-        if event.state.block() != event.old.block()
-            && !event.moved
-            && dims::runs()
-            && let Some(text) = level.state_string(event.state)
-        {
-            let pos = at(event.pos);
-            set_state(pos, Some(&text));
-            if !flag(&text, "receiver") {
-                Self::transmit(level, pos, &text);
+    fn is_signal_source(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::IsSignalSourceEvent) {
+        if level.state_string(e.state).is_some_and(|s| is_diode(kinetics::block_of(&s))) {
+            e.source = true;
+        }
+    }
+
+    fn block_signal(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::BlockSignalEvent) {
+        let Some(s) = level.state_string(e.state) else { return };
+        if let Some(kind) = kind_of(kinetics::block_of(&s)) {
+            e.signal = diode_signal(kind, &s, vec(e.face));
+        }
+    }
+
+    /// `canConnectRedstone`: латунные диоды и триггер-защёлка — по оси, триггер — с любой
+    /// горизонтальной стороны.
+    fn should_redstone_wire_connect_to(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::ShouldRedstoneWireConnectToEvent) {
+        let Some(s) = level.state_string(e.state) else { return };
+        let Some(kind) = kind_of(kinetics::block_of(&s)) else { return };
+        e.connected = match e.direction {
+            None => false,
+            Some(d) => {
+                let v = vec(d);
+                if kind == Kind::Powered { v.y == 0 } else { kinetics::axis_sign(v).0 == kinetics::axis_sign(facing(&s)).0 }
             }
+        };
+    }
+
+    /// Каждая смена состояния диода — обновить блок спереди (`onPlace`); снятый диод — тоже
+    /// (`affectNeighborsAfterRemoval`).
+    fn on_block_state_change(&self, level: mod_api::LevelSide<'_>, e: &mut mod_api::OnBlockStateChangeEvent) {
+        let mod_api::LevelSide::Server(level) = level else { return };
+        if e.predicted {
+            return;
         }
-        Flow::Continue
+        let (Some(st), Some(old), Some(new)) = (level.state_string(e.state), level.state_string(e.old), level.state_string(e.new)) else { return };
+        let (b, bo, bn) = (kinetics::block_of(&st), kinetics::block_of(&old), kinetics::block_of(&new));
+        let dim = e.dimension.key().id().to_owned();
+        let pos = IVec3::new(e.pos.x, e.pos.y, e.pos.z);
+        if b == bn && is_diode(bn) {
+            pending(|p| p.fronts.push((dim.clone(), pos, new.clone())));
+        }
+        if b == bo && bo != bn && is_diode(bo) {
+            pending(|p| p.fronts.push((dim, pos, old.clone())));
+        }
     }
 
-    fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) {
-        let _in = dims::enter(event.dimension);
-        level.schedule_block_tick(at(event.pos), event.state.block(), 1);
+    fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        click(host, e.click)
     }
 
-    fn tick_block(&self, level: &mut dyn LevelWriteHost, event: &mut TickBlockEvent) -> Flow {
-        let _in = dims::enter(event.dimension);
-        let pos = at(event.pos);
-        let text = level.state_string(event.state).filter(|t| !flag(t, "receiver"));
-        if let Some(text) = text.filter(|_| dims::runs()) {
-            Self::transmit(level, pos, &text);
-            for cell in [pos, add(pos, facing_of(&text).opposite().vector())] {
-                if let Some(state) = level.block_state(cell) {
-                    level.update_neighbors(cell, state, NeighbourUpdate::Neighbours);
+    fn use_without_item(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        click(host, e.click)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for Diodes {
+    fn block_entity_ticks(&self, _host: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
+    }
+
+    /// `BrassDiodeBlockEntity.tick` → `updateState` повторителя, удлинителя и генератора.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
+        *e.reply = BlockEntityTickReply::Unchanged;
+        let dim = host.dimension().to_owned();
+        let Some(level) = level_of(&*host, &dim) else { return };
+        let pos = IVec3::from_array(e.pos);
+        // Обновления спереди от тика блока в этом тике — раньше логики, как у Create.
+        flush(host, level, &dim, Some(pos));
+        let Some(s) = state_at(&*host, level, pos) else { return };
+        let Some(kind) = kind_of(kinetics::block_of(&s)) else { return };
+        if !is_brass(kinetics::block_of(&s)) {
+            return;
+        }
+        let key = (dim.clone(), pos);
+        let mut b = brass(|m| m.get(&key).copied()).unwrap_or_default();
+        if !b.loaded {
+            b = Brass::from_saved(&e.entity.nbt, kind);
+        }
+        let powered = flag(&s, "powered");
+        let powering = flag(&s, "powering");
+        let max = b.max;
+        let at_max = b.state >= max;
+        let at_min = b.state <= 0;
+        let _ = at_max;
+        let mut set_powering: Option<bool> = None;
+        match kind {
+            Kind::Repeater => 'r: {
+                // `PulseRepeaterBlockEntity.updateState`.
+                if at_min && !powered {
+                    break 'r;
+                }
+                if b.state > max + 1 {
+                    if !powered && !powering {
+                        b.state = 0;
+                    }
+                    break 'r;
+                }
+                b.state += 1;
+                if b.state == max - 1 && !powering {
+                    set_powering = Some(true);
+                }
+                if b.state == max + 1 && powering {
+                    set_powering = Some(false);
+                }
+            }
+            Kind::Extender => 'x: {
+                // `PulseExtenderBlockEntity.updateState`.
+                if at_min && !powered {
+                    break 'x;
+                }
+                if at_min || powered {
+                    set_powering = Some(true);
+                    b.state = max;
+                    break 'x;
+                }
+                if b.state == 1 {
+                    if powering {
+                        set_powering = Some(false);
+                    }
+                    if !powered {
+                        b.state = 0;
+                    }
+                    break 'x;
+                }
+                if !powered {
+                    b.state -= 1;
+                }
+            }
+            _ => {
+                // `PulseTimerBlockEntity.updateState`.
+                if powered || b.state >= max - 1 {
+                    b.state = 0;
+                } else {
+                    b.state += 1;
+                }
+                let should = !powered && if max == 2 { b.state == 0 } else { b.state <= 1 };
+                if powering != should {
+                    set_powering = Some(should);
                 }
             }
         }
-        Flow::Cancel
+        if let Some(v) = set_powering
+            && v != powering
+        {
+            set_state(host, level, pos, &with_flag(&s, "powering", v));
+            flush(host, level, &dim, Some(pos));
+        }
+        if b.persist(&mut e.entity.nbt) {
+            *e.reply = BlockEntityTickReply::Changed;
+        }
+        // Клиент считает состояние сам от последней присланной точки (как клиентский тик
+        // Create); новая точка — когда счёт пошёл иначе.
+        let now = level.game_time(&*host).unwrap_or(0);
+        let rate = b.state - b.prev;
+        let predicted = b.shown.map(|(st, t, r, m)| (st + r * (now - t) as i32, m));
+        if predicted != Some((b.state, b.max)) {
+            b.shown = Some((b.state, now, rate, b.max));
+            let mut c = Compound::new();
+            c.insert("S".into(), Tag::Int(b.state));
+            c.insert("T".into(), Tag::Long(now));
+            c.insert("R".into(), Tag::Int(rate));
+            c.insert("M".into(), Tag::Int(b.max));
+            e.entity.nbt.insert(KEY_SHOW.into(), Tag::Compound(c));
+            *e.reply = BlockEntityTickReply::Changed;
+            host.block_entity_sync(e.pos);
+        }
+        b.prev = b.state;
+        brass(|m| m.insert(key, b));
     }
 
-    fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
-        let _in = dims::enter(event.dimension);
-        event.signal = 0;
-        let Some(text) = level.state_string(event.state).filter(|t| flag(t, "receiver")) else {
+    fn block_entity_update_tag(&self, e: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let t = e.entity.nbt.get(&KEY_SHOW.into())?.clone();
+        let mut c = Compound::new();
+        c.insert(KEY_SHOW.into(), t);
+        Some(c)
+    }
+
+    /// `BrassDiodeRenderer`: индикатор цветом хода (`getProgress`), без поворота.
+    fn block_entity_submit(&self, host: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
+        crate::createui::submit_box(&mut *e.draw, IVec3::from_array(e.pos));
+        let Some(s) = host.block_state_string(e.state) else { return };
+        if !is_brass(kinetics::block_of(&s)) {
             return;
-        };
-        let side = dir_from_api(event.face).opposite();
-        if dims::runs() && (!event.direct || side == facing_of(&text)) {
-            event.signal = redstone().links.get(&at(event.pos)).map_or(0, |l| l.received);
         }
-    }
-
-    fn is_signal_source(&self, level: &dyn LevelHost, event: &mut IsSignalSourceEvent) {
-        let text = level.state_string(event.state);
-        event.source = text.is_some_and(|t| flag(&t, "receiver") && flag(&t, "powered"));
-    }
-
-    fn should_redstone_wire_connect_to(&self, _: &dyn LevelHost, event: &mut ShouldRedstoneWireConnectToEvent) {
-        event.connected = event.direction.is_some();
-    }
-}
-
-struct DiodePart;
-
-/// `DiodeBlock.getInputSignal`, or a latch's `isPoweredOnSides`, on one side.
-fn powered_from(level: &dyn LevelWriteHost, pos: Pos, side: Dir, direction: Direction) -> bool {
-    let from = add(pos, side.vector());
-    level.signal(from, direction) > 0
-        || level
-            .block_state(from)
-            .and_then(|s| level.state_string(s))
-            .is_some_and(|t| id_of(&t) == "minecraft:redstone_wire" && prop(&t, "power") != Some("0"))
-}
-
-fn input(level: &dyn LevelWriteHost, pos: Pos, side: Dir) -> bool {
-    let direction = match side {
-        Dir::Down => Direction::Down,
-        Dir::Up => Direction::Up,
-        Dir::North => Direction::North,
-        Dir::South => Direction::South,
-        Dir::West => Direction::West,
-        Dir::East => Direction::East,
-    };
-    powered_from(level, pos, side, direction)
-}
-
-fn sides(level: &dyn LevelWriteHost, pos: Pos, facing: Dir) -> bool {
-    let left = facing.clockwise(Axis::Y);
-    input(level, pos, left) || input(level, pos, left.opposite())
-}
-
-/// `PoweredLatchBlock.tick`
-fn latched(text: &str, back: bool, side: bool) -> String {
-    let (was_back, was_side) = (flag(text, "powered"), flag(text, "powered_side"));
-    let mut powering = flag(text, "powering");
-    if was_back != back {
-        if back {
-            powering = true;
-        } else if was_side {
-            powering = false;
-        }
-    }
-    if was_side != side {
-        if side {
-            powering = false;
-        } else if was_back {
-            powering = true;
-        }
-    }
-    set(&set(&set(text, "powered", back), "powered_side", side), "powering", powering)
-}
-
-impl BlockPart for DiodePart {
-    fn block_subscribed(&self) -> &'static [Option<HookId>] {
-        &[
-            Some(HookId::NeighborChanged),
-            Some(HookId::TickBlock),
-            Some(HookId::BlockSignal),
-            Some(HookId::IsSignalSource),
-            Some(HookId::ShouldRedstoneWireConnectTo),
-        ]
-    }
-
-    /// `checkTickOnNeighbor`. The template's own check follows and finds the tick scheduled.
-    fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) {
-        let _in = dims::enter(event.dimension);
-        let Some(text) = level.state_string(event.state) else { return };
-        let (pos, facing) = (at(event.pos), facing_of(&text));
-        let back = input(level, pos, facing) != flag(&text, "powered");
-        let side = id_of(&text) == LATCH && sides(level, pos, facing) != flag(&text, "powered_side");
-        if back || side {
-            let delay = if Kind::of(id_of(&text)).is_some() { 2 } else { 1 };
-            level.schedule_block_tick(pos, event.state.block(), delay);
-        }
-    }
-
-    fn tick_block(&self, level: &mut dyn LevelWriteHost, event: &mut TickBlockEvent) -> Flow {
-        let _in = dims::enter(event.dimension);
-        let Some(text) = level.state_string(event.state) else { return Flow::Cancel };
-        let (pos, facing) = (at(event.pos), facing_of(&text));
-        let (was, on) = (flag(&text, "powered"), input(level, pos, facing));
-        let latch = Kind::of(id_of(&text)).is_none();
-        let write = |new: &str, level: &mut dyn LevelWriteHost| {
-            if new != text
-                && let Some(state) = level.block_state_id(new)
-            {
-                level.set_block(pos, state, BlockUpdateFlags::CLIENTS);
+        // A Ponder virtual block is never an in-world timed diode. Its clock,
+        // and even its logical position, must not update the live brass cache.
+        let scene = crate::ponder::show::frame().is_some();
+        if !scene && crate::ponder::scene_rendering() {
+            if let Some((state,max)) = crate::ponder::pulse_pose(e.pos, kinetics::block_of(&s)) {
+                draw_diode_indicator(e.draw,state,max);
+                crate::ponder::draw_pulse_box(e.pos,kinetics::block_of(&s),e.draw);
             }
+            return;
+        }
+        let (state, max) = match e.entity.nbt.get(&KEY_SHOW.into()) {
+            Some(Tag::Compound(c)) => {
+                let i = |k: &str| match c.get(&k.into()) {
+                    Some(Tag::Int(v)) => *v,
+                    _ => 0,
+                };
+                let t = match c.get(&"T".into()) {
+                    Some(Tag::Long(v)) => *v,
+                    _ => 0,
+                };
+                let now = crate::create::game_time(&*e.draw);
+                (i("S") + i("R") * (now - t).max(0) as i32, i("M"))
+            }
+            _ => (0, 2),
         };
-        if id_of(&text) == LATCH {
-            write(&latched(&text, on, sides(level, pos, facing)), level);
-            return Flow::Cancel;
+        let pos = IVec3::from_array(e.pos);
+        if !scene {
+            client(|c| {
+                let t = c.ticks;
+                c.brass.insert(pos, (max.max(INTERVAL_MIN), t));
+            });
         }
-        // `DiodeBlock.tick`: a pulse that is over already still counts.
-        write(&set(&text, "powered", !was || on), level);
-        if !was && !on {
-            level.schedule_block_tick(pos, event.state.block(), if latch { 1 } else { 2 });
+        draw_diode_indicator(e.draw,state,max);
+    }
+}
+
+fn draw_diode_indicator(draw: &mut dyn mod_api::BlockEntityDrawContext, state: i32, max: i32) {
+        let max = max.max(2);
+        let progress = state.clamp(0, max) as f32 / max as f32;
+        let color = mix_colors(0x2C0300, 0xCD0000, progress);
+        element(draw, "create:block/diodes/pulse_repeater/idle", [3.96875, 1.96875, 3.96875], [12.03125, 3.0, 12.03125], &DIODE_INDICATOR, color);
+}
+
+/// Грани индикатора диода (`create:block/diodes/indicator`).
+const DIODE_INDICATOR: [Face; 5] = [
+    Face { dir: Direction::North, uv: [4.0, 4.0, 12.0, 5.0], rot: 180 },
+    Face { dir: Direction::East, uv: [11.0, 4.0, 12.0, 12.0], rot: 90 },
+    Face { dir: Direction::South, uv: [4.0, 11.0, 12.0, 12.0], rot: 0 },
+    Face { dir: Direction::West, uv: [4.0, 12.0, 5.0, 4.0], rot: 90 },
+    Face { dir: Direction::Up, uv: [4.0, 4.0, 12.0, 12.0], rot: 0 },
+];
+
+/// Грани индикатора рычага (`create:block/analog_lever/indicator`).
+const LEVER_INDICATOR: [Face; 4] = [
+    Face { dir: Direction::North, uv: [2.0, 10.0, 3.0, 16.0], rot: 270 },
+    Face { dir: Direction::East, uv: [3.0, 9.0, 11.02, 10.0], rot: 0 },
+    Face { dir: Direction::South, uv: [11.0, 10.0, 12.0, 16.0], rot: 90 },
+    Face { dir: Direction::West, uv: [3.0, 9.0, 11.02, 10.0], rot: 0 },
+];
+
+struct Face {
+    dir: Direction,
+    uv: [f32; 4],
+    rot: u32,
+}
+
+/// Элемент модели (`from`..`to` в шестнадцатых) гранями, как их печёт `FaceBakery`
+/// (`FaceInfo`, поворот UV), каждая — умноженная на цвет (`SuperByteBuffer.color`).
+fn element(draw: &mut dyn mod_api::BlockEntityDrawContext, sprite: &str, from: [f32; 3], to: [f32; 3], faces: &[Face], color: u32) {
+    let [x0, y0, z0] = from.map(|v| v / 16.0);
+    let [x1, y1, z1] = to.map(|v| v / 16.0);
+    for f in faces {
+        let v: [[f32; 3]; 4] = match f.dir {
+            Direction::Down => [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]],
+            Direction::Up => [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
+            Direction::North => [[x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0]],
+            Direction::South => [[x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1]],
+            Direction::West => [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]],
+            Direction::East => [[x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0]],
+        };
+        // Вершина i берёт угол UV (i + rot/90) % 4: углу k — вершина (k - rot/90) % 4.
+        let s = (f.rot / 90) as usize % 4;
+        let corners = [0usize, 1, 2, 3].map(|k| v[(k + 4 - s) % 4]);
+        draw.quad(sprite, corners, f.uv, color);
+    }
+}
+
+/// `Color.mixColors`.
+fn mix_colors(c1: u32, c2: u32, w: f32) -> u32 {
+    let ch = |c: u32, s: u32| ((c >> s) & 0xFF) as f32;
+    let mix = |s: u32| ((ch(c1, s) + (ch(c2, s) - ch(c1, s)) * w) as i32).clamp(0, 255) as u32;
+    (mix(16) << 16) | (mix(8) << 8) | mix(0)
+}
+
+struct AnalogLever;
+
+#[mod_api::horizon_part]
+impl BlockPart for AnalogLever {
+    /// `getSignal` — сила во все стороны, `getDirectSignal` — только в опору.
+    fn block_signal(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::BlockSignalEvent) {
+        let Some(s) = level.state_string(e.state) else { return };
+        if kinetics::block_of(&s) != ANALOG_LEVER {
+            return;
         }
-        if !was && latch {
-            let powering = !flag(&text, "powering");
-            write(&set(&set(&text, "powered", true), "powering", powering), level);
+        if e.direct && vec(e.face) != -lever_connected(&s) {
+            e.signal = 0;
+            return;
         }
-        Flow::Cancel
+        let dim = e.dimension.key().id().to_owned();
+        let pos = IVec3::new(e.pos.x, e.pos.y, e.pos.z);
+        e.signal = levers(|m| m.get(&(dim, pos)).map_or(0, |l| l.state));
     }
 
-    fn block_signal(&self, level: &dyn LevelHost, event: &mut BlockSignalEvent) {
-        let _in = dims::enter(event.dimension);
-        let on = level.state_string(event.state).is_some_and(|t| {
-            dir_from_api(event.face).opposite() == facing_of(&t)
-                && flag(&t, "powering") != flag(&t, "inverted")
-        });
-        event.signal = if on { 15 } else { 0 };
+    fn use_without_item(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
+        click(host, e.click)
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for AnalogLever {
+    fn block_entity_ticks(&self, _host: &dyn Host, e: &mut BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
     }
 
-    fn is_signal_source(&self, _: &dyn LevelHost, event: &mut IsSignalSourceEvent) {
-        event.source = true;
+    /// `AnalogLeverBlockEntity.tick`: через 15 тиков после смены — обновить соседей и опору.
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, e: &mut BlockEntityTickEvent<'_>) {
+        *e.reply = BlockEntityTickReply::Unchanged;
+        let dim = host.dimension().to_owned();
+        let Some(level) = level_of(&*host, &dim) else { return };
+        let pos = IVec3::from_array(e.pos);
+        let Some(s) = state_at(&*host, level, pos) else { return };
+        if kinetics::block_of(&s) != ANALOG_LEVER {
+            return;
+        }
+        let key = (dim, pos);
+        let mut l = levers(|m| m.get(&key).copied()).unwrap_or_default();
+        if !l.loaded {
+            l.state = nbt_int(&e.entity.nbt, KEY_STATE).unwrap_or(0).clamp(0, 15);
+            l.last_change = nbt_int(&e.entity.nbt, KEY_CHANGE).unwrap_or(0);
+            l.loaded = true;
+            l.dirty = true;
+        }
+        if l.last_change > 0 {
+            l.last_change -= 1;
+            if l.last_change == 0 {
+                // `AnalogLeverBlock.updateNeighbors`.
+                if let Some(id) = host.block_state_id(&s) {
+                    let _ = level.update_neighbors(host, pos.to_array(), id, NeighbourUpdate::Neighbours);
+                    let _ = level.update_neighbors(host, (pos - lever_connected(&s)).to_array(), id, NeighbourUpdate::Neighbours);
+                }
+            }
+            e.entity.nbt.insert(KEY_CHANGE.into(), Tag::Int(l.last_change));
+            *e.reply = BlockEntityTickReply::Changed;
+        }
+        sync_powered(host, level, pos, &s, l.state);
+        if l.dirty {
+            l.dirty = false;
+            e.entity.nbt.insert(KEY_STATE.into(), Tag::Int(l.state));
+            e.entity.nbt.insert(KEY_CHANGE.into(), Tag::Int(l.last_change));
+            *e.reply = BlockEntityTickReply::Changed;
+            host.block_entity_sync(e.pos);
+        }
+        levers(|m| m.insert(key, l));
     }
 
-    fn should_redstone_wire_connect_to(&self, level: &dyn LevelHost, event: &mut ShouldRedstoneWireConnectToEvent) {
-        event.connected = event.direction.is_some_and(|d| {
-            let axis = dir_from_api(d).axis();
-            let text = level.state_string(event.state).unwrap_or_default();
-            if id_of(&text) == LATCH { axis != Axis::Y } else { axis == facing_of(&text).axis() }
-        });
+    fn block_entity_update_tag(&self, e: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let mut c = Compound::new();
+        c.insert(KEY_STATE.into(), Tag::Int(nbt_int(&e.entity.nbt, KEY_STATE).unwrap_or(0)));
+        Some(c)
     }
+
+    /// `AnalogLeverRenderer`: ручка повёрнута на силу/15 × 90°, индикатор — цветом силы.
+    fn block_entity_submit(&self, host: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
+        let Some(s) = host.block_state_string(e.state) else { return };
+        if kinetics::block_of(&s) != ANALOG_LEVER {
+            return;
+        }
+        let target = nbt_int(&e.entity.nbt, KEY_STATE).unwrap_or(0) as f32;
+        let pos = IVec3::from_array(e.pos);
+        let partial = e.draw.partial();
+        // A Ponder analogue lever is a synthetic draw BE with its own
+        // authored Chaser.EXP. Do not touch the live coordinate cache.
+        let state = crate::ponder::show::lever(e.pos).or_else(|| crate::ponder::analog_pose(e.pos)).unwrap_or_else(|| client(|c| {
+            let l = c.levers.entry(pos).or_insert((0.0, 0.0, target, 0));
+            l.2 = target;
+            l.3 = c.ticks;
+            l.0 + (l.1 - l.0) * partial
+        }));
+        // `transform`: поворот по `facing` вокруг вертикали, затем по `face` вокруг X.
+        let f = facing(&s);
+        let ry = match (f.x, f.z) {
+            (0, 1) => 0.0,
+            (-1, 0) => -90.0,
+            (0, -1) => 180.0,
+            _ => 90.0,
+        };
+        let rx = match kinetics::prop(&s, "face") {
+            Some("floor") => 0.0,
+            Some("wall") => 90.0,
+            _ => 180.0,
+        };
+        let draw = &mut *e.draw;
+        draw.push();
+        draw.rotate_about([0.0, 1.0, 0.0], ry, [0.5; 3]);
+        draw.rotate_about([1.0, 0.0, 0.0], rx, [0.5; 3]);
+        draw.push();
+        draw.rotate_about([1.0, 0.0, 0.0], state / 15.0 * 90.0, [0.5, 1.0 / 16.0, 0.5]);
+        create::draw_model(draw, LEVER_HANDLE, &[], None);
+        draw.pop();
+        let color = mix_colors(0x2C0300, 0xCD0000, state / 15.0);
+        element(draw, "create:block/analog_lever", [4.99, 1.0, 3.99], [11.01, 2.0, 12.01], &LEVER_INDICATOR, color);
+        draw.pop();
+    }
+}
+
+pub(crate) const LEVER_HANDLE: &str = "create:block/analog_lever/handle";
+
+/// `BrassDiodeBlock`/`ToggleLatchBlock` после установки (`DiodeBlock.setPlacedBy`): вход
+/// уже подан — тик через 1.
+struct PlacedDiode;
+
+#[mod_api::horizon_part]
+impl ItemPart for PlacedDiode {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, e: &mut mod_api::OnBlockPlacedByEvent<'_>) {
+        let Some(s) = host.block_state_string(e.state) else { return };
+        let Some(kind) = kind_of(kinetics::block_of(&s)) else { return };
+        let Some(level) = e.placer.and_then(|p| p.entity().level(&*host)) else { return };
+        let Some(dim) = level.dimension().id(&*host) else { return };
+        let pos = IVec3::from_array(e.pos);
+        let signal = |p: IVec3, d: Direction| level.signal(&*host, p.to_array(), d).unwrap_or(0);
+        let state = |p: IVec3| state_at(&*host, level, p);
+        let r = Reader { signal: &signal, state: &state };
+        let on = r.input(pos, facing(&s)) > 0;
+        let _ = kind;
+        if on {
+            let now = level.game_time(&*host).unwrap_or(0);
+            pending(|p| p.placed.push((dim.as_str().to_owned(), pos, now + 1)));
+        }
+    }
+}
+
+pub(crate) fn register(r: &mut dyn Registrar) {
+    let mut keys = HashMap::new();
+    for b in DIODES {
+        keys.insert(b, r.block_key(b));
+    }
+    let _ = KEYS.set(keys);
+    let _ = DUST.set(r.particle_key("minecraft:dust"));
+    for b in [PULSE_REPEATER, PULSE_EXTENDER, PULSE_TIMER] {
+        let ty = r.block_entity_type(b).blocks(&[b]).build();
+        if let Err(e) = r.block_entity_part(&ty, Diodes) {
+            eprintln!("physblock: {b} not registered: {e:?}");
+        }
+    }
+    for b in [POWERED_LATCH, TOGGLE_LATCH] {
+        let k = r.block_key(b);
+        r.block_part(k, Diodes);
+    }
+    for b in DIODES {
+        let item = r.item_key(b);
+        r.item_part(item, PlacedDiode);
+    }
+    let ty = r.block_entity_type(ANALOG_LEVER).blocks(&[ANALOG_LEVER]).build();
+    if let Err(e) = r.block_entity_part(&ty, AnalogLever) {
+        eprintln!("physblock: analog lever not registered: {e:?}");
+    }
+}
+
+// ───────────────────────── клиент ─────────────────────────
+
+#[derive(Default)]
+struct Client {
+    ticks: u64,
+    /// Рычаги: значение прошлого тика, этого, цель (`LerpedFloat.chase(state, 0.2, EXP)`),
+    /// тик, когда его рисовали.
+    levers: HashMap<IVec3, (f32, f32, f32, u64)>,
+    /// Латунные диоды в мире: интервал, тик, когда его рисовали.
+    brass: HashMap<IVec3, (i32, u64)>,
+}
+
+static CLIENT: LazyLock<Mutex<Client>> = LazyLock::new(|| Mutex::new(Client::default()));
+
+fn client<R>(f: impl FnOnce(&mut Client) -> R) -> R {
+    f(&mut CLIENT.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+pub(crate) fn client_clear() {
+    client(|c| *c = Client::default());
+}
+
+/// Тик клиента: рычаги догоняют силу (`clientState.tickChaser`).
+pub(crate) fn client_tick() {
+    client(|c| {
+        c.ticks += 1;
+        let now = c.ticks;
+        c.levers.retain(|_, l| now <= l.3 + 40);
+        for l in c.levers.values_mut() {
+            l.0 = l.1;
+            l.1 += (l.2 - l.1) * 0.2;
+        }
+        c.brass.retain(|_, b| now <= b.1 + 40);
+    });
+}
+
+/// Сила рычага в `pos` для инженерных очков (`tooltip.analogStrength`).
+pub(crate) fn client_lever_state(pos: IVec3) -> Option<i32> {
+    client(|c| c.levers.get(&pos).map(|l| l.2 as i32))
+}
+
+/// Интервал латунного диода в `pos` (его рисуют — значит, видно).
+pub(crate) fn client_interval(pos: IVec3) -> Option<i32> {
+    client(|c| c.brass.get(&pos).map(|b| b.0))
+}
+
+/// Клиент: ПКМ по включённому рычагу — частица, как `AnalogLeverBlock.useWithoutItem` на
+/// клиенте (шаблон-рычаг рисует её сам, только когда включает).
+pub(crate) fn client_use(host: &mut dyn ClientHost, pos: [i32; 3], state: &str) {
+    if kinetics::block_of(state) != ANALOG_LEVER || !flag(state, "powered") {
+        return;
+    }
+    let Some(&dust) = DUST.get() else { return };
+    let d = -facing(state);
+    let d1 = -lever_connected(state);
+    let at = IVec3::from_array(pos).as_dvec3() + 0.5 + d.as_dvec3() * 0.1 + d1.as_dvec3() * 0.2;
+    let _ = host.add_particle(&ParticleOptions::dust(dust, [1.0, 0.0, 0.0], 1.0), at.to_array(), [0.0; 3]);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Runs a pulse block with an input that is on for `held` ticks: when its output is on.
-    fn run(kind: Kind, interval: i32, held: usize, ticks: usize) -> Vec<usize> {
-        let mut diode = Diode::new(kind, Dir::North);
-        diode.set_interval(interval);
-        let mut powering = false;
-        (0..ticks)
-            .filter(|t| {
-                powering = diode.step(*t < held, powering);
-                powering
-            })
-            .collect()
+    fn reader<'a>(signal: &'a dyn Fn(IVec3, Direction) -> i32, state: &'a dyn Fn(IVec3) -> Option<String>) -> Reader<'a> {
+        Reader { signal, state }
     }
 
     #[test]
-    fn a_pulse_repeater_answers_once_with_two_ticks() {
-        assert_eq!(run(Kind::Repeater, 10, 40, 60), [8, 9]);
-        assert_eq!(run(Kind::Repeater, 10, 2, 60), [8, 9]);
+    fn interval_settings_round_trip_like_create() {
+        assert_eq!(value_settings(2), (0, 2));
+        assert_eq!(value_settings(60), (0, 60));
+        assert_eq!(value_settings(61), (1, 3));
+        assert_eq!(value_settings(1200), (1, 60));
+        assert_eq!(value_settings(1201), (2, 1));
+        assert_eq!(format_interval(20), "20t");
+        assert_eq!(format_interval(60), "3s");
+        assert_eq!(format_interval(1200), "1m");
+        assert_eq!(format_settings(0, 0), "2t");
+        assert_eq!(format_settings(1, 5), "0:05");
+        assert_eq!(format_settings(2, 3), "3:00");
     }
 
     #[test]
-    fn a_pulse_extender_holds_on() {
-        assert_eq!(run(Kind::Extender, 5, 3, 20), [0, 1, 2, 3, 4, 5, 6]);
+    fn idle_extender_board_edit_is_durable_without_a_pulse() {
+        let mut nbt = Compound::new();
+        nbt.insert(KEY_STATE.into(), Tag::Int(0));
+        nbt.insert(KEY_VALUE.into(), Tag::Int(2));
+        // An unrelated stored field and a contradictory client presentation are
+        // left alone and never used to reconstruct the server interval.
+        nbt.insert("Other".into(), Tag::Int(91));
+        let mut shown = Compound::new();
+        shown.insert("M".into(), Tag::Int(2));
+        nbt.insert(KEY_SHOW.into(), Tag::Compound(shown));
+        let mut b = Brass::from_saved(&nbt, Kind::Extender);
+        assert_eq!((b.state, b.max), (0, 2));
+        assert!(!b.persist(&mut nbt));
+
+        // UI is handled before the idle ticker sees the block. Neither redstone
+        // input nor countdown changes b after this value-board edit.
+        b.configure(40);
+        assert_eq!(b.state, 0);
+        assert!(b.persist(&mut nbt));
+        assert_eq!(nbt_int(&nbt, KEY_VALUE), Some(40));
+        assert_eq!(nbt_int(&nbt, "Other"), Some(91));
+        let fresh = Brass::from_saved(&nbt, Kind::Extender);
+        assert_eq!((fresh.state, fresh.max), (0, 40));
+        assert_eq!(fresh.shown, None);
+        assert!(!fresh.persist(&mut nbt), "an unchanged idle diode need not dirty its chunk");
     }
 
     #[test]
-    fn a_pulse_timer_runs_until_it_is_powered() {
-        assert_eq!(run(Kind::Timer, 20, 0, 45), [0, 19, 20, 39, 40]);
-        assert_eq!(run(Kind::Timer, 20, 45, 45), [0; 0]);
+    fn shortened_active_interval_saves_the_clamped_countdown() {
+        let mut nbt = Compound::new();
+        nbt.insert(KEY_STATE.into(), Tag::Int(34));
+        nbt.insert(KEY_VALUE.into(), Tag::Int(40));
+        let mut b = Brass::from_saved(&nbt, Kind::Extender);
+        b.configure(10);
+        assert!(b.persist(&mut nbt));
+        let reopened = Brass::from_saved(&nbt, Kind::Extender);
+        assert_eq!((reopened.state, reopened.max), (10, 10));
     }
 
     #[test]
-    fn intervals_read_as_they_are_set() {
-        for (row, value, label) in [(0, 1, "2t"), (0, 45, "45t"), (1, 5, "5s"), (2, 3, "3m")] {
-            let mut diode = Diode::new(Kind::Repeater, Dir::North);
-            diode.set_interval(interval_of(row, value));
-            assert_eq!(diode.label(), label);
-            assert_eq!(diode.setting(), (row, if value == 1 { 2 } else { value }));
-        }
+    fn diode_reads_back_and_outputs_front() {
+        // Смотрит на север: вход с севера, выход на юг.
+        let s = "create:pulse_repeater[facing=north,inverted=false,powered=false,powering=true]";
+        assert_eq!(diode_signal(Kind::Repeater, s, IVec3::Z), 15);
+        assert_eq!(diode_signal(Kind::Repeater, s, IVec3::NEG_Z), 0);
+        let inv = with_flag(s, "inverted", true);
+        assert_eq!(diode_signal(Kind::Repeater, &inv, IVec3::Z), 0);
+        let sig = |p: IVec3, d: Direction| if p == IVec3::NEG_Z && d == Direction::North { 7 } else { 0 };
+        let st = |_: IVec3| None;
+        assert_eq!(reader(&sig, &st).input(IVec3::ZERO, IVec3::NEG_Z), 7);
+        assert!(needs_tick(Kind::Repeater, s, IVec3::ZERO, &reader(&sig, &st)));
     }
 
     #[test]
-    fn a_latch_keeps_what_it_was_told() {
-        let off = "create:powered_latch[facing=north,powered=false,powered_side=false,powering=false]";
-        let set_ = latched(off, true, false);
-        assert!(flag(&set_, "powering"));
-        let kept = latched(&set_, false, false);
-        assert!(flag(&kept, "powering"));
-        assert!(!flag(&latched(&kept, false, true), "powering"));
-    }
-
-    fn link(text: &str, r: &mut Redstone, pos: Pos) {
-        r.set_state(pos, Some(text));
-        r.set_online(pos, true);
+    fn toggle_latch_flips_on_rising_edge() {
+        let s = "create:powered_toggle_latch[facing=north,powered=false,powering=false]";
+        let sig = |p: IVec3, _: Direction| if p == IVec3::NEG_Z { 15 } else { 0 };
+        let st = |_: IVec3| None;
+        let (new, again) = tick_state(Kind::Toggle, s, IVec3::ZERO, &reader(&sig, &st));
+        assert!(flag(&new, "powered") && flag(&new, "powering") && !again);
+        let (off, _) = tick_state(Kind::Toggle, &new, IVec3::ZERO, &reader(&|_, _| 0, &st));
+        assert!(!flag(&off, "powered") && flag(&off, "powering"));
     }
 
     #[test]
-    fn links_hear_the_strongest_in_range() {
-        let mut r = Redstone::default();
-        let (tx, rx) = ("create:redstone_link[facing=up]", "create:redstone_link[facing=up,receiver=true]");
-        link(rx, &mut r, [0, 0, 0]);
-        link(tx, &mut r, [255, 0, 0]);
-        link(tx, &mut r, [3, 0, 0]);
-        r.transmit([255, 0, 0], 9);
-        assert_eq!(r.links[&[0, 0, 0]].received, 9);
-        r.transmit([3, 0, 0], 12);
-        assert_eq!(r.links[&[0, 0, 0]].received, 12);
-        r.set_state([3, 0, 0], None);
-        assert_eq!(r.links[&[0, 0, 0]].received, 9);
-        r.set_online([255, 0, 0], false);
-        assert_eq!(r.links[&[0, 0, 0]].received, 0);
-        link(tx, &mut r, [-256, 0, 0]);
-        r.transmit([-256, 0, 0], 15);
-        assert_eq!(r.links[&[0, 0, 0]].received, 0);
+    fn powered_latch_sets_and_resets() {
+        let s = "create:powered_latch[facing=north,powered=false,powered_side=false,powering=false]";
+        let st = |_: IVec3| None;
+        let back = |p: IVec3, _: Direction| if p == IVec3::NEG_Z { 15 } else { 0 };
+        let (set, _) = tick_state(Kind::Powered, s, IVec3::ZERO, &reader(&back, &st));
+        assert!(flag(&set, "powering"));
+        let (held, _) = tick_state(Kind::Powered, &set, IVec3::ZERO, &reader(&|_, _| 0, &st));
+        assert!(flag(&held, "powering"));
+        let side = |p: IVec3, _: Direction| if p == IVec3::X { 15 } else { 0 };
+        let (reset, _) = tick_state(Kind::Powered, &held, IVec3::ZERO, &reader(&side, &st));
+        assert!(!flag(&reset, "powering") && flag(&reset, "powered_side"));
     }
 
     #[test]
-    fn the_two_slots_are_apart() {
-        for facing in Dir::ALL {
-            for i in 0..2 {
-                let centre = link_slot(facing, i == 0).centre.map(f64::from);
-                assert_eq!(aimed_tone(facing, [0; 3], centre), Some(i), "{facing:?}");
-            }
-        }
+    fn colors_mix_like_create() {
+        assert_eq!(mix_colors(0x2C0300, 0xCD0000, 0.0), 0x2C0300);
+        assert_eq!(mix_colors(0x2C0300, 0xCD0000, 1.0), 0xCD0000);
     }
 }

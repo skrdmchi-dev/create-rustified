@@ -1,1442 +1,1359 @@
-//! `CopycatPanelBlock` and `CopycatStepBlock`: thin blocks that take the look of another block.
-//!
-//! Their model is part of the chunk's mesh, as Create's is. Left out: connected textures of the
-//! material, smooth light, and the particles of walking and landing on one.
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+//! Create 6.0.10 (MIT): CopycatBlock, CopycatBlockEntity, WaterloggedCopycatBlock,
+//! CopycatPanelBlock, CopycatStepBlock, CopycatPanelModel and CopycatStepModel,
+//! BakedModelHelper.cropAndMove, PoleHelper, CopycatSpecialCases and CopycatBarsModel.
+//! This implementation accepts the
+//! supported material profile in #create:pb_copycat_supported.
+use super::*;
+use crate::kinetics::{block_of, prop};
+use mod_api::{
+    BlockEntityDrawContext, BlockEntityPart, BlockPart, BlockState, Compound, Direction,
+    FaceSprite, HostSide, HostTransaction, InteractionResult, ItemPart, ItemPlace, ItemResource,
+    ItemStack, LevelHost, Tag, Transaction,
+};
+use std::{cell::Cell, sync::OnceLock};
 
-use mod_api::block::block_sprites::FaceSprite;
-use mod_api::*;
-
-use crate::belt_hooks::{block_string, is_wet, set_state};
-use crate::dims::{self, PerLevel};
-use crate::engine::kinetics::{Axis, Pos};
-use crate::engine::placement::Direction as Dir;
-use crate::gearshifts::prop;
-use crate::observers::{dir, id_of, looks_from};
-use crate::persistence::{child, get, put};
-use crate::replace_prop_in_state_str as with;
-use crate::tunnels::add;
-use crate::windmills::is_free;
-use crate::dir_from_api;
-
-pub const PANEL: &str = "create:copycat_panel";
-pub const STEP: &str = "create:copycat_step";
-/// What one without a material looks like.
+pub(crate) const PANEL: &str = "create:copycat_panel";
+pub(crate) const STEP: &str = "create:copycat_step";
 const BASE: &str = "create:copycat_base";
-const WRENCH: &str = "create:wrench";
-
-pub fn is(id: &str) -> bool {
-    matches!(id, PANEL | STEP)
+const KEY: &str = "PbCopycatMaterial";
+const PROFILE: &str = "create:pb_copycat_supported";
+const BARS: &str = "create:pb_copycat_panel_bars";
+const TRAPDOORS: &str = "create:pb_copycat_panel_trapdoors";
+const BAR_MODEL: &str = "create:copycat_bars";
+fn special(h: &dyn Host, k: mod_api::BlockKey, tag: &str) -> bool {
+    h.block_in_tag(k, tag) == Some(true)
 }
 
-/// How one stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Form {
-    Panel(Dir),
-    Step { facing: Dir, top: bool },
+static WATER: OnceLock<mod_api::FluidKey> = OnceLock::new();
+struct Copycat;
+
+pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
+    let _ = WATER.set(r.fluid_key("minecraft:water"));
+    let kind = r
+        .block_entity_type("create:copycat")
+        .blocks(&[PANEL, STEP])
+        .build();
+    if let Err(err) = r.block_entity_part(&kind, Copycat) {
+        eprintln!("physblock: copycat part not attached: {err:?}");
+    }
+    for id in [PANEL, STEP] {
+        let block = r.block_key(id);
+        r.block_container(
+            &block,
+            mod_api::ModContainer {
+                slots: 1,
+                faces: std::array::from_fn(|_| Vec::new()),
+                inputs: Vec::new(),
+                outputs: Vec::new(),
+                menu: None,
+            },
+        );
+        let item = r.item_key(id);
+        r.item_part(item, Copycat);
+    }
 }
 
-pub fn form(text: &str) -> Option<Form> {
-    let facing = prop(text, "facing").and_then(dir);
-    match id_of(text) {
-        PANEL => Some(Form::Panel(facing.unwrap_or(Dir::Up))),
-        STEP => Some(Form::Step { facing: facing.unwrap_or(Dir::South), top: prop(text, "half") == Some("top") }),
+pub(crate) fn is_copycat(s: &str) -> bool {
+    matches!(block_of(s), PANEL | STEP)
+}
+
+pub(crate) fn material(c: &Compound) -> Option<String> {
+    match c.get(&KEY.into())? {
+        Tag::String(s) => {
+            let s = s.to_string_lossy();
+            (!s.is_empty()).then_some(s)
+        }
         _ => None,
     }
 }
-
-impl Form {
-    /// `canFaceBeOccluded`
-    fn covers(self, side: Dir) -> bool {
-        match self {
-            Form::Panel(facing) => facing.opposite() == side,
-            Form::Step { top, .. } if side.axis() == Axis::Y => top == (side == Dir::Up),
-            Form::Step { facing, .. } => facing == side,
-        }
-    }
-
-    /// `shouldFaceAlwaysRender`: the sides inside the block.
-    fn inner(self, side: Dir) -> bool {
-        self.covers(side.opposite())
-    }
-
-    /// `isOccluded` of either block.
-    fn occluded(self, other: Form, side: Dir) -> bool {
-        match (self, other) {
-            (Form::Panel(a), Form::Panel(b)) => {
-                a.opposite() == b && side == a || a == b && side.axis() != a.axis()
-            }
-            (Form::Step { facing: a, top }, Form::Step { facing: b, top: other }) => {
-                let vertical = side.axis() == Axis::Y;
-                if top != other {
-                    return vertical && (side == Dir::Up) == top;
-                }
-                !vertical && (a.opposite() == b && side == a || a == b && side.axis() != a.axis())
-            }
-            _ => false,
-        }
-    }
+fn at(h: &dyn Host, l: LevelRef, pos: [i32; 3]) -> Option<String> {
+    material(&h.block_entity(l, pos)?.data(h)?)
+}
+fn axis_of(d: IVec3) -> usize {
+    d.to_array().iter().position(|&n| n != 0).unwrap_or(1)
+}
+fn axis_name(d: IVec3) -> &'static str {
+    ["x", "y", "z"][axis_of(d)]
 }
 
-/// `CopycatSpecialCases.isBarsMaterial`
-fn is_bars(id: &str) -> bool {
-    id.ends_with("_bars") && id != "create:copycat_bars"
-}
-
-/// `CopycatSpecialCases.isTrapdoorMaterial`
-fn is_trapdoor(id: &str) -> bool {
-    id.ends_with("_trapdoor")
-}
-
-/// `HalfTransparentBlock.skipRendering`: hides the sides between two of the same.
-fn is_clear(id: &str) -> bool {
-    let name = id.split(':').nth(1).unwrap_or(id);
-    name.ends_with("glass") || name.ends_with("_grate") || matches!(name, "ice" | "frosted_ice" | "slime_block" | "honey_block")
-}
-
-/// Create's own full blocks with a block entity, which the game doesn't know of.
-const MACHINES: &[&str] = &[
-    "adjustable_chain_gearshift", "chain_conveyor", "chute", "clockwork_bearing", "clutch", "content_observer",
-    "creative_fluid_tank", "crushing_wheel", "crushing_wheel_controller", "elevator_contact", "encased_chain_drive",
-    "encased_fan", "encased_fluid_pipe", "fluid_tank", "gantry_carriage", "gearbox", "gearshift", "hose_pulley",
-    "item_vault", "large_water_wheel", "linear_chassis", "mechanical_bearing", "mechanical_crafter", "mechanical_piston",
-    "mechanical_press", "mechanical_roller", "packager", "radial_chassis", "redstone_requester", "repackager",
-    "rope_pulley", "secondary_linear_chassis", "sequenced_gearshift", "smart_chute", "speedometer", "sticker",
-    "sticky_mechanical_piston", "stockpile_switch", "stressometer", "track_observer", "track_signal", "water_wheel",
-    "water_wheel_structure", "windmill_bearing",
-];
-
-/// `instanceof EntityBlock`
-fn has_entity(host: &dyn Host, block: BlockState, id: &str) -> bool {
-    let own = id.strip_prefix("create:").is_some_and(|n| {
-        MACHINES.contains(&n) || n.ends_with("_encased_shaft") || n.ends_with("_encased_cogwheel")
-            || n.ends_with("_encased_large_cogwheel")
-    });
-    own || host.block_states().has_block_entity(block).unwrap_or(true)
-}
-
-/// The faces of a block that a copycat can look like.
-#[derive(Default)]
-struct Material {
-    state: Option<BlockState>,
-    sides: [Vec<FaceSprite>; 6],
-}
-
-/// Everything the mesher needs, which has no game to ask.
-#[derive(Default)]
-struct Catalogue {
-    copycats: HashMap<BlockState, Form>,
-    solid: HashSet<BlockState>,
-    clear: HashMap<BlockState, String>,
-    materials: HashMap<String, Material>,
-    /// The properties of each block in name order, as its default state has them.
-    properties: HashMap<String, Vec<(String, String)>>,
-}
-
-static CATALOGUE: RwLock<Option<Arc<Catalogue>>> = RwLock::new(None);
-
-fn catalogue() -> Option<Arc<Catalogue>> {
-    CATALOGUE.read().ok()?.clone()
-}
-
-fn properties_of(text: &str) -> Vec<(String, String)> {
-    let list = text.strip_suffix(']').and_then(|s| s.split_once('[')).map_or("", |(_, l)| l);
-    list.split(',').filter_map(|p| p.split_once('=')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
-}
-
-/// Whether the block may be a material, as far as a client can tell.
-fn may_wear(host: &dyn Host, block: BlockState, id: &str) -> bool {
-    if id == BASE || is_bars(id) || is_trapdoor(id) || id == "minecraft:barrel" {
+fn allowed(h: &dyn Host, id: mod_api::BlockKey, panel: bool) -> bool {
+    if panel && (special(h, id, BARS) || special(h, id, TRAPDOORS)) {
         return true;
     }
-    let states = host.block_states();
-    if has_entity(host, block, id)
-        || id.ends_with("_stairs")
-        || matches!(id, "minecraft:dirt_path" | "minecraft:farmland" | "minecraft:cactus")
+    h.block_in_tag(id, PROFILE) == Some(true)
+        && (h.block_in_tag(id, "create:copycat_allow") == Some(true)
+            || h.block_in_tag(id, "create:copycat_deny") != Some(true))
+}
+fn accepted(
+    h: &dyn Host,
+    l: LevelRef,
+    pos: [i32; 3],
+    item: &ItemStack,
+    face: IVec3,
+    panel: bool,
+) -> Option<String> {
+    let b = h.item_block(item.item())?;
+    if !allowed(h, b, panel) {
+        return None;
+    }
+    let st = h.block_state_default(b)?;
+    let bs = h.block_states();
+    // No positional friction delegate exists in this SDK; only accept default friction.
+    if bs.friction(st)? != 0.6 {
+        return None;
+    }
+    if h.block_in_tag(b, "create:copycat_allow") != Some(true)
+        && !(panel && (special(h, b, BARS) || special(h, b, TRAPDOORS)))
     {
-        return false;
-    }
-    let boxes = match states.collision(block) {
-        Some(StateCollision::Fixed(boxes) | StateCollision::Contextual(boxes)) => boxes,
-        _ => return false,
-    };
-    // Soul sand and honey are only lower or narrower to walk on.
-    let ends = |i: usize| {
-        let low = boxes.iter().map(|b| f64::from(b[i])).fold(1.0, f64::min);
-        let high = boxes.iter().map(|b| f64::from(b[i + 3])).fold(0.0, f64::max);
-        low <= 1.0 / 16.0 && high >= 14.0 / 16.0
-    };
-    !boxes.is_empty() && (0..3).all(ends)
-}
-
-/// Called when the resources have loaded, before a world is shown.
-pub fn load(host: &dyn ClientHost) {
-    let mut all = Catalogue::default();
-    let states = host.block_states();
-    let mut wanted: Vec<(BlockState, String)> = Vec::new();
-    for key in host.block_keys() {
-        let Some(range) = states.states_of(key) else { continue };
-        let first = range.first();
-        let Some(name) = host.block_state_string(first) else { continue };
-        let id = id_of(&name).to_owned();
-        let default = host.block_state_default(key).unwrap_or(first);
-        let wears = may_wear(host, default, &id);
-        if let Some(name) = host.block_state_string(default).filter(|_| wears) {
-            all.properties.insert(id.clone(), properties_of(&name));
-        }
-        for block in range.iter() {
-            if states.is_solid_render(block).unwrap_or(false) {
-                all.solid.insert(block);
-            }
-            if is_clear(&id) {
-                all.clear.insert(block, id.clone());
-            }
-            if !wears && !is(&id) {
-                continue;
-            }
-            let Some(text) = host.block_state_string(block) else { continue };
-            match form(&text) {
-                Some(form) => {
-                    all.copycats.insert(block, form);
-                }
-                None => wanted.push((block, text)),
-            }
-        }
-    }
-    let asked: Vec<BlockState> = wanted.iter().map(|w| w.0).collect();
-    for ((block, text), sprites) in wanted.into_iter().zip(host.block_sprites(&asked)) {
-        let Some(sprites) = sprites else { continue };
-        all.materials.insert(text, Material { state: Some(block), sides: sprites.sides });
-    }
-    if let Ok(mut place) = CATALOGUE.write() {
-        *place = Some(Arc::new(all));
-    }
-}
-
-fn text_of(tag: &Tag) -> Option<String> {
-    match tag {
-        Tag::String(s) => s.to_string().ok(),
-        _ => None,
-    }
-}
-
-impl Catalogue {
-    /// The state that a block entity's `Material` names.
-    fn material_of(&self, data: Option<&Compound>) -> String {
-        let read = || {
-            let saved = child(data?, "Material")?;
-            let id = get(saved, "Name").and_then(text_of)?;
-            let keys = self.properties.get(&id)?;
-            let values = child(saved, "Properties");
-            let list: Vec<String> = keys
-                .iter()
-                .map(|(k, default)| {
-                    let saved = values.and_then(|v| get(v, k)).and_then(text_of);
-                    format!("{k}={}", saved.as_ref().unwrap_or(default))
-                })
-                .collect();
-            Some(if list.is_empty() { id } else { format!("{id}[{}]", list.join(",")) })
-        };
-        read().filter(|m| self.materials.contains_key(m)).unwrap_or_else(|| BASE.to_owned())
-    }
-}
-
-/// One quad of a copycat, in blocks from its corner. The corners go as a model face's do: top left,
-/// bottom left, bottom right, top right.
-struct Quad {
-    sprite: String,
-    corners: [[f32; 3]; 4],
-    /// In texels of 16 per side.
-    uv: [f32; 4],
-    /// The way it looks.
-    side: Dir,
-    /// The side of the block that it is drawn with, or `None` when nothing hides it.
-    cull: Option<Dir>,
-    tint: Option<TintSource>,
-    tint_index: i32,
-    translucent: bool,
-    shaded: bool,
-}
-
-const SIDES: [Dir; 6] = [Dir::Down, Dir::Up, Dir::North, Dir::South, Dir::West, Dir::East];
-
-fn to_api(side: Dir) -> Direction {
-    Direction::ALL[SIDES.iter().position(|d| *d == side).unwrap_or(0)]
-}
-
-fn axis_index(side: Dir) -> usize {
-    match side.axis() {
-        Axis::X => 0,
-        Axis::Y => 1,
-        Axis::Z => 2,
-    }
-}
-
-fn forward(side: Dir) -> bool {
-    side.vector().iter().sum::<i32>() > 0
-}
-
-type Box3 = ([f32; 3], [f32; 3]);
-
-/// Which part of the material each piece shows, how far that is moved, and the sides it lacks.
-fn pieces(form: Form) -> Vec<(Box3, [f32; 3], Vec<Dir>)> {
-    let mut all = Vec::new();
-    match form {
-        // `CopycatPanelModel.getCroppedQuads`
-        Form::Panel(facing) => {
-            let axis = axis_index(facing);
-            for front in [true, false] {
-                let (low, high) = match (front, forward(facing)) {
-                    (true, true) => (0.0, 1.0 / 16.0),
-                    (true, false) => (15.0 / 16.0, 1.0),
-                    (false, true) => (14.0 / 16.0, 1.0),
-                    (false, false) => (0.0, 2.0 / 16.0),
-                };
-                let (mut from, mut to) = ([0.0; 3], [1.0; 3]);
-                (from[axis], to[axis]) = (low, high);
-                let by = if front { 0.0 } else { -13.0 / 16.0 };
-                let missing = if front { facing } else { facing.opposite() };
-                all.push(((from, to), facing.vector().map(|v| v as f32 * by), vec![missing]));
-            }
-        }
-        // `CopycatStepModel.getCroppedQuads`
-        Form::Step { facing, top: upper } => {
-            let axis = axis_index(facing);
-            for top in [true, false] {
-                for front in [true, false] {
-                    let (mut from, mut to) = ([0.0; 3], [1.0; 3]);
-                    (from[1], to[1]) = if top { (0.75, 1.0) } else { (0.0, 0.25) };
-                    (from[axis], to[axis]) = if front != forward(facing) { (0.75, 1.0) } else { (0.0, 0.25) };
-                    let mut by = facing.vector().map(|v| if front { v as f32 * 0.5 } else { 0.0 });
-                    if top != upper {
-                        by[1] += if upper { 0.5 } else { -0.5 };
-                    }
-                    let missing = vec![
-                        if front { facing } else { facing.opposite() },
-                        if top { Dir::Down } else { Dir::Up },
-                    ];
-                    all.push(((from, to), by, missing));
-                }
-            }
-        }
-    }
-    all
-}
-
-/// The part of a box that a face covers: `rect` counts along two axes of the block.
-fn clipped((mut from, mut to): Box3, side: Dir, rect: [f32; 4]) -> Option<Box3> {
-    let axes = match side.axis() {
-        Axis::X => [2, 1],
-        Axis::Y => [0, 2],
-        Axis::Z => [0, 1],
-    };
-    for (i, axis) in axes.into_iter().enumerate() {
-        from[axis] = from[axis].max(rect[i]);
-        to[axis] = to[axis].min(rect[i + 2]);
-        if to[axis] - from[axis] < 1e-4 {
+        if bs.has_block_entity(st)? {
             return None;
         }
-    }
-    Some((from, to))
-}
-
-fn from_face(face: &FaceSprite, side: Dir, area: Box3, by: [f32; 3], cull: Option<Dir>) -> Option<Quad> {
-    let (from, to) = clipped(area, side, face.rect)?;
-    let (corners, uv) = face.quad_on(to_api(side), from, to)?;
-    Some(Quad {
-        sprite: face.texture.clone(),
-        corners: corners.map(|c| std::array::from_fn(|i| c[i] + by[i])),
-        uv,
-        side,
-        cull,
-        tint: face.tint,
-        tint_index: face.tint_index,
-        translucent: face.translucent,
-        shaded: true,
-    })
-}
-
-fn quads(form: Form, material: &str, all: &Catalogue) -> Vec<Quad> {
-    let Some(look) = all.materials.get(material) else { return Vec::new() };
-    let id = id_of(material);
-    let panel = match form {
-        Form::Panel(facing) => Some(facing),
-        Form::Step { .. } => None,
-    };
-    if let Some(facing) = panel.filter(|_| is_bars(id)) {
-        // The particle texture, which is that of the bars themselves.
-        let plain = [2, 3, 4, 5, 0, 1].into_iter().find_map(|i| look.sides[i].first());
-        return plain.map_or_else(Vec::new, |plain| {
-            bars(facing, &plain.texture, &look.sides[1].first().unwrap_or(plain).texture)
-        });
-    }
-    let mut out = Vec::new();
-    for (index, side) in SIDES.into_iter().enumerate() {
-        for face in &look.sides[index] {
-            // A trapdoor stays as it is.
-            if panel.is_some() && is_trapdoor(id) {
-                let (mut from, mut to) = ([0.0; 3], [1.0; 3]);
-                let axis = axis_index(side);
-                if forward(side) {
-                    to[axis] -= face.inset;
-                } else {
-                    from[axis] += face.inset;
-                }
-                let cull = (face.inset < 0.001).then_some(side);
-                out.extend(from_face(face, side, (from, to), [0.0; 3], cull));
-                continue;
+        // The static profile is shared; the authoritative level can also
+        // verify hypothetical vanilla shapes; a client cannot ask them at all.
+        if let Some(collision) = l.block_shape(h, st, pos, mod_api::BlockShapeKind::Collision)
+            && collision.is_empty()
+        {
+            return None;
+        }
+        if let Some(outline) = l.block_shape(h, st, pos, mod_api::BlockShapeKind::Outline) {
+            if outline.is_empty() {
+                return None;
             }
-            for (piece, by, missing) in pieces(form) {
-                if !missing.contains(&side) {
-                    out.extend(from_face(face, side, piece, by, Some(side).filter(|s| !form.inner(*s))));
+            let mut bounds = [f64::INFINITY, f64::INFINITY, f64::INFINITY, 0., 0., 0.];
+            for bb in outline {
+                for i in 0..3 {
+                    bounds[i] = bounds[i].min(bb[i]);
+                    bounds[i + 3] = bounds[i + 3].max(bb[i + 3]);
                 }
+            }
+            if bounds != [0., 0., 0., 1., 1., 1.] {
+                return None;
             }
         }
     }
-    out
-}
-
-/// The corners of a face of a model's element, and its texture's, as `FaceBakery` lays them.
-fn element_face(from: [f32; 3], to: [f32; 3], side: Dir) -> [[f32; 3]; 4] {
-    let ([a, b, c], [x, y, z]) = (from.map(|v| v / 16.0), to.map(|v| v / 16.0));
-    match side {
-        Dir::Down => [[a, b, z], [a, b, c], [x, b, c], [x, b, z]],
-        Dir::Up => [[a, y, c], [a, y, z], [x, y, z], [x, y, c]],
-        Dir::North => [[x, y, c], [x, b, c], [a, b, c], [a, y, c]],
-        Dir::South => [[a, y, z], [a, b, z], [x, b, z], [x, y, z]],
-        Dir::West => [[a, y, c], [a, b, c], [a, b, z], [a, y, z]],
-        Dir::East => [[x, y, z], [x, b, z], [x, b, c], [x, y, c]],
-    }
-}
-
-type BarFace = ([f32; 3], [f32; 3], Dir, [f32; 4], usize, Option<Dir>);
-
-/// `copycat_panel/bars.json` and `bars_vertical.json`: from, to, side, uv, quarter turns, cullface.
-fn bar_faces(vertical: bool) -> Vec<BarFace> {
-    use Dir::{Down, East, North, South, Up, West};
-    let full = [0.0, 0.0, 16.0, 16.0];
-    if vertical {
-        let flat = ([0.0, 0.95, 0.0], [16.0, 1.05, 16.0]);
-        let mut all = vec![(flat.0, flat.1, Up, full, 0, None), (flat.0, flat.1, Down, full, 0, None)];
-        for side in [North, East, South, West] {
-            all.push(([0.0; 3], [16.0, 2.0, 16.0], side, [7.0, 0.0, 9.0, 16.0], 1, Some(side)));
-            // Turned inside out, for those who look at the edge from within.
-            all.push(([0.05, 1.95, 0.05], [15.95, 0.05, 15.95], side, [9.0, 0.0, 7.0, 16.0], 1, Some(side)));
+    let mut s = h.block_state_string(st)?;
+    if prop(&s, "facing").is_some() {
+        let next = plotsrv::with_prop(&s, "facing", plotsrv::direction_name(face));
+        if h.block_state_id(&next).is_some() {
+            s = next;
         }
-        return all;
     }
-    let flat = ([0.0, 0.0, 0.95], [16.0, 16.0, 1.05]);
-    let mut all = vec![(flat.0, flat.1, North, full, 0, None), (flat.0, flat.1, South, [16.0, 0.0, 0.0, 16.0], 0, None)];
-    let (tall, wide) = ([7.0, 16.0, 9.0, 0.0], [9.0, 0.0, 7.0, 16.0]);
-    for (from, to, cull) in [([15.95, 0.0, 0.0], [16.0, 16.0, 2.0], East), ([0.0; 3], [0.05, 16.0, 2.0], West)] {
-        all.push((from, to, East, tall, 2, Some(cull)));
-        all.push((from, to, West, [9.0, 16.0, 7.0, 0.0], 2, Some(cull)));
+    if prop(&s, "axis").is_some() {
+        let next = plotsrv::with_prop(&s, "axis", axis_name(face));
+        if h.block_state_id(&next).is_some() {
+            s = next;
+        }
     }
-    for (from, to, cull) in [([0.0, 15.95, 0.0], [16.0, 16.0, 2.0], Up), ([0.0; 3], [16.0, 0.05, 2.0], Down)] {
-        all.push((from, to, Up, wide, 3, Some(cull)));
-        all.push((from, to, Down, wide, 1, Some(cull)));
-    }
-    all
+    Some(s)
 }
 
-/// `CopycatBarsModel`
-fn bars(facing: Dir, plain: &str, edge: &str) -> Vec<Quad> {
-    let vertical = facing.axis() == Axis::Y;
-    let turn = |p: [f32; 3]| -> [f32; 3] {
-        let [x, y, z] = p.map(|v| v - 0.5);
-        let [x, y, z] = match facing {
-            Dir::Up | Dir::South => [x, y, z],
-            Dir::Down => [x, -y, -z],
-            Dir::West => [-z, y, x],
-            Dir::North => [-x, y, -z],
-            Dir::East => [z, y, -x],
+fn cycle(h: &dyn Host, s: &str) -> Option<String> {
+    let b = h.block_state_id(s)?.block();
+    if special(h, b, TRAPDOORS) && prop(s, "open") == Some("true") {
+        let next = plotsrv::with_prop(
+            s,
+            "half",
+            if prop(s, "half") == Some("top") {
+                "bottom"
+            } else {
+                "top"
+            },
+        );
+        return h.block_state_id(&next).map(|_| next);
+    }
+    let definitions = h.block_states().definition(b)?;
+    for prop_name in ["facing", "axis", "lit", "powering"] {
+        let Some(v) = prop(s, prop_name) else {
+            continue;
         };
-        [x + 0.5, y + 0.5, z + 0.5]
+        let p = definitions.iter().find(|p| p.name == prop_name)?;
+        // Minecraft Direction enum / horizontal clockwise, then Axis enum order.
+        let facing: &[&str] = if p.values.len() == 4 {
+            &["north", "east", "south", "west"]
+        } else {
+            &["down", "up", "north", "south", "west", "east"]
+        };
+        let order: &[&str] = match prop_name {
+            "facing" => facing,
+            "axis" if p.values.len() == 2 => &["x", "z"],
+            "axis" => &["x", "y", "z"],
+            _ => &["false", "true"],
+        };
+        let current = order.iter().position(|&a| a == v)?;
+        let next = plotsrv::with_prop(s, prop_name, order[(current + 1) % order.len()]);
+        if h.block_state_id(&next).is_some() {
+            return Some(next);
+        }
+    }
+    None
+}
+
+fn edit_material(h: &mut dyn ServerHost, l: LevelRef, pos: [i32; 3], s: &str) -> Option<()> {
+    let be = h.block_entity(l, pos)?;
+    let mut patch = Compound::new();
+    patch.insert(KEY.into(), Tag::String(s.into()));
+    if !be.merge_data(h, patch).ok()? {
+        return None;
+    }
+    h.block_entity_sync(pos);
+    let _ = l.check_light(h, pos);
+    Some(())
+}
+
+fn prepare_trapdoor(s: &str, panel: IVec3, view: IVec3, top: bool) -> String {
+    let vertical = panel.y != 0;
+    let s = plotsrv::with_prop(s, "open", if vertical { "false" } else { "true" });
+    let s = plotsrv::with_prop(
+        &s,
+        "half",
+        if panel.y < 0 || (!vertical && top) {
+            "top"
+        } else {
+            "bottom"
+        },
+    );
+    plotsrv::with_prop(
+        &s,
+        "facing",
+        plotsrv::direction_name(if vertical { view } else { panel }),
+    )
+}
+fn offhand_material(h: &mut dyn ServerHost, p: PlayerRef, l: LevelRef, pos: [i32; 3]) {
+    let living = mod_api::LivingRef::new(p.entity());
+    let Some((stack, look)) = living
+        .hand_item(&*h, Hand::Off)
+        .zip(p.entity().rotation(&*h))
+    else {
+        return;
     };
-    let turned = |side: Dir| {
-        let [x, y, z] = turn(side.vector().map(|v| v as f32 + 0.5)).map(|v| (v - 0.5).round() as i32);
-        SIDES.into_iter().find(|d| d.vector() == [x, y, z]).unwrap_or(side)
+    if let Some(s) = accepted(
+        &*h,
+        l,
+        pos,
+        &stack,
+        crate::packager::ordered_by_nearest(look[0], look[1])[0],
+        l.block_state(&*h, pos)
+            .and_then(|s| h.block_state_string(s))
+            .is_some_and(|s| block_of(&s) == PANEL),
+    ) {
+        let _ = apply(h, p, l, pos, Hand::Off, &stack, s);
+    }
+}
+// The clicked stack is a snapshot. Pay from the live selected/offhand place and preserve
+// the exact components, or refuse the whole material change. No stale hand overwrite.
+fn pay_skin(
+    h: &mut dyn ServerHost,
+    tx: &Transaction,
+    hand: &ItemPlace,
+    input: &ItemStack,
+    creative: bool,
+) -> Result<(), ()> {
+    if hand.stack(h).as_ref() != Some(input) {
+        return Err(());
+    }
+    (creative || hand.extract(h, tx, &ItemResource::of(input), 1) == 1)
+        .then_some(())
+        .ok_or(())
+}
+fn apply(
+    h: &mut dyn ServerHost,
+    p: PlayerRef,
+    l: LevelRef,
+    pos: [i32; 3],
+    hand: Hand,
+    input: &ItemStack,
+    mut s: String,
+) -> Option<()> {
+    let be = h.block_entity(l, pos)?;
+    if at(&*h, l, pos).is_some() || be.item_slot(&*h, 0).ok()?.is_some() {
+        return None;
+    }
+    let wrapper = l.block_state(&*h, pos)?;
+    // Same wrapper and material block in a neighbour: copy its exact variant, as in setMaterial.
+    for d in Direction::ALL {
+        let q = (IVec3::from_array(pos) + IVec3::from_array(d.normal())).to_array();
+        if l.block_state(&*h, q) == Some(wrapper)
+            && let Some(other) = at(&*h, l, q)
+            && block_of(&other) == block_of(&s)
+        {
+            s = other;
+            break;
+        }
+    }
+    let mut one = input.clone();
+    one.set_count(1).ok()?;
+    let creative = p.is_creative(&*h)?;
+    let place = ItemPlace::PlayerHand {
+        player: p.uuid(),
+        hand,
     };
-    bar_faces(vertical)
+    h.transaction(|h, tx| {
+        if h.player(p.uuid()) != Some(p)
+            || l.block_state(h, pos) != Some(wrapper)
+            || h.block_entity(l, pos) != Some(be)
+            || material(&be.data(h).ok_or(())?).is_some()
+            || be.item_slot(h, 0).map_err(|_| ())?.is_some()
+        {
+            return Err(());
+        }
+        pay_skin(h, tx, &place, input, creative)?;
+        if be.set_item_slot(h, tx, 0, Some(one)).map_err(|_| ())? != true {
+            return Err(());
+        }
+        let mut patch = Compound::new();
+        patch.insert(KEY.into(), Tag::String(s.as_str().into()));
+        if be.merge_data(h, patch).map_err(|_| ())? != true {
+            return Err(());
+        }
+        Ok(())
+    })
+    .ok()?;
+    h.block_entity_sync(pos);
+    let _ = l.check_light(h, pos);
+    Some(())
+}
+
+fn sound(h: &mut dyn ServerHost, l: LevelRef, pos: [i32; 3], sound: &str, vol: f32, pitch: f32) {
+    crate::sounds::play(h, l, sound, (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, vol, pitch);
+}
+fn material_sound(h: &dyn Host, s: &str) -> Option<String> {
+    Some(
+        h.block_states()
+            .sound(h.block_state_id(s)?)?
+            .place
+            .to_string(),
+    )
+}
+
+fn assisted(
+    h: &dyn Host,
+    l: LevelRef,
+    p: PlayerRef,
+    pos: [i32; 3],
+    s: &str,
+    point: [f64; 3],
+) -> Option<([i32; 3], BlockState, IVec3)> {
+    let facing = plotsrv::direction_named(prop(s, "facing")?)?;
+    let center = IVec3::from_array(pos).as_dvec3() + 0.5;
+    let point = DVec3::from_array(point);
+    let panel = block_of(s) == PANEL;
+    let side_axis = if facing.x != 0 { 2 } else { 0 };
+    let mut dirs: Vec<IVec3> = Direction::ALL
         .into_iter()
-        .map(|(from, to, side, uv, quarters, cull)| {
-            let corners = element_face(from, to, side).map(turn);
-            let cull = cull.map(turned);
-            let edged = cull.is_some_and(|c| vertical || c.axis() == Axis::Y);
-            Quad {
-                sprite: if edged { edge } else { plain }.to_owned(),
-                // The corner that shows the texture's own first corner goes first.
-                corners: std::array::from_fn(|i| corners[(i + 4 - quarters) % 4]),
-                uv,
-                side: turned(side),
-                cull,
-                tint: None,
-                tint_index: -1,
-                translucent: false,
-                shaded: !vertical || cull.is_none(),
+        .map(|d| IVec3::from_array(d.normal()))
+        .filter(|&d| {
+            if panel {
+                d.dot(facing) == 0
+            } else {
+                axis_of(d) == side_axis
             }
         })
-        .collect()
-}
-
-/// `CopycatModel.gatherOcclusionData`, and what the game itself leaves out.
-fn hidden(all: &Catalogue, level: &dyn BlockAndTintGetter, pos: Pos, form: Form, material: &str, side: Dir) -> bool {
-    let next = add(pos, side.vector());
-    let there = level.block_state(next);
-    if let Some(&other) = all.copycats.get(&there) {
-        let theirs = all.material_of(level.model_data(next));
-        let same = is_clear(id_of(material)) && id_of(&theirs) == id_of(material);
-        return match (form, other) {
-            (Form::Panel(a), Form::Panel(b)) if is_bars(id_of(material)) && is_bars(id_of(&theirs)) => a == b,
-            (Form::Panel(_), Form::Panel(b)) => same && (other.occluded(form, side) || b == side),
-            (Form::Step { .. }, Form::Step { .. }) => same && other.occluded(form, side.opposite()),
-            (_, Form::Panel(b)) => same && form.covers(side) && b == side,
-            _ => false,
-        };
-    }
-    if all.solid.contains(&there) {
-        return true;
-    }
-    form.covers(side) && is_clear(id_of(material)) && all.clear.get(&there).is_some_and(|id| id == id_of(material))
-}
-
-fn atlas_name(texture: &str) -> String {
-    if texture.contains(':') { texture.to_owned() } else { format!("minecraft:{texture}") }
-}
-
-fn multiply(color: u32, by: f32) -> u32 {
-    let part = |shift: u32| (((color >> shift & 0xFF) as f32 * by).round() as u32).min(255) << shift;
-    0xFF00_0000 | part(16) | part(8) | part(0)
-}
-
-/// What each copycat of a section looks like on this client, as it was last meshed.
-static SHOWN: Mutex<Option<HashMap<Pos, HashMap<Pos, String>>>> = Mutex::new(None);
-
-fn section_of(pos: Pos) -> Pos {
-    pos.map(|v| v.div_euclid(16) * 16)
-}
-
-fn shown(pos: Pos) -> Option<String> {
-    let all = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
-    all.as_ref()?.get(&section_of(pos))?.get(&pos).cloned()
-}
-
-struct CopycatMesh;
-
-impl SectionGeometry for CopycatMesh {
-    fn add(&self, origin: [i32; 3], context: &mut dyn SectionGeometryContext) {
-        let Some(all) = catalogue() else { return };
-        let mut found: HashMap<Pos, String> = HashMap::new();
-        let mut ready: Vec<(String, SectionQuad)> = Vec::new();
-        {
-            let level = context.level();
-            for at in 0..4096 {
-                let inside = [at & 15, at >> 8, at >> 4 & 15];
-                let pos = add(origin, inside);
-                let Some(&form) = all.copycats.get(&level.block_state(pos)) else { continue };
-                let material = all.material_of(level.model_data(pos));
-                let covered = SIDES.map(|side| hidden(&all, level, pos, form, &material, side));
-                let light = |at: Pos| {
-                    [LightLayer::Sky, LightLayer::Block].map(|l| level.brightness(l, at).clamp(0, 15) as u8)
-                };
-                // `emissiveRendering`
-                let glows = id_of(&material) == "minecraft:magma_block";
-                for quad in quads(form, &material, &all) {
-                    let side = quad.cull.and_then(|c| SIDES.iter().position(|d| *d == c));
-                    if side.is_some_and(|i| covered[i]) {
-                        continue;
-                    }
-                    let tint = match quad.tint {
-                        Some(TintSource::Fixed(color)) => color,
-                        Some(TintSource::Grass) => level.block_tint(pos, ColorResolver::Grass),
-                        Some(TintSource::Foliage) => level.block_tint(pos, ColorResolver::Foliage),
-                        Some(TintSource::DryFoliage) => level.block_tint(pos, ColorResolver::DryFoliage),
-                        Some(TintSource::Water) => level.block_tint(pos, ColorResolver::Water),
-                        _ => 0xFFFF_FFFF,
-                    };
-                    let shade = if quad.shaded { level.shade(to_api(quad.side)) } else { 1.0 };
-                    let [u0, v0, u1, v1] = quad.uv.map(|v| v / 16.0);
-                    let from = quad.cull.map_or(pos, |c| add(pos, c.vector()));
-                    ready.push((atlas_name(&quad.sprite), SectionQuad {
-                        positions: quad.corners.map(|c| std::array::from_fn(|i| c[i] + inside[i] as f32)),
-                        uvs: [[u0, v0], [u0, v1], [u1, v1], [u1, v0]],
-                        color: multiply(tint, shade),
-                        light: if glows { [15, 15] } else { light(from) },
-                        translucent: quad.translucent,
-                    }));
-                }
-                found.insert(pos, material);
+        .collect();
+    dirs.sort_by(|a, b| {
+        let dist = |d: IVec3| (center + d.as_dvec3() * 0.5).distance_squared(point);
+        dist(*a).total_cmp(&dist(*b))
+    });
+    let range = if panel {
+        1
+    } else {
+        crate::extendo::placement_assist_range(h, p)
+    };
+    for d in dirs {
+        for n in 1..=range {
+            let q = (IVec3::from_array(pos) + d * n).to_array();
+            if !l.is_loaded(h, q) || l.in_world_bounds(h, q) != Some(true) {
+                break;
             }
-        }
-        for (sprite, quad) in ready {
-            if !context.add(&sprite, quad) {
+            let Some(st) = l.block_state(h, q) else {
+                break;
+            };
+            if h.block_states().replaceable(st) == Some(true) {
+                let wet = l
+                    .fluid_state(h, q)
+                    .is_some_and(|f| f.is_source() && f.fluid.id(h).as_str() == "minecraft:water");
+                let state = h.block_state_id(&plotsrv::with_prop(
+                    s,
+                    "waterlogged",
+                    if wet { "true" } else { "false" },
+                ))?;
+                return Some((q, state, d));
+            }
+            if panel {
+                break;
+            }
+            let Some(other) = h.block_state_string(st) else {
+                break;
+            };
+            if block_of(&other) != STEP
+                || prop(&other, "facing")
+                    .and_then(plotsrv::direction_named)
+                    .is_none_or(|f| axis_of(facing) != axis_of(f))
+            {
                 break;
             }
         }
-        let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
-        let shown = shown.get_or_insert_default();
-        if found.is_empty() {
-            shown.remove(&origin);
-        } else {
-            shown.insert(origin, found);
-        }
     }
+    None
 }
 
-pub fn add_section_geometry(event: &mut AddSectionGeometryEvent<'_>) {
-    event.renderers.register(Arc::new(CopycatMesh));
+enum Click {
+    Apply(String),
+    Cycle(String),
+    Extend,
+    Place([i32; 3], BlockState, IVec3),
 }
-
-/// Draws one that a structure carries, at the origin of `draw`.
-pub fn draw_held(host: &dyn ClientHost, at: Pos, text: &str, data: Option<&Compound>, draw: &mut dyn BlockEntityDrawContext) {
-    let (Some(all), Some(form)) = (catalogue(), form(text)) else { return };
-    let material = all.material_of(data);
-    let block = all.materials.get(&material).and_then(|m| m.state);
-    for quad in quads(form, &material, &all) {
-        let tint = block.filter(|_| quad.tint.is_some()).and_then(|b| host.block_tint_color(b, quad.tint_index, at));
-        draw.quad(&quad.sprite, quad.corners, quad.uv, tint.unwrap_or(0xFF_FFFF));
-    }
-}
-
-/// What the server knows of one: its material, and the item that was used up for it.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Known {
-    material: Option<BlockState>,
-    text: String,
-    item: Option<ItemStack>,
-}
-
-static KNOWN: PerLevel<Option<HashMap<Pos, Known>>> = PerLevel::new([const { Mutex::new(None) }; dims::SLOTS]);
-/// Those that are more or less slippery than the rest, in any level: that hook has no level.
-static SLIPPERY: Mutex<Option<HashMap<Pos, f32>>> = Mutex::new(None);
-
-/// What broken ones held, until the level can be written to.
-static DROPS: PerLevel<Vec<(Pos, ItemStack)>> = PerLevel::new([const { Mutex::new(Vec::new()) }; dims::SLOTS]);
-
-pub fn forget_world() {
-    *KNOWN.lock() = None;
-    DROPS.lock().clear();
-    *SLIPPERY.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
-}
-
-fn known(pos: Pos) -> Option<Known> {
-    KNOWN.lock().as_ref()?.get(&pos).cloned()
-}
-
-/// The state of the material at `pos`, unless it has none of its own.
-fn worn(pos: Pos) -> Option<BlockState> {
-    known(pos)?.material
-}
-
-/// For hooks that don't say which level it is.
-fn worn_anywhere(pos: Pos) -> Option<BlockState> {
-    let mut found = None;
-    dims::each(|| found = found.or_else(|| worn(pos)));
-    found
-}
-
-fn read(host: &dyn Host, data: &Compound) -> Known {
-    let material = child(data, "Material").and_then(|c| host.block_state_from_nbt(c));
-    let text = material.and_then(|m| host.block_state_string(m)).filter(|t| id_of(t) != BASE);
-    Known {
-        material: material.filter(|_| text.is_some()),
-        text: text.unwrap_or_else(|| BASE.to_owned()),
-        item: child(data, "Item").and_then(|c| ItemStack::from_saved_nbt(host, c)),
-    }
-}
-
-fn remember(host: &dyn Host, pos: Pos, known: Known) {
-    let friction = known.material.and_then(|m| host.block_states().friction(m)).filter(|f| *f != 0.6);
-    let mut all = SLIPPERY.lock().unwrap_or_else(|e| e.into_inner());
-    let all = all.get_or_insert_default();
-    match friction {
-        Some(friction) => all.insert(pos, friction),
-        None => all.remove(&pos),
-    };
-    KNOWN.lock().get_or_insert_default().insert(pos, known);
-}
-
-/// `setMaterial` and `setConsumedItem`
-fn store(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, material: &str, item: Option<ItemStack>) {
-    let Some(block) = host.block_state_id(material) else { return };
-    let mut data = Compound::new();
-    if let Some(saved) = host.block_state_nbt(block) {
-        put(&mut data, "Material", Tag::Compound(saved));
-    }
-    if let Some(saved) = item.as_ref().and_then(|i| i.to_saved_nbt(&*host)) {
-        put(&mut data, "Item", Tag::Compound(saved));
-    }
-    let known = read(&*host, &data);
-    let material = known.material;
-    remember(&*host, pos, known);
-    if let Some(entity) = host.block_entity(level, pos) {
-        let _ = entity.replace_data(host, data);
-    }
-    shine(host, level, pos, material);
-}
-
-/// Puts the light of the material in the block's state. Create has a light manager for it.
-fn shine(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, material: Option<BlockState>) {
-    let light = material.and_then(|m| host.block_states().light_emission(m)).unwrap_or(0).to_string();
-    let Some(text) = block_string(&*host, level, pos).filter(|t| is(id_of(t))) else { return };
-    if prop(&text, "light") != Some(light.as_str()) {
-        set_state(host, level, pos, &with(&text, "light", &light));
-    }
-}
-
-/// The state as Create has it.
-fn unlit(text: &str) -> String {
-    with(text, "light", "0")
-}
-
-/// `setMaterial`: a new material turns the way that a copycat beside it has it.
-fn like_beside(host: &dyn Host, level: LevelRef, pos: Pos, text: &str, old: &str, material: String) -> String {
-    if id_of(old) == id_of(&material) {
-        return material;
-    }
-    let beside = |side: Dir| {
-        let next = add(pos, side.vector());
-        block_string(host, level, next).filter(|t| unlit(t) == unlit(text))?;
-        known(next).map(|k| k.text).filter(|t| id_of(t) == id_of(&material))
-    };
-    SIDES.into_iter().find_map(beside).unwrap_or(material)
-}
-
-/// `cycleMaterial`
-fn cycled(material: &str, exists: &dyn Fn(&str) -> bool) -> Option<String> {
-    let step = |key: &str, order: &[&str]| {
-        let now = order.iter().position(|v| Some(*v) == prop(material, key))?;
-        let next = (1..=order.len()).map(|i| with(material, key, order[(now + i) % order.len()]));
-        next.into_iter().find(|t| exists(t))
-    };
-    let has = |key: &str| prop(material, key).is_some();
-    if has("half") && prop(material, "open") == Some("true") {
-        return step("half", &["top", "bottom"]);
-    }
-    if has("facing") {
-        // One that can look up goes through all six.
-        let all = ["up", "down"].iter().all(|v| exists(&with(material, "facing", v)));
-        let order: &[&str] = if all { &["north", "east", "south", "west", "up", "down"] } else { &["north", "east", "south", "west"] };
-        return step("facing", order);
-    }
-    if has("axis") {
-        return step("axis", &["x", "y", "z"]);
-    }
-    ["lit", "powering"].into_iter().find(|k| has(k)).and_then(|k| step(k, &["true", "false"]))
-}
-
-/// `getAcceptedBlockState`. A client passes no level and goes by what it can tell.
-fn accepted(
-    host: &dyn Host,
-    level: Option<LevelRef>,
-    pos: Pos,
-    panel: bool,
-    item: ItemKey,
-    face: Option<Dir>,
-) -> Option<String> {
-    let block = host.item_block(item)?;
-    let default = host.block_state_default(block)?;
-    let text = host.block_state_string(default)?;
-    let id = id_of(&text);
-    if is(id) {
+fn click(
+    h: &dyn Host,
+    p: PlayerRef,
+    l: LevelRef,
+    s: &str,
+    e: &mod_api::BlockClick<'_>,
+) -> Option<Click> {
+    if !is_copycat(s) || p.entity().is_shift_key_down(h)? {
         return None;
     }
-    let tagged = |tag: &str| host.block_in_tag(block, tag).unwrap_or(false);
-    let regardless = panel && (is_bars(id) || is_trapdoor(id));
-    if !regardless && !tagged("create:copycat_allow") {
-        if tagged("create:copycat_deny")
-            || has_entity(host, default, id)
-            || id.ends_with("_stairs")
-        {
-            return None;
+    let stack = e.stack?;
+    if stack.item().id(h).as_str() == block_of(s) && p.may_build(h) == Some(true) {
+        if let Some((q, b, d)) = assisted(h, l, p, e.pos, s, e.hit.point) {
+            return Some(Click::Place(q, b, d));
         }
-        let fits = match level {
-            None => may_wear(host, default, id),
-            Some(level) => {
-                let outline = level.block_shape(host, default, pos, BlockShapeKind::Outline)?;
-                let collides = level.block_shape(host, default, pos, BlockShapeKind::Collision)?;
-                let whole = (0..3).all(|i| {
-                    outline.iter().any(|b| b[i] <= 1e-6) && outline.iter().any(|b| b[i + 3] >= 1.0 - 1e-6)
-                });
-                whole && !collides.is_empty()
-            }
-        };
-        if !fits {
-            return None;
+        return (block_of(s) == PANEL).then_some(Click::Extend);
+    }
+    let panel = block_of(s) == PANEL;
+    let mut mat = accepted(h, l, e.pos, stack, IVec3::from_array(e.hit.face), panel)?;
+    if panel
+        && h.block_state_id(&mat)
+            .is_some_and(|id| special(h, id.block(), TRAPDOORS))
+    {
+        let d = prop(s, "facing").and_then(plotsrv::direction_named)?;
+        let yaw = p.entity().rotation(h)?[0];
+        let horizontal = [IVec3::Z, IVec3::NEG_X, IVec3::NEG_Z, IVec3::X]
+            [((yaw / 90. + 0.5).floor() as i32).rem_euclid(4) as usize];
+        mat = prepare_trapdoor(
+            &mat,
+            d,
+            horizontal,
+            e.hit.point[1] - f64::from(e.pos[1]) > 0.5,
+        );
+    }
+
+    match at(h, l, e.pos) {
+        None => Some(Click::Apply(mat)),
+        Some(current) if block_of(&current) == block_of(&mat) => {
+            cycle(h, &current).map(Click::Cycle)
         }
-    }
-    let Some(face) = face else { return Some(text) };
-    let axis = match face.axis() {
-        Axis::X => "x",
-        Axis::Y => "y",
-        Axis::Z => "z",
-    };
-    let mut out = text;
-    for (key, value) in [("facing", face.name()), ("axis", axis)] {
-        let turned = with(&out, key, value);
-        if prop(&out, key).is_some() && host.block_state_id(&turned).is_some() {
-            out = turned;
-        }
-    }
-    Some(out)
-}
-
-/// `CopycatPanelBlock.prepareMaterial`: a trapdoor lies as the panel does.
-fn prepared(material: String, form: Form, looking: Dir, near_top: bool) -> String {
-    let Form::Panel(facing) = form else { return material };
-    if !is_trapdoor(id_of(&material)) {
-        return material;
-    }
-    let half = |s: &str, top: bool| with(s, "half", if top { "top" } else { "bottom" });
-    if facing.axis() == Axis::Y {
-        let material = if facing == Dir::Down { half(&material, true) } else { material };
-        return with(&with(&material, "facing", looking.name()), "open", "false");
-    }
-    with(&half(&with(&material, "open", "true"), near_top), "facing", facing.name())
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Click {
-    /// The Wrench takes the material off, and with Shift the block too.
-    Unwrap { pick_up: bool },
-    /// Another one next to it, where there is room.
-    Extend(Option<Pos>),
-    Cycle(String),
-    Wear(String),
-}
-
-pub struct Aim {
-    pub sneaking: bool,
-    pub face: Dir,
-    pub hit: [f64; 3],
-    pub looking: Dir,
-}
-
-/// `useItemOn` and `onWrenched`, for both sides. `served`: this is the server.
-pub fn classify(
-    host: &dyn Host,
-    level: LevelRef,
-    pos: Pos,
-    text: &str,
-    held: Option<(&str, ItemKey)>,
-    aim: &Aim,
-    served: bool,
-) -> Option<Click> {
-    let form = form(text)?;
-    let (id, item) = held?;
-    let current = if served {
-        known(pos).map(|k| k.text)
-    } else {
-        shown(pos)
-    };
-    let current = current.unwrap_or_else(|| BASE.to_owned());
-    let bare = id_of(&current) == BASE;
-    if id == WRENCH {
-        return (!bare || aim.sneaking).then_some(Click::Unwrap { pick_up: aim.sneaking });
-    }
-    if id == id_of(text) && !aim.sneaking {
-        let next = next_place(host, level, pos, text, aim.hit);
-        // A panel never lets the click through to the block behind.
-        return (next.is_some() || id == PANEL).then_some(Click::Extend(next));
-    }
-    let panel = matches!(form, Form::Panel(_));
-    let material = accepted(host, served.then_some(level), pos, panel, item, Some(aim.face))?;
-    if id_of(&material) == id_of(&current) {
-        return cycled(&current, &|t| host.block_state_id(t).is_some()).map(Click::Cycle);
-    }
-    let near_top = aim.hit[1] - 0.5 > f64::from(pos[1]);
-    bare.then(|| Click::Wear(prepared(material, form, aim.looking, near_top)))
-}
-
-/// `PlacementHelper.getOffset` of either block.
-pub fn next_place(host: &dyn Host, level: LevelRef, pos: Pos, text: &str, hit: [f64; 3]) -> Option<Pos> {
-    /// `placementAssistRange`
-    const RANGE: i32 = 12;
-    let far = |d: &Dir| -> f64 {
-        (0..3).map(|i| (hit[i] - f64::from(pos[i]) - 0.5 - f64::from(d.vector()[i])).powi(2)).sum()
-    };
-    let mut sides = SIDES.to_vec();
-    sides.sort_by(|a, b| far(a).total_cmp(&far(b)));
-    match form(text)? {
-        Form::Panel(facing) => sides
-            .into_iter()
-            .filter(|d| d.axis() != facing.axis())
-            .map(|d| add(pos, d.vector()))
-            .find(|at| is_free(host, level, *at)),
-        Form::Step { facing, .. } => {
-            let along = facing.clockwise(Axis::Y).axis();
-            sides.into_iter().filter(|d| d.axis() == along).find_map(|d| {
-                let mut at = add(pos, d.vector());
-                for _ in 0..RANGE {
-                    let there = block_string(host, level, at)?;
-                    let goes_on = matches!(form(&there), Some(Form::Step { facing, .. })
-                        if facing.clockwise(Axis::Y).axis() == along);
-                    if !goes_on {
-                        return is_free(host, level, at).then_some(at);
-                    }
-                    at = add(at, d.vector());
-                }
-                None
-            })
-        }
+        _ => None,
     }
 }
-
-fn play(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, sound: &str, volume: f32, pitch: f32) {
-    let middle = pos.map(|v| f64::from(v) + 0.5);
-    let _ = level.play_sound(host, sound, middle, SoundSource::Blocks, volume, pitch);
-}
-
-fn held_stack(host: &dyn ServerHost, player: PlayerRef, item: ItemKey) -> Option<ItemStack> {
-    const OFF_HAND: u32 = 40;
-    let slots = player.inventory_slots(host).unwrap_or_default();
-    let hands = [player.selected_slot(host).map(|s| s as u32), Some(OFF_HAND)];
-    let stack = |hand: u32| slots.iter().find(|(slot, s)| *slot == hand && s.item() == item).map(|(_, s)| s.clone());
-    hands.into_iter().flatten().find_map(stack)
-}
-
-/// Whether the wrench has more to do: picking the block up.
-pub fn click_server(
-    host: &mut dyn ServerHost,
-    level: LevelRef,
-    pos: Pos,
-    text: &str,
-    player: u128,
-    held: Option<(&str, ItemKey)>,
-    click: Click,
+pub(crate) fn takes(
+    h: &dyn Host,
+    p: PlayerRef,
+    l: LevelRef,
+    s: &str,
+    e: &mod_api::BlockClick<'_>,
 ) -> bool {
-    let Some(who) = host.player(player) else { return false };
-    let creative = who.is_creative(&*host).unwrap_or(false);
-    let now = known(pos).unwrap_or_default();
-    match click {
-        Click::Unwrap { pick_up } => {
-            if now.material.is_some() {
-                if let Some(item) = now.item.filter(|_| !creative) {
-                    let _ = who.give_stack(host, item);
-                }
-                burst(host, level, pos, now.material);
-                store(host, level, pos, BASE, None);
+    click(h, p, l, s, e).is_some()
+}
+fn block_face(dir: IVec3) -> mod_api::BlockFace {
+    use mod_api::BlockFace::*;
+    match dir.to_array() {
+        [0, 1, 0] => Up,
+        [0, -1, 0] => Down,
+        [0, 0, -1] => North,
+        [0, 0, 1] => South,
+        [-1, 0, 0] => West,
+        _ => East,
+    }
+}
+// One journal entry for the stored stack, visual state and (survival) refund. give_stack
+// uses the native inventory path; overflow drops are published only on root commit.
+fn clear(
+    h: &mut dyn ServerHost,
+    l: LevelRef,
+    pos: [i32; 3],
+    expected: &str,
+    refund: Option<PlayerRef>,
+) -> Option<()> {
+    let be = h.block_entity(l, pos)?;
+    h.transaction(|h, tx| {
+        if h.block_entity(l, pos) != Some(be)
+            || material(&be.data(h).ok_or(())?).as_deref() != Some(expected)
+        {
+            return Err(());
+        }
+        let old = be.item_slot(h, 0).map_err(|_| ())?;
+        if old.is_some() && !be.set_item_slot(h, tx, 0, None).map_err(|_| ())? {
+            return Err(());
+        }
+        let mut patch = Compound::new();
+        patch.insert(KEY.into(), Tag::String("".into()));
+        if !be.merge_data(h, patch).map_err(|_| ())? {
+            return Err(());
+        }
+        if let (Some(p), Some(stack)) = (refund, old) {
+            p.give_stack(h, stack).map_err(|_| ())?;
+        }
+        Ok(())
+    })
+    .ok()?;
+    h.block_entity_sync(pos);
+    let _ = l.check_light(h, pos);
+    Some(())
+}
+
+pub(crate) fn wrench(
+    h: &mut dyn ServerHost,
+    p: PlayerRef,
+    l: LevelRef,
+    pos: [i32; 3],
+    s: &str,
+    shift: bool,
+) -> Option<InteractionResult> {
+    if !is_copycat(s) || p.may_build(&*h) != Some(true) {
+        return None;
+    }
+    let mut done = false;
+    if let Some(skin) = at(&*h, l, pos) {
+        let refund = (!p.is_creative(&*h)?).then_some(p);
+        if clear(h, l, pos, &skin, refund).is_none() {
+            return Some(InteractionResult::Fail);
+        }
+        done = true;
+    }
+    if shift {
+        // The engine still checks spawn protection, adventure restrictions and break vetoes.
+        // Scoped harvest bypass lets the wrench collect the unskinned copycat.
+        WRENCH_BREAK.with(|flag| {
+            let old = flag.replace(true);
+            let broken = p.destroy_block(h, pos, true);
+            flag.set(old);
+            if broken {
+                use mod_api::RandomSource;
+                let pitch = l
+                    .random(&*h)
+                    .map(|mut r| {
+                        let v = r.next_float();
+                        l.set_random(h, r);
+                        v * 0.5 + 0.5
+                    })
+                    .unwrap_or(0.75);
+                sound(h, l, pos, "create:wrench_remove", 1., pitch);
             }
-            return pick_up;
-        }
-        Click::Extend(None) => {}
-        Click::Extend(Some(at)) => {
-            let wet = block_string(&*host, level, at).is_some_and(|t| is_wet(&t));
-            let new = with(&unlit(text), "waterlogged", if wet { "true" } else { "false" });
-            if !set_state(host, level, at, &new) {
-                return false;
-            }
-            crate::consume_held_in_survival(host, player, id_of(text));
-            // The middle of `SoundType.METAL`, as `PlacementOffset.placeInWorld` plays it.
-            play(host, level, at, "minecraft:block.metal.place", 1.0, 0.8);
-            wear_off_hand(host, level, at, &new, who);
-        }
-        Click::Cycle(material) => {
-            store(host, level, pos, &material, now.item);
-            play(host, level, pos, "minecraft:entity.item_frame.add_item", 0.75, 0.95);
-        }
-        Click::Wear(material) => {
-            let Some((id, item)) = held else { return false };
-            let Some(stack) = held_stack(&*host, who, item) else { return false };
-            let material = like_beside(&*host, level, pos, text, &now.text, material);
-            let sound = host.block_state_id(&material).and_then(|m| host.block_states().sound(m));
-            store(host, level, pos, &material, Some(one(stack)));
-            if let Some(sound) = sound {
-                play(host, level, pos, &sound.place, 1.0, 0.75);
-            }
-            crate::consume_held_in_survival(host, player, id);
-        }
-    }
-    false
-}
-
-/// Level event 2001: the material comes off as if it broke.
-fn burst(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, material: Option<BlockState>) {
-    let Some(material) = material else { return };
-    let middle = pos.map(|v| f64::from(v) + 0.5);
-    if let Some(key) = BITS.get() {
-        level.send_particles(host, &ParticleOptions::simple(*key), Some(material), middle, [0.25; 3], 0.05, 30);
-    }
-    if let Some(sound) = host.block_states().sound(material) {
-        play(host, level, pos, &sound.break_sound, (sound.volume + 1.0) / 2.0, sound.pitch * 0.8);
-    }
-}
-
-fn one(mut stack: ItemStack) -> ItemStack {
-    let _ = stack.set_count(1);
-    stack
-}
-
-/// `setPlacedBy`: the block in the other hand goes on at once.
-fn wear_off_hand(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, text: &str, player: PlayerRef) {
-    const OFF_HAND: u32 = 40;
-    let slots = player.inventory_slots(&*host).unwrap_or_default();
-    let Some(stack) = slots.into_iter().find(|(slot, _)| *slot == OFF_HAND).map(|(_, s)| s) else { return };
-    let look = player.entity().rotation(&*host).map(|[yaw, pitch]| looks_from(yaw, pitch, None)[0]);
-    let panel = id_of(text) == PANEL;
-    let Some(material) = accepted(&*host, Some(level), pos, panel, stack.item(), look) else { return };
-    let material = like_beside(&*host, level, pos, text, BASE, material);
-    store(host, level, pos, &material, Some(one(stack.clone())));
-    if player.is_creative(&*host) == Some(false) {
-        let left = if stack.count() > 1 { stack.shrink(1) } else { None };
-        let _ = player.set_inventory_slot(host, OFF_HAND, left);
-    }
-}
-
-/// `getStateForPlacement` of either block.
-fn placed(id: &str, face: Dir, height: f64, yaw: f32, pitch: f32) -> (Dir, bool) {
-    if id == PANEL {
-        return (looks_from(yaw, pitch, None)[0].opposite(), false);
-    }
-    let top = face == Dir::Down || face != Dir::Up && height > 0.5;
-    (crate::horizontal_from_yaw(yaw), top)
-}
-
-/// `popResource` of what fell out.
-pub fn tick(host: &mut dyn ServerHost, level: LevelRef) {
-    let drops = std::mem::take(&mut *DROPS.lock());
-    for (pos, stack) in drops {
-        let at: [f64; 3] = std::array::from_fn(|i| {
-            let off = if i == 1 { -0.125 } else { 0.0 };
-            f64::from(pos[i]) + 0.5 + (crate::package_entity::unit() - 0.5) * 0.5 + off
+            done |= broken;
         });
-        let _ = level.spawn_item(host, at[0], at[1], at[2], stack, 10);
     }
+    done.then_some(InteractionResult::SuccessServer)
 }
 
-struct CopycatPart;
-
-/// `minecraft:block`
-static BITS: OnceLock<ParticleKey> = OnceLock::new();
-
-pub fn register(registrar: &mut dyn Registrar) {
-    let _ = BITS.set(registrar.particle_key("minecraft:block"));
-    let part: Arc<dyn BlockPart> = Arc::new(CopycatPart);
-    // `AllBlockEntityTypes.COPYCAT`
-    let kind = registrar.block_entity_type("create:copycat").blocks(&[PANEL, STEP]).build();
-    let _ = registrar.block_entity_part(&kind, CopycatEntity);
-    for id in [PANEL, STEP] {
-        let key = registrar.block_key(id);
-        registrar.attach_block_part(key, "create_copycat", Arc::clone(&part));
-    }
+thread_local! {static WRENCH_BREAK: Cell<bool>=const{Cell::new(false)};}
+thread_local! {static HARVEST: Cell<Option<(LevelRef,[i32;3],mod_api::BlockKey,BlockState)>>=const{Cell::new(None)};}
+pub(crate) fn material_state(h: &dyn Host, l: LevelRef, pos: [i32; 3]) -> Option<BlockState> {
+    h.block_state_id(&at(h, l, pos).unwrap_or_else(|| BASE.to_owned()))
+}
+fn level_of_event(h: &dyn Host, dim: mod_api::LevelDimension) -> Option<LevelRef> {
+    h.level(dim.key().id())
 }
 
-fn at_of(pos: BlockPos) -> Pos {
-    [pos.x, pos.y, pos.z]
-}
-
-impl BlockPart for CopycatPart {
-    fn block_subscribed(&self) -> &'static [Option<HookId>] {
-        &[
-            Some(HookId::StateForPlacement),
-            Some(HookId::UpdateShape),
-            Some(HookId::SetPlacedBy),
-            Some(HookId::OnDestroyedByPlayer),
-            Some(HookId::AffectNeighborsAfterRemoval),
-            Some(HookId::AddDestroyEffects),
-            Some(HookId::SoundTypeV2),
-            Some(HookId::Friction),
-            Some(HookId::LightEmission),
-            Some(HookId::DestroyProgress),
-            Some(HookId::CanHarvestBlock),
-            Some(HookId::ExplosionResistance),
-            Some(HookId::EnchantPowerBonus),
-            Some(HookId::FallOn),
-            Some(HookId::CloneItemStack),
-        ]
-    }
-
+#[mod_api::horizon_part]
+impl BlockPart for Copycat {
     fn state_for_placement(
         &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
+        l: &dyn LevelHost,
+        e: &mut mod_api::StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
-        let context = event.context;
-        let PlacementSource::Player { yaw, pitch, .. } = context.source else { return None };
-        let text = level.state_string(event.state)?;
-        let height = context.hit[1] - f64::from(context.pos.y);
-        let (facing, top) = placed(id_of(&text), dir_from_api(context.face), height, yaw, pitch);
-        let states = level.block_states();
-        let there = level.block_state(at_of(context.pos)).and_then(|s| level.state_string(s));
-        let wet = there.is_some_and(|t| t == "minecraft:water[level=0]");
-        let mut state = event.state.with(&states, "facing", facing.name()).ok()?;
-        if id_of(&text) == STEP {
-            state = state.with(&states, "half", if top { "top" } else { "bottom" }).ok()?;
+        let s = l.state_string(e.state)?;
+        let c = e.context;
+        let d = if block_of(&s) == PANEL {
+            -crate::packager::ordered_by_nearest(c.yaw, c.pitch)[0]
+        } else {
+            [IVec3::Z, IVec3::NEG_X, IVec3::NEG_Z, IVec3::X]
+                [((c.yaw / 90. + 0.5).floor() as i32).rem_euclid(4) as usize]
+        };
+        let mut st = l.state_with_property(e.state, "facing", plotsrv::direction_name(d))?;
+        if block_of(&s) == STEP {
+            let top = c.face == Direction::Down
+                || (c.face != Direction::Up && c.hit[1] - f64::from(c.pos.y) > 0.5);
+            st = l.state_with_property(st, "half", if top { "top" } else { "bottom" })?;
         }
-        Some(state.with(&states, "waterlogged", if wet { "true" } else { "false" }).ok())
+        let pos = [c.pos.x, c.pos.y, c.pos.z];
+        let wet = l
+            .fluid_state(pos)
+            .is_some_and(|f| f.is_source() && WATER.get() == Some(&f.fluid));
+        Some(l.state_with_property(st, "waterlogged", if wet { "true" } else { "false" }))
     }
-
-    /// `ProperWaterloggedBlock.updateWater`
-    fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockState> {
-        let text = level.state_string(event.state)?;
-        if prop(&text, "waterlogged") == Some("true") {
-            level.schedule_fluid_tick(at_of(event.pos), "minecraft:water", 5);
+    fn use_item_on(
+        &self,
+        h: &mut dyn ServerHost,
+        e: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let p = h.player(e.click.player)?;
+        let l = p.entity().level(&*h)?;
+        let pos = e.click.pos;
+        let s = h.block_state_string(e.state)?;
+        let stack = e.click.stack?;
+        match click(&*h, p, l, &s, e.click)? {
+            Click::Apply(s) => {
+                apply(h, p, l, pos, e.click.hand, stack, s.clone())?;
+                if let Some(place) = material_sound(&*h, &s) {
+                    sound(h, l, pos, &place, 1., 0.75);
+                }
+            }
+            Click::Cycle(s) => {
+                edit_material(h, l, pos, &s)?;
+                sound(
+                    h,
+                    l,
+                    pos,
+                    "minecraft:entity.item_frame.add_item",
+                    0.75,
+                    0.95,
+                );
+            }
+            Click::Extend => {}
+            Click::Place(q, st, d) => {
+                if p.may_use_item_at(&*h, q, block_face(d), stack) != Some(true) {
+                    return (block_of(&s) == PANEL).then_some(InteractionResult::SuccessServer);
+                }
+                // BlockItem's obstruction guard: test the real collision shape, not the whole cell.
+                for bb in l.block_shape(&*h, st, q, mod_api::BlockShapeKind::Collision)? {
+                    let box_at: [f64; 6] = std::array::from_fn(|i| bb[i] + f64::from(q[i % 3]));
+                    if l.entities_in(
+                        &*h,
+                        [box_at[0], box_at[1], box_at[2]],
+                        [box_at[3], box_at[4], box_at[5]],
+                    )
+                    .is_some_and(|list| {
+                        list.into_iter().any(|ent| {
+                            ent.kind(&*h).is_some_and(|k| {
+                                !matches!(
+                                    k.id(&*h).as_str(),
+                                    "minecraft:item" | "minecraft:experience_orb"
+                                )
+                            })
+                        })
+                    }) {
+                        return (block_of(&s) == PANEL).then_some(InteractionResult::SuccessServer);
+                    }
+                }
+                p.place_block(h, l, q, st, true).ok()?;
+                let placed = l.block_state(&*h, q).filter(|s| s.block() == st.block())?;
+                // Catnip PlacementOffset announces the unskinned block, then calls setPlacedBy
+                // (our offhand skin). place_block itself omits the native use statistic.
+                let place_sound = material_state(&*h, l, q).and_then(|m| h.block_states().sound(m));
+                if let Some(x) = place_sound {
+                    sound(h, l, q, &x.place, (x.volume + 1.) / 2., x.pitch * 0.8);
+                }
+                let _ = l.game_event(
+                    h,
+                    "minecraft:block_place",
+                    (IVec3::from_array(q).as_dvec3() + 0.5).to_array(),
+                    mod_api::GameEventContext {
+                        source_entity: Some(p.entity()),
+                        affected_state: Some(placed),
+                    },
+                );
+                let item = stack.item().id(&*h);
+                let _ = p.award_stat(h, mod_api::StatType::Used, &item, 1);
+                offhand_material(h, p, l, q);
+                if !p.is_creative(&*h).unwrap_or(false) {
+                    let hand = ItemPlace::PlayerHand {
+                        player: p.uuid(),
+                        hand: e.click.hand,
+                    };
+                    let _ = h.transaction::<_, ()>(|h, tx| {
+                        // After setPlacedBy, debit the current matching item, not the old stack.
+                        (hand.extract(h, tx, &ItemResource::of(stack), 1) == 1)
+                            .then_some(())
+                            .ok_or(())
+                    });
+                }
+            }
+        }
+        Some(InteractionResult::SuccessServer)
+    }
+    fn on_destroyed_by_player(
+        &self,
+        h: &mut dyn ServerHost,
+        e: &mut mod_api::OnDestroyedByPlayerEvent<'_>,
+    ) -> Option<bool> {
+        HARVEST.with(|slot| slot.set(None));
+        let p = h.player(e.player)?;
+        let l = p.entity().level(&*h)?;
+        if p.is_creative(&*h)? {
+            if let Some(skin) = at(&*h, l, e.pos)
+                && clear(h, l, e.pos, &skin, None).is_none()
+            {
+                return Some(false);
+            }
+        } else if let Some(m) = material_state(&*h, l, e.pos) {
+            HARVEST.with(|slot| slot.set(Some((l, e.pos, e.state.block(), m))));
         }
         None
     }
-
-    fn set_placed_by(&self, host: &mut dyn ServerHost, event: &mut SetPlacedByEvent<'_>) {
-        let _in = dims::at(&*host);
-        let players = host.players().server_players();
-        let Some(player) = players.into_iter().find(|p| Some(p.entity()) == event.placer) else { return };
-        let Some(text) = host.block_state_string(event.state) else { return };
-        wear_off_hand(host, event.level, event.pos, &text, player);
-    }
-
-    /// `playerWillDestroy`: in creative mode the item is gone.
-    fn on_destroyed_by_player(&self, host: &mut dyn ServerHost, event: &mut OnDestroyedByPlayerEvent<'_>) -> Option<bool> {
-        let _in = dims::at(&*host);
-        if host.player(event.player)?.is_creative(&*host) == Some(true) {
-            if let Some(known) = KNOWN.lock().as_mut().and_then(|k| k.get_mut(&event.pos)) {
-                known.item = None;
-            }
-        }
-        None
-    }
-
-    fn affect_neighbors_after_removal(&self, level: &dyn LevelHost, event: &mut AffectNeighborsAfterRemovalEvent<'_>) {
-        let _in = dims::enter(event.dimension);
-        let pos = at_of(event.pos);
-        let id = |s: Option<BlockState>| s.and_then(|s| level.state_string(s)).map(|t| id_of(&t).to_owned());
-        if id(level.block_state(pos)) == id(Some(event.state)) {
+    fn can_harvest_block(&self, host: HostSide, e: &mut mod_api::CanHarvestBlockEvent) {
+        let h: &dyn Host = match &host {
+            HostSide::Server(h) => &**h,
+            HostSide::Client(h) => &**h,
+        };
+        let Some(ent) = h.entity(e.player) else {
+            return;
+        };
+        let Some(l) = ent.level(h) else { return };
+        let live = l
+            .block_state(h, e.pos)
+            .is_some_and(|st| st.block() == e.state.block());
+        let m = if live {
+            material_state(h, l, e.pos)
+        } else {
+            HARVEST.with(|slot| {
+                slot.take()
+                    .filter(|(level, pos, key, _)| {
+                        (*level, *pos, *key) == (l, e.pos, e.state.block())
+                    })
+                    .map(|(_, _, _, m)| m)
+            })
+        };
+        if WRENCH_BREAK.with(Cell::get) {
+            e.can_harvest = true;
             return;
         }
-        // `onRemove`: the item falls out, unless a structure takes the block along.
-        let gone = KNOWN.lock().as_mut().and_then(|all| all.remove(&pos));
-        if let Some(item) = gone.and_then(|k| k.item).filter(|_| !event.moved) {
-            DROPS.lock().push((pos, item));
+        let Some(m) = m else { return };
+        let bs = h.block_states();
+        let tool = mod_api::LivingRef::new(ent).hand_item(h, Hand::Main);
+        e.can_harvest = bs.requires_correct_tool(m) == Some(false)
+            || tool
+                .as_ref()
+                .is_some_and(|st| bs.is_correct_tool_for_drops(m, st) == Some(true));
+    }
+    fn light_emission(&self, h: &dyn Host, e: &mut mod_api::LightEmissionEvent) -> Option<u8> {
+        let pos = [e.pos.x, e.pos.y, e.pos.z];
+        h.block_states()
+            .light_emission(material_state(h, level_of_event(h, e.dimension)?, pos)?)
+    }
+    fn clone_item_stack(
+        &self,
+        h: &dyn Host,
+        e: &mut mod_api::CloneItemStackEvent<'_>,
+    ) -> Option<ItemStack> {
+        // Horizon's clone hook does not expose the player's Shift state.
+        let s = at(
+            h,
+            level_of_event(h, e.dimension)?,
+            [e.pos.x, e.pos.y, e.pos.z],
+        )?;
+        ItemStack::new(h.block_item(h.block_state_id(&s)?.block())?, 1)
+    }
+}
+#[mod_api::horizon_part]
+impl ItemPart for Copycat {
+    fn on_block_placed_by(
+        &self,
+        h: &mut dyn ServerHost,
+        e: &mut mod_api::OnBlockPlacedByEvent<'_>,
+    ) {
+        if let Some(p) = e.placer
+            && let Some(l) = p.entity().level(&*h)
+        {
+            offhand_material(h, p, l, e.pos);
         }
-        if let Some(all) = SLIPPERY.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-            all.remove(&pos);
-        }
-    }
-
-    fn add_destroy_effects(&self, host: &mut dyn ClientHost, event: &mut AddDestroyEffectsEvent<'_>) {
-        let pos = at_of(event.pos);
-        let Some(all) = catalogue() else { return };
-        let material = shown(pos).unwrap_or_else(|| BASE.to_owned());
-        let Some(look) = all.materials.get(&material) else { return };
-        // The particle texture is mostly that of the sides, and dirt below grass.
-        let grassy = look.sides[2].len() > 1;
-        let face = look.sides[if grassy { 0 } else { 2 }].first().or(look.sides[1].first());
-        let Some(face) = face else { return };
-        let tint = look.state.filter(|_| face.tint.is_some()).and_then(|b| host.block_tint_color(b, face.tint_index, pos));
-        *event.material = Some((face.texture.clone(), tint.unwrap_or(0xFF_FFFF)));
-    }
-
-    fn sound_type_v2(&self, side: LevelSide<'_>, event: &mut SoundTypeV2Event<'_>) {
-        let pos = at_of(event.pos);
-        let sound = match side {
-            LevelSide::Server(level) => {
-                worn_anywhere(pos).and_then(|m| level.block_states().sound(m))
-            }
-            LevelSide::Client(level) => {
-                let material = shown(pos).and_then(|m| level.block_state_id(&m));
-                material.and_then(|m| level.block_states().sound(m))
-            }
-        };
-        if let Some(sound) = sound {
-            *event.sound = sound;
-        }
-    }
-
-    fn friction(&self, _: &dyn LoopContext, event: &mut FrictionEvent<'_>) {
-        let all = SLIPPERY.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(friction) = all.as_ref().and_then(|all| all.get(&at_of(event.pos))) {
-            event.friction = *friction;
-        }
-    }
-
-    /// The game keeps an answer until the block's state changes, so the light is part of that.
-    fn light_emission(&self, host: &dyn Host, event: &mut LightEmissionEvent) -> Option<u8> {
-        prop(&host.block_state_string(event.state)?, "light")?.parse().ok()
-    }
-
-    /// `getDestroyProgress` of the material: as fast as its hardness makes it.
-    fn destroy_progress(&self, side: HostSide<'_>, event: &mut DestroyProgressEvent) -> Option<f32> {
-        let _in = dims::at_side(&side);
-        let hardness = |host: &dyn Host, material: Option<BlockState>| {
-            let states = host.block_states();
-            Some((states.destroy_speed(event.state)?, states.destroy_speed(material?)?))
-        };
-        let (own, theirs) = match &side {
-            HostSide::Client(host) => {
-                let material = shown(event.pos).and_then(|m| host.block_state_id(&m));
-                hardness(&**host, material)?
-            }
-            HostSide::Server(host) => hardness(&**host, worn(event.pos))?,
-        };
-        Some(match theirs {
-            t if t < 0.0 => 0.0,
-            t if t == 0.0 => 1.0,
-            t => event.vanilla * own / t,
-        })
-    }
-
-    fn can_harvest_block(&self, side: HostSide<'_>, event: &mut CanHarvestBlockEvent) {
-        let _in = dims::at_side(&side);
-        let free = |host: &dyn Host, material: Option<BlockState>| {
-            material.and_then(|m| host.block_states().requires_correct_tool(m)) == Some(false)
-        };
-        event.can_harvest |= match &side {
-            HostSide::Client(host) => {
-                let material = shown(event.pos).and_then(|m| host.block_state_id(&m));
-                free(&**host, material)
-            }
-            HostSide::Server(host) => free(&**host, worn(event.pos)),
-        };
-    }
-
-    fn explosion_resistance(&self, level: &dyn LevelHost, event: &mut ExplosionResistanceEvent<'_>) -> Option<f32> {
-        level.block_states().explosion_resistance(worn_anywhere(at_of(event.pos))?)
-    }
-
-    fn enchant_power_bonus(&self, host: &dyn Host, event: &mut EnchantPowerBonusEvent) {
-        let _in = dims::at(host);
-        if let Some(power) = worn(at_of(event.pos)).and_then(|m| host.block_states().enchant_power_bonus(m)) {
-            event.power = power;
-        }
-    }
-
-    /// `fallOn` of the materials that have one.
-    fn fall_on(&self, _: &mut dyn LevelRandomHost, event: &mut FallOnEvent<'_>) {
-        let _in = dims::enter(dims::named(event.dimension));
-        let Some(known) = known(at_of(event.pos)) else { return };
-        match id_of(&known.text) {
-            "minecraft:hay_block" | "minecraft:honey_block" => event.damage *= 0.2,
-            "minecraft:slime_block" => event.damage = 0.0,
-            _ => {}
-        }
-    }
-
-    /// `getCloneItemStack`. This hook doesn't tell whether the player sneaks.
-    fn clone_item_stack(&self, host: &dyn Host, event: &mut CloneItemStackEvent<'_>) -> Option<ItemStack> {
-        let _in = dims::enter(event.dimension);
-        let text = known(at_of(event.pos)).filter(|k| k.material.is_some())?.text;
-        let item = host.block_key(id_of(&text)).and_then(|b| host.block_item(b))?;
-        ItemStack::new(item, 1)
     }
 }
 
-struct CopycatEntity;
-
-impl BlockPart for CopycatEntity {
-    fn block_subscribed(&self) -> &'static [Option<HookId>] {
-        &[]
-    }
-}
-
-impl BlockEntityPart for CopycatEntity {
-    fn block_entity_subscribed(&self) -> &'static [Option<HookId>] {
-        &[
-            Some(HookId::BlockEntity),
-            Some(HookId::BlockEntityOnLoad),
-            Some(HookId::BlockEntityTicks),
-            Some(HookId::BlockEntityTickPost),
-            Some(HookId::BlockEntityUpdateTag),
-        ]
-    }
-
-    fn block_entity(&self, _: LevelSide, _: &mut BlockEntityEvent<'_>) -> Option<Compound> {
-        Some(Compound::new())
-    }
-
-    fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-        event.ticks |= is(event.block);
-    }
-
-    /// A new one: the old one may have gone without a word, as `/fill` does it.
-    fn block_entity_on_load(&self, side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
-        let _in = dims::at_side(&side);
-        if matches!(side, HostSide::Server(_)) {
-            if let Some(all) = KNOWN.lock().as_mut() {
-                all.remove(&event.pos);
-            }
+// PlayerBreakSpeed runs with the real vanilla status/environment modifiers already
+// multiplied in. Exchange just the tool contribution, then substitute hardness;
+// the ordinary harvest divisor is chosen by can_harvest_block above.
+pub(crate) fn break_speed(host: HostSide, e: &mut mod_api::PlayerBreakSpeedEvent) {
+    let h: &dyn Host = match &host {
+        HostSide::Server(h) => &**h,
+        HostSide::Client(h) => &**h,
+    };
+    let Some(ent) = h.entity(e.player) else {
+        return;
+    };
+    let Some(l) = ent.level(h) else { return };
+    let Some(w) = l.block_state(h, e.pos) else {
+        return;
+    };
+    let Some(ws) = h.block_state_string(w) else {
+        return;
+    };
+    if !is_copycat(&ws) {
+        // `ShearsItemMixin` of Aeronautics: a rule of speed 5 for envelopes; the efficiency comes on top.
+        let living = mod_api::LivingRef::new(ent);
+        if special(h, w.block(), "aeronautics:envelope") && living.hand_item(h, Hand::Main).is_some_and(|s| s.item().id(h).to_string() == "minecraft:shears") {
+            e.new_speed *= 5.0 + living.attribute_value(h, "minecraft:mining_efficiency").unwrap_or(0.0) as f32;
         }
-    }
-
-    /// Only the first tick does anything: what was saved is read.
-    fn block_entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickPostEvent<'_>) {
-        let entity = event.entity;
-        let _in = dims::at(&*host);
-        let Some(pos) = entity.position(&*host) else { return };
-        if KNOWN.lock().as_ref().is_some_and(|k| k.contains_key(&pos)) {
-            return;
-        }
-        let known = read(&*host, &entity.data(&*host).unwrap_or_default());
-        let material = known.material;
-        remember(&*host, pos, known);
-        if let Some(level) = entity.level(&*host) {
-            shine(host, level, pos, material);
-        }
-    }
-
-    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        Some(event.entity.data_view().nbt().clone())
-    }
-}
-
-/// The models of the placement ghost.
-const GHOSTS: [&str; 2] = ["create:block/copycat_base/panel", "create:block/copycat_base/step"];
-
-pub fn model_ids() -> impl Iterator<Item = String> {
-    GHOSTS.into_iter().map(str::to_owned)
-}
-
-/// Where the copycat in hand would go.
-pub fn draw_ghost(host: &dyn ClientHost, names: &HashMap<ItemKey, String>, draw: &mut dyn WorldDrawContext) {
-    if host.current_screen().is_some() || host.is_key_down("key.keyboard.left.shift") {
         return;
     }
-    let held = host.local_held_stack(Hand::Main).and_then(|s| names.get(&s.item()).cloned());
-    let Some(id) = held.filter(|n| is(n)) else { return };
-    let Some(CrosshairTarget::Block { pos, hit, state, .. }) = host.crosshair_target() else { return };
-    let Some(text) = host.block_state_string(state).filter(|t| id_of(t) == id) else { return };
-    let Some(level) = host.client_session().client_level() else { return };
-    let Some(at) = next_place(host, level, [pos.x, pos.y, pos.z], &text, hit.point) else { return };
-    let Some(form) = form(&text) else { return };
-    let model = Identifier::parse(GHOSTS[usize::from(id == STEP)]).ok();
-    let Some(model) = model.and_then(|n| host.render_assets().model(&n).ok()) else { return };
-    let transform = ghost_transform(form);
-    let ghost = ModelInstance::new(at.map(f64::from), transform, 0x82FF_C860, LightCoords::FULL_BRIGHT, Overlay::NONE);
-    let _ = draw.draw_model_instances(model, &[ghost]);
-}
-
-/// From the model of the item, which lies on the floor, to where the block is.
-fn ghost_transform(form: Form) -> [f32; 12] {
-    // The columns that x, y and z go to, and what is moved before.
-    let (x, y, z, by) = match form {
-        Form::Panel(facing) => {
-            let y = facing.vector();
-            let x = if facing.axis() == Axis::X { [0, 1, 0] } else { [1, 0, 0] };
-            (x, y, cross(x, y), [0.0; 3])
+    let Some(m) = material_state(h, l, e.pos) else {
+        return;
+    };
+    let bs = h.block_states();
+    let (Some(mh), Some(wh)) = (bs.destroy_speed(m), bs.destroy_speed(w)) else {
+        return;
+    };
+    if mh <= 0. {
+        if mh == 0. {
+            e.new_speed = 1.0e9;
+        } else {
+            e.new_speed = 0.;
         }
-        Form::Step { facing, top } => {
-            let z = facing.vector();
-            ([z[2], 0, -z[0]], [0, 1, 0], z, [0.0, if top { 0.5 } else { 0.0 }, 0.25])
+        return;
+    }
+    let living = mod_api::LivingRef::new(ent);
+    let base = |st| {
+        let speed = living
+            .hand_item(h, Hand::Main)
+            .map_or(1., |s| tool_speed(h, &s, st));
+        if speed > 1. {
+            speed
+                + living
+                    .attribute_value(h, "minecraft:mining_efficiency")
+                    .unwrap_or(0.) as f32
+        } else {
+            speed
         }
     };
-    let mut out = [0.0; 12];
-    for i in 0..3 {
-        let row = [x[i] as f32, y[i] as f32, z[i] as f32];
-        out[i * 4..i * 4 + 3].copy_from_slice(&row);
-        out[i * 4 + 3] = 0.5 + (0..3).map(|k| row[k] * (by[k] - 0.5)).sum::<f32>();
+    let wrapper = base(w);
+    if wrapper > 0. {
+        e.new_speed *= base(m) * wh / (wrapper * mh);
     }
-    out
+}
+fn tool_speed(h: &dyn Host, tool: &ItemStack, state: BlockState) -> f32 {
+    let get = |c: &Compound, key: &str| c.get(&key.into()).cloned();
+    // An explicit component removal suppresses the default on the item.
+    let patch = tool.components().map(|x| x.as_nbt());
+    if patch.is_some_and(|p| p.contains_key(&"!minecraft:tool".into())) {
+        return 1.;
+    }
+    let value = patch
+        .and_then(|p| get(p, "minecraft:tool"))
+        .or_else(|| h.item_default_component(tool.item(), "minecraft:tool"));
+    let Some(Tag::Compound(data)) = value else {
+        return 1.;
+    };
+    let number = |t: Tag| match t {
+        Tag::Float(v) => Some(f32::from_bits(v)),
+        Tag::Double(v) => Some(f64::from_bits(v) as f32),
+        Tag::Int(v) => Some(v as f32),
+        _ => None,
+    };
+    let name = h.block_state_string(state).unwrap_or_default();
+    let matches = |t: &Tag| match t {
+        Tag::String(s) => {
+            let id = s.to_string_lossy();
+            if let Some(tag) = id.strip_prefix('#') {
+                h.block_in_tag(state.block(), tag) == Some(true)
+            } else {
+                id == block_of(&name)
+            }
+        }
+        _ => false,
+    };
+    if let Some(Tag::List(rules)) = get(&data, "rules") {
+        for rule in rules {
+            let Tag::Compound(rule) = rule else { continue };
+            let Some(speed) = get(&rule, "speed").and_then(number) else {
+                continue;
+            };
+            let applies = match get(&rule, "blocks") {
+                Some(Tag::List(v)) => v.iter().any(matches),
+                Some(x) => matches(&x),
+                None => false,
+            };
+            if applies {
+                return speed;
+            }
+        }
+    }
+    get(&data, "default_mining_speed")
+        .and_then(number)
+        .unwrap_or(1.)
 }
 
-fn cross(a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+#[derive(Clone, Copy, Debug)]
+struct Piece {
+    lo: [f32; 3],
+    hi: [f32; 3],
+    offset: [f32; 3],
+    omit: [Option<Direction>; 2],
+}
+fn direction(v: IVec3) -> Direction {
+    Direction::ALL
+        .into_iter()
+        .find(|d| d.normal() == v.to_array())
+        .unwrap_or(Direction::Up)
+}
+fn pieces(panel: bool, facing: Direction, upper: bool, mut visit: impl FnMut(Piece)) {
+    let n = IVec3::from_array(facing.normal());
+    let a = axis_of(n);
+    let pos = n[a] > 0;
+    let opp = direction(-n);
+    if panel {
+        for front in [true, false] {
+            let (lo, hi) = match (front, pos) {
+                (true, true) => (0., 1. / 16.),
+                (true, false) => (15. / 16., 1.),
+                (false, true) => (14. / 16., 1.),
+                (false, false) => (0., 2. / 16.),
+            };
+            let mut p = Piece {
+                lo: [0.; 3],
+                hi: [1.; 3],
+                offset: [0.; 3],
+                omit: [Some(if front { facing } else { opp }), None],
+            };
+            p.lo[a] = lo;
+            p.hi[a] = hi;
+            if !front {
+                p.offset[a] = if pos { -13. / 16. } else { 13. / 16. };
+            }
+            visit(p);
+        }
+    } else {
+        for top in [true, false] {
+            for front in [true, false] {
+                let (lo, hi) = if pos == front { (0., 0.25) } else { (0.75, 1.) };
+                let mut p = Piece {
+                    lo: [0.; 3],
+                    hi: [1.; 3],
+                    offset: [0.; 3],
+                    omit: [
+                        Some(if front { facing } else { opp }),
+                        Some(if top { Direction::Down } else { Direction::Up }),
+                    ],
+                };
+                p.lo[a] = lo;
+                p.hi[a] = hi;
+                if front {
+                    p.offset[a] = if pos { 0.5 } else { -0.5 };
+                }
+                p.lo[1] = if top { 0.75 } else { 0. };
+                p.hi[1] = if top { 1. } else { 0.25 };
+                if top != upper {
+                    p.offset[1] = if upper { 0.5 } else { -0.5 };
+                }
+                visit(p);
+            }
+        }
+    }
+}
+fn cropped(piece: Piece, d: Direction, face: &FaceSprite) -> Option<([[f32; 3]; 4], [f32; 4])> {
+    if piece.omit.contains(&Some(d)) || face.translucent {
+        return None;
+    }
+    let normal = IVec3::from_array(d.normal());
+    let axis = axis_of(normal);
+    let (a, b) = match axis {
+        0 => (2, 1),
+        1 => (0, 2),
+        _ => (0, 1),
+    };
+    let mut lo = piece.lo;
+    let mut hi = piece.hi;
+    lo[a] = lo[a].max(face.rect[0]);
+    lo[b] = lo[b].max(face.rect[1]);
+    hi[a] = hi[a].min(face.rect[2]);
+    hi[b] = hi[b].min(face.rect[3]);
+    if hi[a] - lo[a] < 1e-5 || hi[b] - lo[b] < 1e-5 {
+        return None;
+    }
+    let face_at = if normal[axis] > 0 {
+        1. - face.inset
+    } else {
+        face.inset
+    };
+    let clip = face_at.clamp(lo[axis], hi[axis]);
+    lo[axis] = clip;
+    hi[axis] = clip;
+    let (corners, uv) = face.quad_on(d, lo, hi)?;
+    Some((
+        corners.map(|c| std::array::from_fn(|i| c[i] + piece.offset[i])),
+        uv,
+    ))
+}
+// CopycatBarsModel has an uncullable thin front/back sheet and edge strips.
+// The SDK exposes geometric normals but not each baked face's cull bucket.
+// The authored edge at each cell boundary has two opposite-facing quads
+// (their planes are 0 or 0.05 texels inward) in the *same* bucket.
+fn bars_cull_bucket(
+    panel: Direction,
+    face: Direction,
+    corners: &[[f32; 3]; 4],
+) -> Option<Direction> {
+    let axis = axis_of(IVec3::from_array(face.normal()));
+    if panel.normal()[axis] != 0 {
+        return None;
+    }
+    let plane = corners[0][axis]; // face is axis-aligned, verified by block_sprites
+    let sign = if plane < 0.004 {
+        -1
+    } else if plane > 1.0 - 0.004 {
+        1
+    } else {
+        return None;
+    };
+    Some(direction(IVec3::from_array(std::array::from_fn(|j| {
+        if j == axis { sign } else { 0 }
+    }))))
+}
+
+// Source gets the material's first UP quad only for a non-null cull side
+// when the panel is horizontal OR the culling side is vertical.
+fn bars_use_cap(panel: Direction, bucket: Option<Direction>) -> bool {
+    bucket.is_some_and(|d| panel.normal()[1] != 0 || d.normal()[1] != 0)
+}
+
+fn draw_bars(
+    h: &dyn ClientHost,
+    draw: &mut dyn BlockEntityDrawContext,
+    l: LevelRef,
+    pos: [i32; 3],
+    wrapper: &str,
+    facing: Direction,
+    material: &mod_api::BlockSprites,
+) {
+    let Some(state) = h.block_state_id(&format!(
+        "{BAR_MODEL}[facing={}]",
+        prop(wrapper, "facing").unwrap_or("up")
+    )) else {
+        return;
+    };
+    let Some(Some(mesh)) = h.block_sprites(&[state]).into_iter().next() else {
+        return;
+    };
+    // CopycatBarsModel's original UVs, replacing only the sprite. Side and end sprites may differ.
+    let particle = material
+        .sides
+        .iter()
+        .flatten()
+        .find(|q| Some(q.sprite) == material.particle);
+    let up = material.sides[1].first().or(particle);
+    let adjoining = Direction::ALL.map(|d| {
+        let p = (IVec3::from_array(pos) + IVec3::from_array(d.normal())).to_array();
+        l.block_state(h, p)
+            .and_then(|b| h.block_state_string(b))
+            .is_some_and(|s| {
+                block_of(&s) == PANEL
+                    && prop(&s, "facing") == prop(wrapper, "facing")
+                    && at(h, l, p)
+                        .and_then(|s| h.block_state_id(&s))
+                        .is_some_and(|m| special(h, m.block(), BARS))
+            })
+    });
+    for (i, d) in Direction::ALL.into_iter().enumerate() {
+        for q in &mesh.sides[i] {
+            let full = Piece {
+                lo: [0.; 3],
+                hi: [1.; 3],
+                offset: [0.; 3],
+                omit: [None, None],
+            };
+            if let Some((corners, uv)) = cropped(full, d, q) {
+                let bucket = bars_cull_bucket(facing, d, &corners);
+                if let Some(j) = bucket.and_then(|b| Direction::ALL.iter().position(|&d| d == b))
+                    && adjoining[j]
+                {
+                    continue;
+                }
+                let target = if bars_use_cap(facing, bucket) {
+                    up
+                } else {
+                    particle
+                };
+                let texture = target.map_or(q.texture.as_str(), |v| v.texture.as_str());
+                let _ = draw.quad(texture, corners, uv, 0xffffff);
+            }
+        }
+    }
+}
+fn draw_material(
+    h: &dyn ClientHost,
+    draw: &mut dyn BlockEntityDrawContext,
+    l: LevelRef,
+    pos: [i32; 3],
+    wrapper: &str,
+    mat: BlockState,
+) {
+    let Some(facing) = prop(wrapper, "facing")
+        .and_then(plotsrv::direction_named)
+        .map(direction)
+    else {
+        return;
+    };
+    let panel = block_of(wrapper) == PANEL;
+    if panel && special(h, mat.block(), TRAPDOORS) {
+        // Create returns the selected trapdoor state directly, not the cropped cube.
+        if let Some(s) = h.block_state_string(mat)
+            && let Some(body) = s.split_once('[').and_then(|(_, b)| b.strip_suffix(']'))
+        {
+            let props: Vec<_> = body.split(',').filter_map(|p| p.split_once('=')).collect();
+            draw.still();
+            draw.block(mat.block(), &props);
+        }
+        return;
+    }
+    let Some(Some(sprites)) = h.block_sprites(&[mat]).into_iter().next() else {
+        return;
+    };
+    let upper = prop(wrapper, "half") == Some("top");
+    draw.still();
+    if panel && special(h, mat.block(), BARS) {
+        draw_bars(h, draw, l, pos, wrapper, facing, &sprites);
+        return;
+    }
+    let solid_neighbours = Direction::ALL.map(|d| {
+        let q = (IVec3::from_array(pos) + IVec3::from_array(d.normal())).to_array();
+        let st = match crate::ponder::show::seen(q) {
+            Some(s) => h.block_state_id(&s),
+            None => l.block_state(h, q),
+        };
+        st.is_some_and(|st| h.block_states().is_solid_render(st) == Some(true))
+    });
+    pieces(panel, facing, upper, |piece| {
+        for (i, d) in Direction::ALL.into_iter().enumerate() {
+            let normal = IVec3::from_array(d.normal());
+            let axis = axis_of(normal);
+            let allows_cull = if panel {
+                d == direction(-IVec3::from_array(facing.normal()))
+            } else {
+                d == facing || (axis == 1 && (d == Direction::Up) == upper)
+            };
+            for face in &sprites.sides[i] {
+                if let Some((c, uv)) = cropped(piece, d, face) {
+                    if allows_cull
+                        && solid_neighbours[i]
+                        && c[0][axis] == if normal[axis] > 0 { 1. } else { 0. }
+                    {
+                        continue;
+                    }
+                    let tint = h
+                        .block_tint_color(mat, face.tint_index, pos)
+                        .unwrap_or(0xffffff);
+                    let _ = draw.quad(&face.texture, c, uv, tint);
+                }
+            }
+        }
+    });
+}
+#[mod_api::horizon_part]
+impl BlockEntityPart for Copycat {
+    fn block_entity_update_tag(
+        &self,
+        e: &mut mod_api::BlockEntityUpdateTagEvent<'_>,
+    ) -> Option<Compound> {
+        let mut out = Compound::new();
+        out.insert(
+            KEY.into(),
+            Tag::String(material(&e.entity.nbt).unwrap_or_default().as_str().into()),
+        );
+        Some(out)
+    }
+    fn block_entity_submit(&self, h: &dyn ClientHost, e: &mut mod_api::BlockEntitySubmitEvent<'_>) {
+        let (Some(l), Some(wrapper)) = (
+            h.local_player().and_then(|p| p.entity().level(h)),
+            h.block_state_string(e.state),
+        ) else {
+            return;
+        };
+        let mat = material(&e.entity.nbt)
+            .and_then(|s| h.block_state_id(&s))
+            .filter(|st| allowed(h, st.block(), block_of(&wrapper) == PANEL))
+            .or_else(|| h.block_state_id(BASE));
+        if let Some(mat) = mat {
+            draw_material(h, e.draw, l, e.pos, &wrapper, mat);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn skin_debits_the_actual_main_or_offhand_and_rolls_back_with_its_parent() {
+        use mod_api::testing::FakeHost;
+        let mut h = FakeHost::new();
+        let uuid = 57;
+        h.join(uuid, 8);
+        h.registries
+            .resolve_items([mod_api::Identifier::parse("minecraft:stone").unwrap()])
+            .unwrap();
+        let stack = crate::sawing::stack_of(&h, "minecraft:stone", 3).unwrap();
+        let mut stale = stack.clone();
+        stale.set_count(2).unwrap();
+        for (hand, slot) in [(Hand::Main, 0), (Hand::Off, -106)] {
+            let place = ItemPlace::PlayerHand { player: uuid, hand };
+            h.players
+                .get_mut(uuid)
+                .unwrap()
+                .slots
+                .insert(slot, stack.clone());
+            assert!(
+                h.transaction(|h, tx| pay_skin(h, tx, &place, &stale, false))
+                    .is_err()
+            );
+            assert_eq!(place.stack(&mut h).as_ref(), Some(&stack));
+            h.transaction(|h, tx| pay_skin(h, tx, &place, &stack, true))
+                .unwrap();
+            assert_eq!(place.stack(&mut h).as_ref(), Some(&stack));
+            let refused: Result<(), ()> = h.transaction(|h, _| {
+                h.transaction(|h, tx| pay_skin(h, tx, &place, &stack, false))?;
+                assert_eq!(place.stack(h).as_ref(), Some(&stale));
+                Err(()) // e.g. a sibling attached store refuses its write
+            });
+            assert!(refused.is_err());
+            assert_eq!(place.stack(&mut h).as_ref(), Some(&stack));
+            h.transaction(|h, tx| pay_skin(h, tx, &place, &stack, false))
+                .unwrap();
+            assert_eq!(place.stack(&mut h).as_ref(), Some(&stale));
+        }
+    }
 
-    /// Where the pieces of a form end up, together.
-    fn bounds(form: Form) -> ([f32; 3], [f32; 3]) {
-        let (mut low, mut high) = ([1.0f32; 3], [0.0f32; 3]);
-        for ((from, to), by, _) in pieces(form) {
-            for i in 0..3 {
-                low[i] = low[i].min(from[i] + by[i]);
-                high[i] = high[i].max(to[i] + by[i]);
+    #[test]
+    fn bars_share_outer_and_inward_edge_bucket_but_keep_uncullable_sheet() {
+        // Original authored edge strip thickness is 0.05/16, and opposing faces
+        // across the strip cull against the same neighbour, not opposite ones.
+        let margin = 0.05 / 16.;
+        for panel in Direction::ALL {
+            for outer in Direction::ALL {
+                let n = IVec3::from_array(outer.normal());
+                let axis = axis_of(n);
+                let inner = direction(-n);
+                let flat = panel.normal()[axis] != 0;
+                let outside = if n[axis] < 0 { 0. } else { 1. };
+                let inside = outside - (n[axis] as f32) * margin;
+                let at = |pos| [std::array::from_fn(|i| if i == axis { pos } else { 0.5 }); 4];
+                let expected = (!flat).then_some(outer);
+                assert_eq!(bars_cull_bucket(panel, outer, &at(outside)), expected);
+                assert_eq!(bars_cull_bucket(panel, inner, &at(inside)), expected);
+                assert_eq!(
+                    bars_use_cap(panel, expected),
+                    !flat && (panel.normal()[1] != 0 || n.y != 0)
+                );
+                assert!(!bars_use_cap(panel, None));
             }
         }
-        (low, high)
     }
 
-    #[test]
-    fn pieces_fill_the_shape() {
-        assert_eq!(bounds(Form::Panel(Dir::Up)), ([0.0; 3], [1.0, 0.1875, 1.0]));
-        assert_eq!(bounds(Form::Panel(Dir::North)), ([0.0, 0.0, 0.8125], [1.0; 3]));
-        assert_eq!(bounds(Form::Panel(Dir::East)), ([0.0; 3], [0.1875, 1.0, 1.0]));
-        assert_eq!(bounds(Form::Step { facing: Dir::South, top: false }), ([0.0, 0.0, 0.5], [1.0, 0.5, 1.0]));
-        assert_eq!(bounds(Form::Step { facing: Dir::West, top: true }), ([0.0, 0.5, 0.0], [0.5, 1.0, 1.0]));
+    fn sprite() -> FaceSprite {
+        FaceSprite {
+            sprite: mod_api::SpriteRef {
+                array: 0,
+                layer: 0,
+                animated: false,
+                cutout: false,
+            },
+            texture: "block/stone".into(),
+            rect: [0., 0., 1., 1.],
+            inset: 0.,
+            uv: [0., 0., 1., 0., 0., 1.],
+            tint: None,
+            tint_index: -1,
+            translucent: false,
+        }
     }
-
     #[test]
-    fn reads_and_places() {
-        let step = "create:copycat_step[facing=west,half=top,waterlogged=false]";
-        assert_eq!(form(step), Some(Form::Step { facing: Dir::West, top: true }));
-        assert_eq!(form("create:copycat_panel[facing=down,waterlogged=false]"), Some(Form::Panel(Dir::Down)));
-        assert_eq!(form("create:copycat_base"), None);
-        // Yaw 0 looks south, and pitch 90 down.
-        assert_eq!(placed(PANEL, Dir::Up, 0.0, 0.0, 90.0), (Dir::Up, false));
-        assert_eq!(placed(PANEL, Dir::North, 0.5, 0.0, 0.0), (Dir::North, false));
-        assert_eq!(placed(STEP, Dir::Up, 1.0, 0.0, 60.0), (Dir::South, false));
-        assert_eq!(placed(STEP, Dir::North, 0.75, 0.0, 0.0), (Dir::South, true));
-        assert_eq!(placed(STEP, Dir::Down, 0.0, 90.0, 0.0), (Dir::West, true));
+    fn trapdoor_preserves_every_panel_facing_and_hit_half() {
+        let s = "minecraft:oak_trapdoor[open=false,half=bottom,facing=north]";
+        for d in [
+            IVec3::X,
+            IVec3::NEG_X,
+            IVec3::Z,
+            IVec3::NEG_Z,
+            IVec3::Y,
+            IVec3::NEG_Y,
+        ] {
+            for top in [true, false] {
+                let v = prepare_trapdoor(s, d, IVec3::Z, top);
+                assert_eq!(
+                    prop(&v, "open"),
+                    Some(if d.y == 0 { "true" } else { "false" })
+                );
+                assert_eq!(
+                    prop(&v, "facing"),
+                    Some(if d.y == 0 {
+                        plotsrv::direction_name(d)
+                    } else {
+                        "south"
+                    })
+                );
+                assert_eq!(
+                    prop(&v, "half"),
+                    Some(if d.y < 0 || (d.y == 0 && top) {
+                        "top"
+                    } else {
+                        "bottom"
+                    })
+                );
+            }
+        }
     }
-
     #[test]
-    fn materials_turn() {
-        let all = |_: &str| true;
-        assert_eq!(cycled("minecraft:oak_log[axis=y]", &all).as_deref(), Some("minecraft:oak_log[axis=z]"));
-        assert_eq!(cycled("minecraft:barrel[facing=west,open=false]", &all).as_deref(), Some("minecraft:barrel[facing=up,open=false]"));
-        let flat = |t: &str| !t.contains("facing=up") && !t.contains("facing=down");
-        assert_eq!(cycled("minecraft:carved_pumpkin[facing=west]", &flat).as_deref(), Some("minecraft:carved_pumpkin[facing=north]"));
-        assert_eq!(cycled("minecraft:stone", &all), None);
-        let door = "minecraft:oak_trapdoor[facing=north,half=bottom,open=false,powered=false,waterlogged=false]";
-        let wall = prepared(door.to_owned(), Form::Panel(Dir::East), Dir::South, true);
-        assert_eq!((prop(&wall, "facing"), prop(&wall, "half"), prop(&wall, "open")), (Some("east"), Some("top"), Some("true")));
-        let floor = prepared(door.to_owned(), Form::Panel(Dir::Down), Dir::South, false);
-        assert_eq!((prop(&floor, "facing"), prop(&floor, "half"), prop(&floor, "open")), (Some("south"), Some("top"), Some("false")));
-        assert_eq!(prepared(door.to_owned(), Form::Step { facing: Dir::East, top: false }, Dir::South, true), door);
-    }
-
-    #[test]
-    fn neighbours_hide_sides() {
-        let (up, down) = (Form::Panel(Dir::Up), Form::Panel(Dir::Down));
-        assert!(up.occluded(up, Dir::North) && !up.occluded(up, Dir::Up));
-        assert!(up.occluded(down, Dir::Up) && !up.occluded(down, Dir::North));
-        assert!(up.covers(Dir::Down) && up.inner(Dir::Up) && !up.inner(Dir::North));
-        let step = |facing, top| Form::Step { facing, top };
-        assert!(step(Dir::South, true).occluded(step(Dir::North, false), Dir::Up));
-        assert!(step(Dir::South, false).occluded(step(Dir::South, false), Dir::East));
-        assert!(step(Dir::South, false).covers(Dir::South) && step(Dir::South, false).inner(Dir::Up));
-    }
-
-    #[test]
-    fn faces_keep_to_their_own_part() {
-        let whole = ([0.0; 3], [1.0; 3]);
-        // The edge of a trapdoor on the ground.
-        assert_eq!(clipped(whole, Dir::West, [0.0, 0.0, 1.0, 0.1875]), Some(([0.0; 3], [1.0, 0.1875, 1.0])));
-        assert_eq!(clipped(whole, Dir::Up, [0.25, 0.5, 1.0, 1.0]), Some(([0.25, 0.0, 0.5], [1.0; 3])));
-        assert_eq!(clipped(([0.0, 0.5, 0.0], [1.0; 3]), Dir::North, [0.0, 0.0, 1.0, 0.1875]), None);
-    }
-
-    #[test]
-    fn bars_stand_where_the_panel_does() {
-        for facing in SIDES {
-            let (low, high) = bounds(Form::Panel(facing));
-            for quad in bars(facing, "a", "b") {
-                for corner in quad.corners {
-                    assert!((0..3).all(|i| corner[i] >= low[i] - 1e-4 && corner[i] <= high[i] + 1e-4), "{facing:?}");
+    fn all_piece_poses_have_exact_upstream_bounds_and_surface() {
+        for (panel, dirs) in [(true, &Direction::ALL[..]), (false, &Direction::ALL[2..])] {
+            for &dir in dirs {
+                for upper in [false, true] {
+                    let mut bounds = ([1f32; 3], [0f32; 3]);
+                    let mut counts = 0;
+                    let mut area = 0.;
+                    pieces(panel, dir, upper, |p| {
+                        for d in Direction::ALL {
+                            if let Some((quad, _)) = cropped(p, d, &sprite()) {
+                                counts += 1;
+                                let origin = DVec3::from_array(quad[0].map(f64::from));
+                                let a = DVec3::from_array(quad[1].map(f64::from)) - origin;
+                                let b = DVec3::from_array(quad[3].map(f64::from)) - origin;
+                                assert!(
+                                    a.cross(b).dot(DVec3::from_array(d.normal().map(f64::from)))
+                                        > 0.
+                                );
+                                area += a.cross(b).length();
+                                for point in quad {
+                                    for (i, &v) in point.iter().enumerate() {
+                                        bounds.0[i] = bounds.0[i].min(v);
+                                        bounds.1[i] = bounds.1[i].max(v);
+                                    }
+                                }
+                            }
+                        }
+                    });
+                    assert_eq!(counts, if panel { 10 } else { 16 });
+                    assert_eq!(area, if panel { 2.75 } else { 2.5 });
+                    let n = IVec3::from_array(dir.normal());
+                    let a = axis_of(n);
+                    let mut expected = ([0f32; 3], [1f32; 3]);
+                    if panel {
+                        if n[a] > 0 {
+                            expected.1[a] = 3. / 16.;
+                        } else {
+                            expected.0[a] = 13. / 16.;
+                        }
+                    } else {
+                        if n[a] > 0 {
+                            expected.0[a] = 0.5;
+                        } else {
+                            expected.1[a] = 0.5;
+                        }
+                        if upper {
+                            expected.0[1] = 0.5;
+                        } else {
+                            expected.1[1] = 0.5;
+                        }
+                    }
+                    assert_eq!(bounds, expected);
                 }
             }
         }
     }
-
     #[test]
-    fn ghost_lies_like_the_block() {
-        let put = |m: [f32; 12], p: [f32; 3]| -> [f32; 3] {
-            std::array::from_fn(|i| m[i * 4] * p[0] + m[i * 4 + 1] * p[1] + m[i * 4 + 2] * p[2] + m[i * 4 + 3])
-        };
-        // The middle of the item's step, and of its panel.
-        for facing in [Dir::North, Dir::East, Dir::South, Dir::West] {
-            for top in [false, true] {
-                let form = Form::Step { facing, top };
-                let (low, high) = bounds(form);
-                let at = put(ghost_transform(form), [0.5, 0.25, 0.5]);
-                assert!((0..3).all(|i| (at[i] - (low[i] + high[i]) / 2.0).abs() < 1e-5), "{form:?} {at:?}");
+    fn panel_end_uses_source_far_edge_not_near_edge() {
+        let mut seen = Vec::new();
+        pieces(true, Direction::East, false, |p| {
+            if let Some((q, uv)) = cropped(p, Direction::Up, &sprite()) {
+                let x = q.into_iter().map(|p| p[0]).fold(0., f32::max);
+                seen.push((x, (uv[2] - uv[0]).abs(), uv[0].min(uv[2])));
             }
-        }
-        for facing in SIDES {
-            let (low, high) = bounds(Form::Panel(facing));
-            let at = put(ghost_transform(Form::Panel(facing)), [0.5, 0.09375, 0.5]);
-            assert!((0..3).all(|i| (at[i] - (low[i] + high[i]) / 2.0).abs() < 1e-5), "{facing:?} {at:?}");
-        }
+        });
+        assert_eq!(seen, [(1. / 16., 1., 0.), (3. / 16., 2., 14.)]);
     }
 }

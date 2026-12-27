@@ -1,16 +1,7 @@
 {
   "values": [
-    {
-      "id": "#minecraft:cauldrons",
-      "required": false
-    },
-    {
-      "id": "#minecraft:saplings",
-      "required": false
-    },
-    {
-      "id": "#minecraft:climbable",
-      "required": false
-    }
+    "#minecraft:cauldrons",
+    "#minecraft:saplings",
+    "#minecraft:climbable"
   ]
 }

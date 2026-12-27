@@ -17,7 +17,7 @@ What should happen in Create 6.0.10.
 
 ### Environment
 - Horizon version:
-- Create for Horizon version / commit:
+- Create Rustified version / commit:
 
 ### Screenshots / Video
 If applicable, add screenshots or a short clip.

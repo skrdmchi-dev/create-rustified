@@ -1,5 +1,10 @@
 {
-  "template": "minecraft:iron_ingot",
-  "max_stack_size": 64,
-  "rarity": "epic"
+  "template": "minecraft:paper",
+  "rarity": "epic",
+  "components": {
+    "minecraft:cooking_fuel": {
+      "burn_time": 2147483647,
+      "speed_multiplier": 1.0
+    }
+  }
 }

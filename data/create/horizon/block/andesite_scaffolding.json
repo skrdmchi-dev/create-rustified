@@ -1,15 +1,11 @@
 {
   "template": "minecraft:scaffolding",
-  "item": true,
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
-    "occludes": false
+    "sounds": "minecraft:copper_block",
+    "map_color": 11
   },
   "shapes": {
-    "properties": [
-      "bottom"
-    ],
+    "property": "bottom",
     "values": {
       "true": [
         [
@@ -65,75 +61,8 @@
       ]
     }
   },
-  "collision_shapes": {
-    "properties": [
-      "bottom"
-    ],
-    "values": {
-      "true": [
-        [
-          0,
-          0.5,
-          0,
-          1,
-          1,
-          1
-        ]
-      ],
-      "false": [
-        [
-          0,
-          0.875,
-          0,
-          1,
-          1,
-          1
-        ],
-        [
-          0,
-          0,
-          0,
-          0.125,
-          1,
-          0.125
-        ],
-        [
-          0,
-          0,
-          0.875,
-          0.125,
-          1,
-          1
-        ],
-        [
-          0.875,
-          0,
-          0,
-          1,
-          1,
-          0.125
-        ],
-        [
-          0.875,
-          0,
-          0.875,
-          1,
-          1,
-          1
-        ]
-      ]
-    }
-  },
-  "interaction_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
+  "scaffolding_collision": true,
+  "components": {
+    "!minecraft:cooking_fuel": {}
   }
 }

@@ -1,7 +1,10 @@
 {
-  "template": "minecraft:dripstone_block",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 1,
+    "map_color": 48,
+    "sounds": "minecraft:dripstone_block",
     "requires_tool": true
   }
 }

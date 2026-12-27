@@ -1,9 +1,6 @@
 {
   "values": [
-    {
-      "id": "minecraft:mangrove_roots",
-      "required": false
-    },
+    "minecraft:mangrove_roots",
     {
       "id": "twilightforest:root",
       "required": false

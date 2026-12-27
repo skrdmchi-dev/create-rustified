@@ -1,12 +1,15 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:heavy_core",
   "properties": {
-    "hardness": 1.0,
-    "explosion_resistance": 3.0,
-    "occludes": false
+    "hardness": 2.0,
+    "explosion_resistance": 2.0,
+    "occludes": false,
+    "sounds": "minecraft:oak_planks",
+    "map_color": 8
   },
   "shapes": {
+    "properties": [],
+    "values": {},
     "default": [
       [
         0,
@@ -19,6 +22,8 @@
     ]
   },
   "collision_shapes": {
+    "properties": [],
+    "values": {},
     "default": [
       [
         0,
@@ -29,5 +34,8 @@
         1
       ]
     ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
   }
 }

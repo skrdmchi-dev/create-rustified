@@ -1,10 +1,12 @@
 {
-  "template": "minecraft:glass",
-  "item": true,
+  "template": "minecraft:stone",
   "properties": {
-    "hardness": 1.5,
+    "hardness": 3.0,
     "explosion_resistance": 6.0,
-    "occludes": false
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:gold_block",
+    "map_color": 39
   },
   "state_properties": {
     "calling": {
@@ -13,12 +15,12 @@
     "facing": {
       "type": "enum",
       "values": [
+        "up",
         "down",
-        "east",
         "north",
         "south",
-        "up",
-        "west"
+        "west",
+        "east"
       ]
     },
     "powered": {
@@ -30,32 +32,19 @@
   },
   "default_state": {
     "calling": "false",
-    "facing": "down",
+    "facing": "south",
     "powered": "false",
     "powering": "false"
   },
-  "shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
-  },
-  "collision_shapes": {
-    "default": [
-      [
-        0,
-        0,
-        0,
-        1,
-        1,
-        1
-      ]
-    ]
+  "item": false,
+  "pick_item": "create:redstone_contact",
+  "state_light": {
+    "properties": [
+      "powering"
+    ],
+    "values": {
+      "false": 0,
+      "true": 10
+    }
   }
 }

@@ -1,10 +1,10 @@
 {
-  "template": "minecraft:cookie",
-  "max_stack_size": 64,
+  "template": "minecraft:paper",
   "components": {
     "minecraft:food": {
       "nutrition": 6,
-      "saturation": 3.6000001430511475
-    }
+      "saturation": 3.6000001
+    },
+    "minecraft:consumable": {}
   }
 }

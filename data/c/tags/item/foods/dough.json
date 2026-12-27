@@ -1,5 +1,9 @@
 {
   "values": [
-    "create:dough"
+    "create:dough",
+    {
+      "id": "#c:foods/doughs",
+      "required": false
+    }
   ]
 }

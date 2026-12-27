@@ -2,32 +2,16 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "bonus_rolls": 0.0,
-      "condition": {
-        "type": "minecraft:survives_explosion"
-      },
+      "rolls": 1,
       "entries": [
         {
           "type": "minecraft:item",
-          "modifier": [
-            {
-              "type": "minecraft:copy_name",
-              "source": "block_entity"
-            },
-            {
-              "type": "minecraft:copy_components",
-              "include": [
-                "create:toolbox_uuid",
-                "create:toolbox_inventory"
-              ],
-              "source": "block_entity"
-            }
-          ],
           "name": "create:gray_toolbox"
         }
       ],
-      "rolls": 1.0
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
     }
-  ],
-  "random_sequence": "create:blocks/gray_toolbox"
+  ]
 }

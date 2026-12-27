@@ -1,7 +1,3 @@
 {
-  "template": "minecraft:cut_copper_slab",
-  "item": true,
-  "properties": {
-    "requires_tool": true
-  }
+  "template": "minecraft:oxidized_cut_copper_slab"
 }

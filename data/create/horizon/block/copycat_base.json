@@ -1,10 +1,7 @@
 {
-  "template": "minecraft:stone",
+  "template": "minecraft:gold_block",
   "item": false,
   "properties": {
-    "hardness": 3.0,
-    "explosion_resistance": 6.0,
-    "requires_tool": true,
-    "sounds": "minecraft:gold_block"
+    "map_color": 61
   }
 }

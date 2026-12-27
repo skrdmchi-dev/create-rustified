@@ -1,654 +1,577 @@
-//! `SlidingDoorBlock`, `SlidingDoorBlockEntity` and `SlidingDoorRenderer`: doors that slide aside, or
-//! fold (andesite and copper).
-//!
-//! The game's own door does the placing, the two halves and what redstone does to one door. It can't
-//! be kept from the latter, so what Create does differently is put right on the next tick: two doors
-//! side by side act as one. A door put beside a signal starts shut, so that it slides open.
-//!
-//! Left out: doors that open where an elevator or a train stops, and clicking one on a structure.
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+//! Двери Create 6.0.10 (MIT): SlidingDoorBlock, SlidingDoorBlockEntity,
+//! SlidingDoorShapes, SlidingDoorRenderer, AllBlocks, AllPartialModels, IWrenchable.
+//! Стационарная механика. Движение вагона и открытие у платформы — другой обработчик.
+use super::*;
+use crate::{
+    kinetics::{block_of, prop},
+    plotsrv::with_prop,
+    transport::state_at,
+};
+use mod_api::{BlockEntityPart, BlockPart, InteractionResult, ItemPart, SoundSource, Tag};
 
-use mod_api::*;
-
-use crate::dims::{self, PerLevel};
-use crate::engine::kinetics::{Axis, Pos};
-use crate::engine::placement::Direction as Dir;
-use crate::funnels::horizontal_angle;
-use crate::gearshifts::prop;
-use crate::observers::{dir, id_of};
-use crate::replace_prop_in_state_str as with;
-use crate::tunnels::add;
-
-const DOORS: [&str; 5] = [
+pub(crate) const IDS: [&str; 5] = [
     "create:andesite_door",
     "create:brass_door",
     "create:copper_door",
     "create:train_door",
     "create:framed_glass_door",
 ];
-
-/// Left and right of each that folds.
-pub const MODELS: [&str; 4] = [
-    "create:block/andesite_door/fold_left",
-    "create:block/andesite_door/fold_right",
-    "create:block/copper_door/fold_left",
-    "create:block/copper_door/fold_right",
-];
-
-static FOLDS: Mutex<[Option<ModelRef>; 4]> = Mutex::new([None; 4]);
-
-pub fn resolve(get: impl Fn(&str) -> Option<ModelRef>) {
-    if let Ok(mut folds) = FOLDS.lock() {
-        *folds = MODELS.map(get);
-    }
+pub(crate) fn is_door(id: &str) -> bool {
+    IDS.contains(&id)
+}
+fn upper(s: &str) -> bool {
+    prop(s, "half") == Some("upper")
+}
+fn flag(s: &str, k: &str) -> bool {
+    prop(s, k) == Some("true")
+}
+fn right(s: &str) -> bool {
+    prop(s, "hinge") == Some("right")
+}
+fn cw(f: IVec3) -> IVec3 {
+    IVec3::new(-f.z, 0, f.x)
+}
+fn face(s: &str) -> IVec3 {
+    transport::facing_vec(s).unwrap_or(IVec3::NEG_Z)
+}
+fn side(s: &str) -> IVec3 {
+    cw(face(s)) * if right(s) { -1 } else { 1 }
+}
+fn pair(a: &str, b: &str) -> bool {
+    block_of(a) == block_of(b)
+        && right(a) != right(b)
+        && face(a) == face(b)
+        && upper(a) == upper(b)
+        && flag(a, "open") == flag(b, "open")
+}
+pub(crate) fn takes(s: &str, held: &str, sneak: bool) -> bool {
+    is_door(block_of(s))
+        && held != "create:wrench"
+        && (!sneak || held.is_empty() || held == "minecraft:air")
 }
 
-pub fn is(id: &str) -> bool {
-    DOORS.contains(&id)
-}
-
-fn flag(text: &str, key: &str) -> bool {
-    prop(text, key) == Some("true")
-}
-
-fn word(on: bool) -> &'static str {
-    if on { "true" } else { "false" }
-}
-
-fn facing(text: &str) -> Dir {
-    prop(text, "facing").and_then(dir).unwrap_or(Dir::North)
-}
-
-fn right_hinge(text: &str) -> bool {
-    prop(text, "hinge") == Some("right")
-}
-
-fn lower_of(text: &str, pos: Pos) -> Pos {
-    if prop(text, "half") == Some("upper") { add(pos, [0, -1, 0]) } else { pos }
-}
-
-/// Where the door that makes a pair with it would be.
-fn beside(text: &str, pos: Pos) -> Pos {
-    let right = facing(text).clockwise(Axis::Y);
-    add(pos, if right_hinge(text) { right.opposite() } else { right }.vector())
-}
-
-/// `isDoubleDoor`, but for how far they are open.
-fn pairs(text: &str, other: &str) -> bool {
-    id_of(text) == id_of(other)
-        && right_hinge(text) != right_hinge(other)
-        && ["facing", "half"].iter().all(|k| prop(text, k) == prop(other, k))
-}
-
-fn opened(text: &str, open: bool) -> String {
-    let text = with(text, "open", word(open));
-    if open { with(&text, "visible", "false") } else { text }
-}
-
-/// As it is on a structure: `SlidingDoorMovementBehaviour` shuts what no elevator or station opens.
-pub fn carried(text: &str) -> String {
-    with(&with(text, "open", "false"), "visible", "true")
-}
-
-/// `LerpedFloat.chase` at 0.15 a tick.
-fn step(value: f32, open: bool) -> f32 {
-    let to = if open { 1.0 } else { 0.0 };
-    value + (to - value).clamp(-0.15, 0.15)
-}
-
-/// The server's side of a door, by its lower half.
-#[derive(Clone, Copy, Debug)]
-struct Door {
-    value: f32,
-    /// `POWERED` as Create has it: also when only the door beside it gets a signal.
-    powered: bool,
-    /// The state as it was on the last tick.
-    own: bool,
-    open: bool,
-}
-
-/// What redstone makes of a door.
-#[derive(Debug, PartialEq)]
-struct Verdict {
-    powered: bool,
-    /// What it should be, unless it stays as it is.
-    open: Option<bool>,
-    sound: bool,
-}
-
-impl Door {
-    fn new(text: &str, other: Option<&str>) -> Self {
-        let (own, open) = (flag(text, "powered"), flag(text, "open"));
-        let powered = own || open && other.is_some_and(|o| flag(o, "powered"));
-        Self { value: if open { 1.0 } else { 0.0 }, powered, own, open }
-    }
-
-    /// `neighborChanged`, after the game has already opened or shut this one by its own signal.
-    fn judge(&self, text: &str, own_signal: bool, other: Option<(&str, bool)>) -> Verdict {
-        let open = flag(text, "open");
-        let powered = own_signal || other.is_some_and(|(o, signal)| signal && flag(o, "open") == self.open);
-        if powered != self.powered {
-            // The game made the sound if it was the one to do it.
-            return Verdict { powered, open: (open != powered).then_some(powered), sound: self.open != powered && open != powered };
-        }
-        let lost = self.own && !flag(text, "powered") && !open;
-        Verdict { powered, open: (powered && lost).then_some(true), sound: false }
-    }
-}
-
-static SERVER: PerLevel<Option<HashMap<Pos, Door>>> = PerLevel::new([const { Mutex::new(None) }; dims::SLOTS]);
-/// Doors a neighbour of which has changed.
-static ASKED: PerLevel<Option<HashSet<Pos>>> = PerLevel::new([const { Mutex::new(None) }; dims::SLOTS]);
-
-/// The client's: how far it is open, on the last tick and now, and `bridgeTicks`.
-#[derive(Clone, Copy, Debug)]
-struct Shown {
-    value: [f32; 2],
-    bridge: u8,
-}
-
-static CLIENT: PerLevel<Option<HashMap<Pos, Shown>>> = PerLevel::new([const { Mutex::new(None) }; dims::SLOTS]);
-
-pub fn forget_world() {
-    *SERVER.lock() = None;
-    *ASKED.lock() = None;
-    *CLIENT.lock() = None;
-}
-
-/// Looks at the signals of the door there again, as `deferUpdate` does.
-pub fn ask(pos: Pos) {
-    ASKED.lock().get_or_insert_default().insert(pos);
-}
-
-fn read(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<String> {
-    host.block_state_string(level.block_state(host, pos)?).filter(|t| is(id_of(t)))
-}
-
-/// Changes one half; the other follows through its shape.
-fn write(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, text: &str, all: bool) {
-    let Some(state) = host.block_state_id(text) else { return };
-    let flags = if all { BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS } else { BlockUpdateFlags::CLIENTS };
-    let _ = level.set_block(host, pos, state, flags);
-}
-
-fn sound(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, open: bool, volume: f32, pitch: f32) {
-    let sound = if open { "minecraft:block.iron_door.open" } else { "minecraft:block.iron_door.close" };
-    let at = pos.map(|v| f64::from(v) + 0.5);
-    let _ = level.play_sound(host, sound, at, SoundSource::Blocks, volume, pitch);
-}
-
-/// What sculk sensors hear.
-fn event(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, open: bool) {
-    let event = if open { "minecraft:block_open" } else { "minecraft:block_close" };
-    let _ = level.game_event(host, event, pos.map(|v| f64::from(v) + 0.5), GameEventContext::default());
-}
-
-/// `playSound`'s pitch
-fn pitch() -> f32 {
-    crate::package_entity::unit() as f32 * 0.1 + 0.9
-}
-
-/// Whether a click opens or shuts it, rather than going to what is held.
-pub fn classify(text: &str, held: Option<&str>, sneaking: bool) -> bool {
-    is(id_of(text)) && !(sneaking && held.is_some())
-}
-
-/// `useWithoutItem`
-pub fn click_server(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, text: &str) {
-    let pos = lower_of(text, pos);
-    let Some(text) = read(&*host, level, pos) else { return };
-    let was = flag(&text, "open");
-    write(host, level, pos, &opened(&text, !was), false);
-    event(host, level, pos, !was);
-    let next = beside(&text, pos);
-    let other = read(&*host, level, next).filter(|o| pairs(&text, o) && flag(o, "open") == was);
-    if let Some(other) = other {
-        write(host, level, next, &opened(&other, !was), false);
-    }
-    if !was {
-        sound(host, level, pos, true, 1.0, pitch());
-    }
-}
-
-/// `DoorBlock.getHinge`. `balance` is how many full blocks are on the right less those on the left, by
-/// both halves; `doors` whether the lower half of a door is on the left and on the right; `click`
-/// where in the block it was clicked, by x and z.
-fn hinge(ahead: Dir, balance: i32, doors: [bool; 2], click: [f64; 2]) -> &'static str {
-    let [left, right] = doors;
-    if !(!left || right) || balance > 0 {
+fn hinge(f: IVec3, x: f64, z: f64, left: bool, right: bool, balance: i32) -> &'static str {
+    if (left && !right) || balance > 0 {
         return "right";
     }
-    if !(!right || left) || balance < 0 {
+    if (right && !left) || balance < 0 {
         return "left";
     }
-    let ([x, _, z], [click_x, click_z]) = (ahead.vector(), click);
-    let on_left = (x >= 0 || click_z >= 0.5) && (x <= 0 || click_z <= 0.5) && (z >= 0 || click_x <= 0.5) && (z <= 0 || click_x >= 0.5);
-    if on_left { "left" } else { "right" }
+    if (f.x >= 0 || z >= 0.5)
+        && (f.x <= 0 || z <= 0.5)
+        && (f.z >= 0 || x <= 0.5)
+        && (f.z <= 0 || x >= 0.5)
+    {
+        "left"
+    } else {
+        "right"
+    }
 }
-
-/// `getStateForPlacement` where there is a signal: it is put there shut, and slides open. None
-/// leaves it to the game.
-fn placed(level: &dyn LevelHost, event: &StateForPlacementEvent<'_>) -> Option<BlockState> {
-    let context = event.context;
-    let PlacementSource::Player { yaw, .. } = context.source else { return None };
-    let pos = [context.pos.x, context.pos.y, context.pos.z];
-    let up = [0, 1, 0];
-    let signal = |at: Pos| level.try_has_neighbor_signal(at) == Some(true);
-    if !signal(pos) && !signal(add(pos, up)) || !level.block_states().replaceable(level.block_state(add(pos, up))?)? {
+fn write(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, s: &str) {
+    if let Some(id) = h.block_state_id(s) {
+        let _ = l.set_block(h, p.to_array(), id, BlockUpdateFlags::CLIENTS);
+    }
+}
+fn change(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, s: &str, open: bool, power: Option<bool>) {
+    let mut n = with_prop(s, "open", if open { "true" } else { "false" });
+    if open {
+        n = with_prop(&n, "visible", "false");
+    }
+    if let Some(b) = power {
+        n = with_prop(&n, "powered", if b { "true" } else { "false" });
+    }
+    write(h, l, p, &n);
+}
+/// Mounted sliding doors use the same paired-bottom state/collision transition
+/// as their stationary block. Sound for automatic opening is emitted at wagon.
+pub(crate) fn mounted_change(h:&mut dyn ServerHost,l:LevelRef,p:IVec3,open:bool)->bool{
+   let s=state_at(h,l,p);if !is_door(block_of(&s))||upper(&s)||flag(&s,"open")==open{return false}
+   change(h,l,p,&s,open,None);
+   prop(&state_at(h,l,p),"open")==Some(if open{"true"}else{"false"})
+}
+fn noise(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, open: bool, vol: f32, pitch: f32) {
+    crate::sounds::play(h, l, if open {
+            "minecraft:block.iron_door.open"
+        } else {
+            "minecraft:block.iron_door.close"
+        }, (p.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, vol, pitch);
+}
+fn event(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, b: bool, src: Option<EntityRef>) {
+    l.game_event(
+        h,
+        if b {
+            "minecraft:block_open"
+        } else {
+            "minecraft:block_close"
+        },
+        (p.as_dvec3() + 0.5).to_array(),
+        mod_api::GameEventContext {
+            source_entity: src,
+            affected_state: None,
+        },
+    );
+}
+fn clicked(h: &mut dyn ServerHost, c: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
+    let l = level_of(h, c.dimension.key().id())?;
+    let player = h.player(c.player)?.entity();
+    let p = IVec3::from_array(c.pos);
+    let s = state_at(h, l, p);
+    let held = c
+        .stack
+        .filter(|v| v.count() > 0)
+        .map(|v| v.item().id(h).to_string())
+        .unwrap_or_default();
+    if !takes(&s, &held, player.is_shift_key_down(h).unwrap_or(false)) {
         return None;
     }
-    let ahead = crate::horizontal_from_yaw(yaw);
-    let right = ahead.clockwise(Axis::Y);
-    let sides = [right.opposite(), right].map(|d| add(pos, d.vector()));
-    let full = |at: Pos| i32::from(level.collision_shape(at).is_some_and(|s| s == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]));
-    let [left_full, right_full] = sides.map(|at| full(at) + full(add(at, up)));
-    let doors = sides.map(|at| {
-        level.block_state(at).is_some_and(|s| {
-            level.state_property(s, "half") == Some("lower") && level.state_property(s, "hinge").is_some()
-        })
-    });
-    let click = [context.hit[0] - f64::from(pos[0]), context.hit[2] - f64::from(pos[2])];
-    let state = level.state_with_property(event.state, "facing", ahead.name())?;
-    level.state_with_property(state, "hinge", hinge(ahead, right_full - left_full, doors, click))
-}
-
-/// `ServerExplosion.calculateExplodedPositions` of a wind burst: the blocks its rays reach. Only what
-/// `stops` it takes strength off them. `unit` is a random number from 0 to 1.
-fn reached(center: [f64; 3], radius: f32, stops: impl Fn(Pos) -> bool, unit: impl Fn() -> f64) -> HashSet<Pos> {
-    let mut found = HashSet::new();
-    let edge = |v: i32| v == 0 || v == 15;
-    for [x, y, z] in (0..16).flat_map(|x| (0..16).flat_map(move |y| (0..16).map(move |z| [x, y, z]))) {
-        if !edge(x) && !edge(y) && !edge(z) {
-            continue;
-        }
-        let way = [x, y, z].map(|v| f64::from(v) / 15.0 * 2.0 - 1.0);
-        let length = way.iter().map(|v| v * v).sum::<f64>().sqrt();
-        let mut power = f64::from(radius) * (0.7 + unit() * 0.6);
-        let mut at = center;
-        while power > 0.0 {
-            let pos = at.map(|v| v.floor() as i32);
-            if stops(pos) {
-                break;
-            }
-            found.insert(pos);
-            for (a, w) in at.iter_mut().zip(way) {
-                *a += w / length * 0.3;
-            }
-            power -= 0.225;
-        }
-    }
-    found
-}
-
-/// `DoorBlock.onExplosionHit`. The game tells mods of a wind burst, but not which blocks it reaches.
-pub fn wind_bursts(host: &mut dyn ServerHost, level: LevelRef, explosion: &ExplosionStart<'_>) {
-    if !matches!(explosion.interaction, BlockInteraction::TriggerBlock) {
-        return;
-    }
-    // `ServerExplosion.canTriggerBlocks`: a Breeze's asks the game rule. Its charge is mostly gone from
-    // the world by now, and only its burst is exactly this large (a Wind Charge 1.2, a mace 3.5, Wind
-    // Charged a random 3 to 5).
-    let source = explosion.source.and_then(|id| host.entity(id)).and_then(|e| e.kind(&*host));
-    let breeze = source.map_or(explosion.radius == 3.0, |k| k.id(&*host) == "minecraft:breeze_wind_charge");
-    if breeze && matches!(level.game_rule(&*host, "minecraft:mob_griefing"), Ok(Some(GameRuleValue::Bool(false)))) {
-        return;
-    }
-    let stops = |pos: Pos| {
-        level.block_state(&*host, pos).is_some_and(|s| host.block_in_tag(s.block(), "minecraft:blocks_wind_charge_explosions") == Some(true))
+    let q = p + side(&s);
+    let other = state_at(h, l, q);
+    let b = !flag(&s, "open");
+    change(h, l, p, &s, b, None);
+    event(h, l, p, b, Some(player));
+    let last = if pair(&s, &other) {
+        change(h, l, q, &other, b, None);
+        event(h, l, q, b, Some(player));
+        q
+    } else {
+        p
     };
-    let blocks = reached(explosion.center, explosion.radius, stops, crate::package_entity::unit);
-    for pos in blocks {
-        let Some(text) = read(&*host, level, pos) else { continue };
-        // One that only its partner's signal holds open doesn't say so in its state.
-        let powered = SERVER.lock().as_ref().and_then(|all| all.get(&pos)).is_some_and(|d| d.powered);
-        if prop(&text, "half") == Some("lower") && !powered && !flag(&text, "powered") {
-            set_open(host, level, pos, &text, !flag(&text, "open"));
-        }
+    if b {
+        noise(h, l, last, true, 1., 0.9 + fx::rand() as f32 * 0.1);
+        event(h, l, last, true, Some(player));
     }
+    Some(InteractionResult::Success)
 }
 
-/// `setOpen`
-fn set_open(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, text: &str, open: bool) {
-    write(host, level, pos, &opened(text, open), false);
-    let next = beside(text, pos);
-    let other = read(&*host, level, next).filter(|o| pairs(text, o) && flag(o, "open") != open);
-    if let Some(other) = other {
-        set_open(host, level, next, &other, open);
-    }
-    sound(host, level, pos, open, 1.0, pitch());
-    event(host, level, pos, open);
-}
-
-/// `SlidingDoorBlockEntity.tick`
-fn tick(host: &mut dyn ServerHost, level: LevelRef, pos: Pos) {
-    let Some(mut text) = read(&*host, level, pos).filter(|t| prop(t, "half") == Some("lower")) else { return };
-    let next = beside(&text, pos);
-    let mut other = read(&*host, level, next).filter(|o| pairs(&text, o));
-    let mut door = *SERVER
-        .lock()
-        .get_or_insert_default()
-        .entry(pos)
-        .or_insert_with(|| Door::new(&text, other.as_deref()));
-    let asked = ASKED.lock().as_mut().is_some_and(|a| a.remove(&pos));
-    if asked || door.own != flag(&text, "powered") {
-        let signal = |at: Pos| level.has_neighbor_signal(&*host, at) || level.has_neighbor_signal(&*host, add(at, [0, 1, 0]));
-        let own_signal = signal(pos);
-        let verdict = door.judge(&text, own_signal, other.as_deref().map(|o| (o, signal(next))));
-        door.powered = verdict.powered;
-        if let Some(open) = verdict.open {
-            text = opened(&text, open);
-            write(host, level, pos, &text, false);
-            if verdict.sound {
-                sound(host, level, pos, open, 1.0, pitch());
-                event(host, level, pos, open);
-            }
-        }
-        // The game has not told a door it did not open itself of its own signal.
-        if door.powered && flag(&text, "open") && !flag(&text, "powered") && own_signal {
-            text = with(&text, "powered", "true");
-            write(host, level, pos, &text, false);
-        }
-    }
-    let open = flag(&text, "open");
-    // `setOpen` and `neighborChanged` take the other door along.
-    if open != door.open
-        && let Some(o) = other.as_mut().filter(|o| flag(o, "open") != open)
-    {
-        *o = opened(o, open);
-        write(host, level, next, o, false);
-        if let Some(o) = SERVER.lock().as_mut().and_then(|all| all.get_mut(&next)) {
-            (o.powered, o.open) = (door.powered, open);
-        }
-    }
-    if open && flag(&text, "visible") {
-        text = opened(&text, true);
-        write(host, level, pos, &text, false);
-    }
-    let was = door.value;
-    door.value = step(was, open);
-    (door.own, door.open) = (flag(&text, "powered"), open);
-    SERVER.lock().get_or_insert_default().insert(pos, door);
-    if !open && door.value == 0.0 && !flag(&text, "visible") {
-        write(host, level, pos, &with(&text, "visible", "true"), true);
-        if was != 0.0 {
-            sound(host, level, pos, false, 0.5, 1.0);
-        }
-    }
-}
-
-pub fn register(registrar: &mut dyn Registrar) {
-    let kind = registrar.block_entity_type("create:sliding_door").blocks(&DOORS).build();
-    let _ = registrar.block_entity_part(&kind, DoorPart);
-    let part: Arc<dyn BlockPart> = Arc::new(DoorPart);
-    for id in DOORS {
-        let key = registrar.block_key(id);
-        registrar.attach_block_part(key, "create_sliding_door", Arc::clone(&part));
-    }
-}
-
-struct DoorPart;
-
-impl BlockPart for DoorPart {
-    fn block_subscribed(&self) -> &'static [Option<HookId>] {
-        &[Some(HookId::StateForPlacement), Some(HookId::CanSurvive), Some(HookId::NeighborChanged)]
-    }
-
+struct Door;
+#[mod_api::horizon_part]
+impl BlockPart for Door {
     fn state_for_placement(
         &self,
-        level: &dyn LevelHost,
-        event: &mut StateForPlacementEvent<'_>,
+        l: &dyn mod_api::LevelHost,
+        e: &mut mod_api::StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
-        let _in = dims::enter(event.dimension);
-        // `onPlace`: it looks at its signals on its first tick.
-        ask([event.context.pos.x, event.context.pos.y, event.context.pos.z]);
-        placed(level, event).map(Some)
-    }
-
-    /// The lower half needs nothing under it.
-    fn can_survive(&self, level: &dyn LevelHost, event: &mut CanSurviveEvent) -> Option<bool> {
-        let text = level.state_string(event.state)?;
-        (prop(&text, "half") == Some("lower")).then_some(true)
-    }
-
-    fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) {
-        if event.changed == event.state.block() {
-            return;
+        let c = e.context;
+        let p = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
+        if p.y >= l.min_y() + l.height() - 1 {
+            return Some(None);
         }
-        let _in = dims::enter(event.dimension);
-        if let Some(text) = level.state_string(event.state) {
-            ask(lower_of(&text, [event.pos.x, event.pos.y, event.pos.z]));
+        let cell = l.block_state((p + IVec3::Y).to_array())?;
+        if !l.state_block(cell).is_some_and(is_air)
+            && l.block_in_tag(cell.block(), "minecraft:replaceable") != Some(true)
+        {
+            return Some(None);
         }
+        let f = packager::ordered_by_nearest(c.yaw, 0.)[0];
+        let h = hinge(
+            f,
+            c.hit[0] - p.x as f64,
+            c.hit[2] - p.z as f64,
+            false,
+            false,
+            0,
+        );
+        let state = l.state_with_property(e.state, "facing", plotsrv::direction_name(f))?;
+        Some(l.state_with_property(state, "hinge", h))
+    }
+    fn can_survive(
+        &self,
+        l: &dyn mod_api::LevelHost,
+        e: &mut mod_api::CanSurviveEvent,
+    ) -> Option<bool> {
+        let s = l.state_string(e.state)?;
+        Some(
+            !upper(&s)
+                || l.block_state([e.pos.x, e.pos.y - 1, e.pos.z])
+                    .is_some_and(|v| v.block() == e.state.block()),
+        )
+    }
+    fn update_shape(
+        &self,
+        l: &mut dyn mod_api::LevelTicksHost,
+        e: &mut mod_api::UpdateShapeEvent,
+    ) -> Option<BlockState> {
+        let s = l.state_string(e.state)?;
+        let d = create::direction_vec(e.direction);
+        if d != if upper(&s) { IVec3::NEG_Y } else { IVec3::Y } {
+            return Some(e.state);
+        }
+        let t = l.state_string(e.neighbour)?;
+        if block_of(&t) != block_of(&s) || upper(&t) == upper(&s) {
+            return l.block_state_id("minecraft:air");
+        }
+        l.state_with_property(
+            e.neighbour,
+            "half",
+            if upper(&s) { "upper" } else { "lower" },
+        )
+    }
+    fn use_without_item(
+        &self,
+        h: &mut dyn ServerHost,
+        e: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        clicked(h, e.click)
+    }
+    fn use_item_on(
+        &self,
+        h: &mut dyn ServerHost,
+        e: &mut mod_api::UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        clicked(h, e.click)
     }
 }
 
-impl BlockEntityPart for DoorPart {
-    fn block_entity_subscribed(&self) -> &'static [Option<HookId>] {
-        &[
-            Some(HookId::BlockEntity),
-            Some(HookId::BlockEntityOnLoad),
-            Some(HookId::BlockEntityTicks),
-            Some(HookId::BlockEntityTickPost),
-            Some(HookId::BlockEntityClientTicks),
-            Some(HookId::BlockEntityClientTick),
-            Some(HookId::BlockEntitySubmit),
-        ]
-    }
-
-    fn block_entity(&self, _: LevelSide, _: &mut BlockEntityEvent<'_>) -> Option<Compound> {
-        Some(Compound::new())
-    }
-
-    fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-        event.ticks |= is(event.block);
-    }
-
-    fn block_entity_client_ticks(&self, _: &dyn ClientHost, event: &mut BlockEntityClientTicksEvent<'_>) {
-        event.ticks |= is(event.block);
-    }
-
-    fn block_entity_on_load(&self, side: HostSide<'_>, event: &mut BlockEntityOnLoadEvent) {
-        let _in = dims::at_side(&side);
-        match side {
-            HostSide::Server(_) => SERVER.lock().as_mut().and_then(|all| all.remove(&event.pos)).is_some(),
-            HostSide::Client(_) => CLIENT.lock().as_mut().and_then(|all| all.remove(&event.pos)).is_some(),
-        };
-    }
-
-    fn block_entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickPostEvent<'_>) {
-        let entity = event.entity;
-        let (Some(level), Some(pos)) = (entity.level(&*host), entity.position(&*host)) else { return };
-        let _in = dims::at(&*host);
-        tick(host, level, pos);
-    }
-
-    fn block_entity_client_tick(&self, host: &mut dyn ClientHost, event: &mut BlockEntityClientTickEvent<'_>) {
-        let Some(text) = host.block_state_string(event.state) else { return };
-        if !is(id_of(&text)) || prop(&text, "half") != Some("lower") {
-            return;
-        }
-        let _in = dims::at(&*host);
-        let open = flag(&text, "open");
-        let mut all = CLIENT.lock();
-        let shown = all.get_or_insert_default().entry(event.pos).or_insert_with(|| Shown::new(&text));
-        shown.tick(open, flag(&text, "visible"));
-    }
-
-    fn block_entity_submit(&self, host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
-        let Some(text) = host.block_state_string(event.state) else { return };
-        if !is(id_of(&text)) || prop(&text, "half") != Some("lower") {
-            return;
-        }
-        let _in = dims::at(host);
-        let shown = CLIENT.lock().as_ref().and_then(|all| all.get(&event.pos).copied()).unwrap_or(Shown::new(&text));
-        if flag(&text, "visible") && !flag(&text, "open") && shown.bridge == 0 {
-            return;
-        }
-        let draw = &mut *event.draw;
-        let [was, now] = shown.value;
-        render(host, &text, was + (now - was) * draw.partial(), draw);
-    }
-}
-
-impl Shown {
-    fn new(text: &str) -> Self {
-        let open = flag(text, "open");
-        Self { value: [if open { 1.0 } else { 0.0 }; 2], bridge: if open { 2 } else { 0 } }
-    }
-
-    fn tick(&mut self, open: bool, visible: bool) {
-        self.value = [self.value[1], step(self.value[1], open)];
-        if open {
-            self.bridge = (self.bridge + 1).min(2);
-        } else if visible {
-            self.bridge = self.bridge.saturating_sub(1);
-        }
-    }
-}
-
-/// How far a sliding door is from where it stands when shut.
-fn offset(text: &str, value: f32) -> [f32; 3] {
-    let facing = facing(text);
-    let right = facing.clockwise(Axis::Y);
-    let aside = if right_hinge(text) { right } else { right.opposite() }.vector();
-    let out = facing.vector();
-    let lifted = (value * 10.0).clamp(0.0, 1.0) / 32.0;
-    std::array::from_fn(|i| aside[i] as f32 * value * value * 13.0 / 16.0 + out[i] as f32 * lifted)
-}
-
-const UP: [f32; 3] = [0.0, 1.0, 0.0];
-
-/// `SlidingDoorRenderer`
-fn render(host: &dyn ClientHost, text: &str, value: f32, draw: &mut dyn BlockEntityDrawContext) {
-    let id = id_of(text);
-    let folds = match id {
-        "create:andesite_door" => Some(0),
-        "create:copper_door" => Some(2),
-        _ => None,
+// PlacementContext in LevelHost has no collision shapes; resolve vanilla's hinge balance
+// from the actual shapes in the item hook, before installing the top half.
+fn full(h: &dyn Host, l: LevelRef, p: IVec3) -> bool {
+    let Some(b) = l.block_state(h, p.to_array()) else {
+        return false;
     };
-    if let Some(first) = folds {
-        let flip = right_hinge(text);
-        let f = if flip { -1.0 } else { 1.0 };
-        let facing = facing(text);
-        let out = facing.vector().map(|v| v as f32 * (value * 10.0).clamp(0.0, 1.0) / 32.0);
-        for left in [true, false] {
-            let part = first + usize::from(left == flip);
-            let Some(model) = FOLDS.lock().ok().and_then(|m| m[part]) else { continue };
-            draw.push();
-            draw.translate([out[0], -1.0 / 512.0, out[2]]);
-            draw.rotate_about(UP, horizontal_angle(facing.clockwise(Axis::Y)), [0.5; 3]);
-            if flip {
-                draw.translate([0.0, 0.0, 1.0]);
-            }
-            draw.rotate_about(UP, 91.0 * f * value * value, [0.0; 3]);
-            if !left {
-                draw.translate([0.0, 0.0, f / 2.0]);
-                draw.rotate_about(UP, -181.0 * f * value * value, [0.0; 3]);
-            }
-            if flip {
-                draw.translate([0.0, 0.0, -0.5]);
-            }
-            let _ = draw.terrain_model_colored(model, TerrainModelOptions::default(), 0xFFFF_FFFF);
-            draw.pop();
-        }
-        return;
+    let Some(boxes) = l.block_shape(h, b, p.to_array(), mod_api::BlockShapeKind::Collision) else {
+        return false;
+    };
+    if boxes.is_empty() {
+        return false;
     }
-    let Some(key) = host.block_key(id) else { return };
-    let shut = carried(text);
-    for (half, up) in [("lower", 0.0), ("upper", 1.0 - 1.0 / 512.0)] {
-        let shut = with(&shut, "half", half);
-        let list = shut.strip_suffix(']').and_then(|s| s.split_once('[')).map_or("", |(_, l)| l);
-        let properties: Vec<(&str, &str)> = list.split(',').filter_map(|p| p.split_once('=')).collect();
-        draw.push();
-        draw.translate(offset(text, value));
-        draw.translate([0.0, up, 0.0]);
-        draw.block(key, &properties);
-        draw.pop();
+    let mut cuts = [vec![0., 1.], vec![0., 1.], vec![0., 1.]];
+    for b in &boxes {
+        for i in 0..3 {
+            for v in [b[i], b[i + 3]] {
+                if v > 0. && v < 1. {
+                    cuts[i].push(v);
+                }
+            }
+        }
+    }
+    for a in &mut cuts {
+        a.sort_by(f64::total_cmp);
+        a.dedup();
+    }
+    cuts[0].windows(2).all(|x| {
+        cuts[1].windows(2).all(|y| {
+            cuts[2].windows(2).all(|z| {
+                boxes.iter().any(|b| {
+                    x[0] >= b[0]
+                        && x[1] <= b[3]
+                        && y[0] >= b[1]
+                        && y[1] <= b[4]
+                        && z[0] >= b[2]
+                        && z[1] <= b[5]
+                })
+            })
+        })
+    })
+}
+
+struct DoorItem;
+#[mod_api::horizon_part]
+impl ItemPart for DoorItem {
+    fn on_block_placed_by(
+        &self,
+        h: &mut dyn ServerHost,
+        e: &mut mod_api::OnBlockPlacedByEvent<'_>,
+    ) {
+        let Some(l) = level_of(h, h.dimension()) else {
+            return;
+        };
+        let p = IVec3::from_array(e.pos);
+        let s = state_at(h, l, p);
+        if !is_door(block_of(&s)) || upper(&s) {
+            return;
+        }
+        let f = face(&s);
+        let left = p - cw(f);
+        let right = p + cw(f);
+        let lower = |q| {
+            let n = state_at(h, l, q);
+            prop(&n, "half") == Some("lower") && block_of(&n) == block_of(&s)
+        };
+        let balance = full(h, l, right) as i32 + full(h, l, right + IVec3::Y) as i32
+            - full(h, l, left) as i32
+            - full(h, l, left + IVec3::Y) as i32;
+        let hit = e.click;
+        let v = hinge(
+            f,
+            hit[0] - p.x as f64,
+            hit[2] - p.z as f64,
+            lower(left),
+            lower(right),
+            balance,
+        );
+        let s = with_prop(&s, "hinge", v);
+        let top = with_prop(&s, "half", "upper");
+        // Top first: its shape update synchronizes the lower half. Do not notify a missing top.
+        write(h, l, p + IVec3::Y, &top);
+        if state_at(h, l, p) != s {
+            write(h, l, p, &s);
+        }
+    }
+}
+
+const KEY: &str = "PbSlidingDoor";
+fn chase(v: f32, b: bool) -> f32 {
+    if b {
+        (v + 0.15).min(1.)
+    } else {
+        (v - 0.15).max(0.)
+    }
+}
+#[derive(Clone, Copy)]
+struct Anim {
+    prev: f32,
+    cur: f32,
+    bridge: u8,
+    last: i64,
+}
+static ANIM: LazyLock<Mutex<HashMap<IVec3, Anim>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+pub(crate) fn clear() {
+    ANIM.lock().unwrap().clear();
+}
+pub(crate) fn client_tick(h: &dyn ClientHost) {
+    if let Some(t) = h
+        .local_player()
+        .and_then(|p| p.entity().level(h))
+        .and_then(|l| l.game_time(h))
+    {
+        ANIM.lock().unwrap().retain(|_, v| (t - v.last).abs() <= 2);
+    }
+}
+#[mod_api::horizon_part]
+impl BlockEntityPart for Door {
+    fn block_entity_ticks(&self, _: &dyn Host, e: &mut mod_api::BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
+    }
+    fn block_entity_tick(&self, h: &mut dyn ServerHost, e: &mut mod_api::BlockEntityTickEvent<'_>) {
+        *e.reply = mod_api::BlockEntityTickReply::Unchanged;
+        let Some(l) = level_of(h, h.dimension()) else {
+            return;
+        };
+        let p = IVec3::from_array(e.pos);
+        let mut s = state_at(h, l, p);
+        if upper(&s) || !is_door(block_of(&s)) {
+            return;
+        }
+        let mut open = flag(&s, "open");
+        let prev = e
+            .entity
+            .nbt
+            .get(&KEY.into())
+            .and_then(|t| {
+                if let Tag::Float(v) = t {
+                    Some(f32::from_bits(*v))
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(open as u8 as f32);
+        let q = p + side(&s);
+        let other = state_at(h, l, q);
+        let near = |at: IVec3| {
+            l.has_neighbor_signal(h, at.to_array())
+                || l.has_neighbor_signal(h, (at + IVec3::Y).to_array())
+        };
+        let mounted=e.entity.nbt.contains_key(&"PbTrainDoorOpen".into());
+        let powered = if mounted {flag(&s,"powered")}else{near(p) || (pair(&s, &other) && near(q))};
+        if powered != flag(&s, "powered") {
+            if powered != open {
+                noise(h, l, p, powered, 1., 0.9 + fx::rand() as f32 * 0.1);
+                event(h, l, p, powered, None);
+                if pair(&s, &other) {
+                    change(h, l, q, &other, powered, Some(powered));
+                }
+            }
+            change(h, l, p, &s, powered, Some(powered));
+            open = powered;
+            s = state_at(h, l, p);
+        }
+        let v = chase(prev, open);
+        if v != prev || !e.entity.nbt.contains_key(&KEY.into()) {
+            e.entity.nbt.insert(KEY.into(), Tag::Float(v.to_bits()));
+            *e.reply = mod_api::BlockEntityTickReply::Changed;
+        }
+        if !open && v == 0. && !flag(&s, "visible") {
+            write(h, l, p, &with_prop(&s, "visible", "true"));
+            noise(h, l, p, false, 0.5, 1.);
+        }
+    }
+    fn block_entity_client_ticks(
+        &self,
+        _: &dyn ClientHost,
+        e: &mut mod_api::BlockEntityClientTicksEvent<'_>,
+    ) {
+        e.ticks = true;
+    }
+    fn block_entity_client_tick(
+        &self,
+        h: &mut dyn ClientHost,
+        e: &mut mod_api::BlockEntityClientTickEvent<'_>,
+    ) {
+        let Some(s) = h.block_state_string(e.state) else {
+            return;
+        };
+        if upper(&s) {
+            return;
+        }
+        let Some(t) = h
+            .local_player()
+            .and_then(|p| p.entity().level(h))
+            .and_then(|l| l.game_time(h))
+        else {
+            return;
+        };
+        let open = flag(&s, "open");
+        let mut all = ANIM.lock().unwrap();
+        let v = all.entry(IVec3::from_array(e.pos)).or_insert(Anim {
+            prev: open as u8 as f32,
+            cur: open as u8 as f32,
+            bridge: 0,
+            last: t,
+        });
+        v.last = t;
+        v.prev = v.cur;
+        v.cur = chase(v.cur, open);
+        if open {
+            v.bridge = (v.bridge + 1).min(2);
+        } else if flag(&s, "visible") {
+            v.bridge = v.bridge.saturating_sub(1);
+        }
+    }
+    fn block_entity_submit(&self, h: &dyn ClientHost, e: &mut mod_api::BlockEntitySubmitEvent<'_>) {
+        let Some(s) = h.block_state_string(e.state) else {
+            return;
+        };
+        if upper(&s) {
+            return;
+        }
+        let draw = &mut *e.draw;
+        let a = ANIM.lock().unwrap().get(&IVec3::from_array(e.pos)).copied();
+        if flag(&s, "visible") && a.is_none_or(|v| v.bridge == 0) {
+            return;
+        }
+        let v = a
+            .map(|a| a.prev + (a.cur - a.prev) * draw.partial())
+            .unwrap_or(flag(&s, "open") as u8 as f32);
+        let id = block_of(&s).strip_prefix("create:").unwrap();
+        let f = face(&s);
+        let outset = f.as_vec3() * (v * 10.).clamp(0., 1.) / 32.;
+        let v2 = v * v;
+        let folding = id == "andesite_door" || id == "copper_door";
+        let flip = right(&s);
+        if folding {
+            for left in [true, false] {
+                let sign = if flip { -1. } else { 1. };
+                draw.push();
+                draw.translate((outset - IVec3::Y.as_vec3() / 512.).to_array());
+                draw.rotate_about([0., 1., 0.], transport::horizontal_angle(cw(f)), [0.5; 3]);
+                if flip {
+                    draw.translate([0., 0., 1.]);
+                }
+                draw.rotate_about([0., 1., 0.], 91. * sign * v2, [0.; 3]);
+                if !left {
+                    draw.translate([0., 0., sign / 2.]);
+                    draw.rotate_about([0., 1., 0.], -181. * sign * v2, [0.; 3]);
+                }
+                if flip {
+                    draw.translate([0., 0., -0.5]);
+                }
+                let leaf = if left ^ flip { "left" } else { "right" };
+                create::draw_model(draw, &format!("create:block/{id}/fold_{leaf}"), &[], None);
+                draw.pop();
+            }
+        } else {
+            let off = outset - side(&s).as_vec3() * (v2 * 13. / 16.);
+            let y = match (f.x, f.z) {
+                (1, 0) => 0,
+                (0, 1) => 90,
+                (-1, 0) => 180,
+                _ => 270,
+            };
+            for (half, dy) in [("bottom", 0.), ("top", 1. - 1. / 512.)] {
+                draw.push();
+                draw.translate((off + IVec3::Y.as_vec3() * dy).to_array());
+                create::draw_model(
+                    draw,
+                    &format!("create:block/{id}/block_{half}"),
+                    &kinetics::turn_steps((0, y)),
+                    None,
+                );
+                draw.pop();
+            }
+        }
+    }
+}
+
+pub(crate) fn register(r: &mut dyn Registrar) {
+    let ty = r
+        .block_entity_type("create:sliding_door")
+        .blocks(&IDS)
+        .build();
+    if let Err(e) = r.block_entity_part(&ty, Door) {
+        eprintln!("physblock: sliding doors: {e:?}");
+    }
+    for id in IDS {
+        let k = r.item_key(id);
+        r.item_part(k, DoorItem);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn door(facing: &str, hinge: &str, open: bool, powered: bool) -> String {
-        let (open, powered) = (word(open), word(powered));
-        format!("create:brass_door[facing={facing},half=lower,hinge={hinge},open={open},powered={powered},visible=true]")
+    fn door(id: &str, hinge: &str, half: &str, open: bool) -> String {
+        format!(
+            "create:{id}_door[facing=north,half={half},hinge={hinge},open={open},powered=false,visible=true]"
+        )
     }
-
     #[test]
-    fn doors_with_their_hinges_apart_make_a_pair() {
-        let left = door("north", "left", false, false);
-        let right = door("north", "right", false, false);
-        assert_eq!(beside(&left, [0; 3]), [1, 0, 0]);
-        assert_eq!(beside(&right, [1, 0, 0]), [0; 3]);
-        assert!(pairs(&left, &right));
-        assert!(!pairs(&left, &left));
-        assert!(!pairs(&left, &door("south", "right", false, false)));
-    }
-
-    #[test]
-    fn hinges_go_where_the_game_puts_them() {
-        // Nothing beside it: the half that was clicked.
-        assert_eq!(hinge(Dir::North, 0, [false; 2], [0.2, 0.5]), "left");
-        assert_eq!(hinge(Dir::North, 0, [false; 2], [0.8, 0.5]), "right");
-        assert_eq!(hinge(Dir::East, 0, [false; 2], [0.5, 0.2]), "left");
-        assert_eq!(hinge(Dir::South, 0, [false; 2], [0.2, 0.5]), "right");
-        // A door on the left makes a pair, a wall on the left holds it.
-        assert_eq!(hinge(Dir::North, 0, [true, false], [0.2, 0.5]), "right");
-        assert_eq!(hinge(Dir::North, 0, [false, true], [0.8, 0.5]), "left");
-        assert_eq!(hinge(Dir::North, -2, [false; 2], [0.8, 0.5]), "left");
-        assert_eq!(hinge(Dir::North, 2, [false; 2], [0.2, 0.5]), "right");
-    }
-
-    #[test]
-    fn wind_reaches_a_little_further_than_its_radius() {
-        let open = reached([0.5, 0.5, 0.5], 1.2, |_| false, || 0.5);
-        assert!(open.contains(&[0, 0, 0]) && open.contains(&[0, 0, -1]) && open.contains(&[1, 0, 0]));
-        assert!(!open.contains(&[0, 0, -3]));
-        let walled = reached([0.5, 0.5, 0.5], 1.2, |p| p[2] < 0, || 0.5);
-        assert!(!walled.contains(&[0, 0, -1]) && walled.contains(&[0, 0, 1]));
-    }
-
-    #[test]
-    fn redstone_opens_and_shuts() {
-        let shut = door("north", "left", false, false);
-        let was = Door::new(&shut, None);
-        // The game has opened it already, with the sound.
-        let now = door("north", "left", true, true);
-        assert_eq!(was.judge(&now, true, None), Verdict { powered: true, open: None, sound: false });
-        // Only the door beside it has a signal.
-        let other = door("north", "right", false, false);
-        let verdict = was.judge(&shut, false, Some((&other, true)));
-        assert_eq!(verdict, Verdict { powered: true, open: Some(true), sound: true });
-        // It loses its own signal while the other keeps one: the game shut it, and it opens again.
-        let other = door("north", "right", true, true);
-        let was = Door::new(&now, Some(&other));
-        let verdict = was.judge(&shut, false, Some((&other, true)));
-        assert_eq!(verdict, Verdict { powered: true, open: Some(true), sound: false });
-        // Shut by hand while powered, it stays shut.
-        let hand = door("north", "left", false, true);
-        let was = Door { open: false, ..Door::new(&hand, None) };
-        assert_eq!(was.judge(&hand, true, None).open, None);
-    }
-
-    #[test]
-    fn a_door_takes_seven_ticks_and_slides_away_from_its_partner() {
-        let mut shown = Shown::new(&door("north", "left", false, false));
-        for _ in 0..7 {
-            shown.tick(true, false);
+    fn matching_pairs_are_symmetric_and_only_toggle_same_open_state() {
+        let l = door("train", "left", "lower", false);
+        let r = door("train", "right", "lower", false);
+        assert!(pair(&l, &r) && pair(&r, &l));
+        assert_eq!(side(&l), IVec3::X);
+        assert_eq!(side(&r), IVec3::NEG_X);
+        for bad in [
+            l.clone(),
+            door("brass", "right", "lower", false),
+            door("train", "right", "upper", false),
+            door("train", "right", "lower", true),
+            with_prop(&r, "facing", "south"),
+        ] {
+            assert!(!pair(&l, &bad));
         }
-        assert_eq!((shown.value[1], shown.bridge), (1.0, 2));
-        let [x, _, z] = offset(&door("north", "left", true, false), 1.0);
-        assert_eq!((x, z), (-13.0 / 16.0, -1.0 / 32.0));
-        assert_eq!(offset(&door("north", "right", true, false), 1.0)[0], 13.0 / 16.0);
     }
-
     #[test]
-    fn sneaking_with_something_held_is_not_for_the_door() {
-        let text = door("north", "left", false, false);
-        assert!(classify(&text, Some("create:wrench"), false));
-        assert!(classify(&text, None, true));
-        assert!(!classify(&text, Some("create:wrench"), true));
+    fn hinge_uses_companion_and_obstruction_before_hit_point() {
+        let f = IVec3::NEG_Z;
+        assert_eq!(hinge(f, 0.1, 0.5, true, false, 0), "right");
+        assert_eq!(hinge(f, 0.9, 0.5, false, true, 0), "left");
+        assert_eq!(hinge(f, 0.1, 0.5, false, false, 1), "right");
+        assert_eq!(hinge(f, 0.9, 0.5, false, false, -1), "left");
+        assert_eq!(hinge(f, 0.1, 0.5, false, false, 0), "left");
+        assert_eq!(hinge(f, 0.9, 0.5, false, false, 0), "right");
+    }
+    #[test]
+    fn seven_ticks_to_open_and_reverse_mid_travel() {
+        let mut v = 0.;
+        for _ in 0..6 {
+            v = chase(v, true);
+        }
+        assert!((v - 0.9).abs() < 1e-6);
+        assert!((chase(v, false) - 0.75).abs() < 1e-6);
+        v = chase(v, true);
+        assert_eq!(v, 1.);
+        for _ in 0..7 {
+            v = chase(v, false);
+        }
+        assert_eq!(v, 0.);
+    }
+    #[test]
+    fn secondary_use_preserves_block_placement() {
+        let s = door("train", "left", "upper", true);
+        assert!(!takes(&s, "minecraft:stone", true));
+        assert!(takes(&s, "", true));
+        assert!(takes(&s, "minecraft:stone", false));
+        assert!(!takes(&s, "create:wrench", false));
     }
 }

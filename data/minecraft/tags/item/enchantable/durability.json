@@ -1,11 +1,9 @@
 {
+  "replace": false,
   "values": [
-    "create:super_glue",
     "create:potato_cannon",
     "create:extendo_grip",
-    {
-      "id": "#create:sandpaper",
-      "required": false
-    }
+    "simulated:plunger_launcher",
+    "simulated:honey_glue"
   ]
 }

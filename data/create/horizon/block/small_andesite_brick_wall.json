@@ -1,7 +1,10 @@
 {
-  "template": "minecraft:andesite_wall",
-  "item": true,
+  "template": "minecraft:cobblestone_wall",
   "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6,
+    "map_color": 11,
+    "sounds": "minecraft:andesite",
     "requires_tool": true
   }
 }

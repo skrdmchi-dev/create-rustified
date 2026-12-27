@@ -1,7 +1,6 @@
 {
   "template": "minecraft:glass_pane",
-  "item": true,
   "properties": {
-    "occludes": false
+    "map_color": 18
   }
 }

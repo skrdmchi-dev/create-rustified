@@ -25,13 +25,21 @@
     "create:pulse_extender",
     "create:pulse_timer",
     "create:clipboard",
-    {
-      "id": "#minecraft:banners",
-      "required": false
-    },
-    {
-      "id": "#minecraft:all_signs",
-      "required": false
-    }
+    "#minecraft:banners",
+    "#minecraft:all_signs",
+    "simulated:redstone_accumulator",
+    "simulated:redstone_inductor",
+    "simulated:velocity_sensor",
+    "simulated:altitude_sensor",
+    "simulated:gimbal_sensor",
+    "simulated:optical_sensor",
+    "simulated:directional_linked_receiver",
+    "simulated:modulating_linked_receiver",
+    "simulated:throttle_lever",
+    "#simulated:nameplate_blocks",
+    "simulated:laser_pointer",
+    "simulated:navigation_table",
+    "simulated:linked_typewriter",
+    "offroad:wheel_mount"
   ]
 }

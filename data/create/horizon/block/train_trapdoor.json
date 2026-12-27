@@ -1,9 +1,9 @@
 {
-  "template": "minecraft:oak_trapdoor",
-  "item": true,
+  "template": "minecraft:iron_trapdoor",
   "properties": {
-    "hardness": 1.5,
-    "explosion_resistance": 6.0,
-    "occludes": false
+    "hardness": 3,
+    "explosion_resistance": 6,
+    "sounds": "minecraft:netherite_block",
+    "map_color": 45
   }
 }

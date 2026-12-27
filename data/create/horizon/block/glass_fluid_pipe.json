@@ -1,18 +1,15 @@
 {
-  "template": "minecraft:glass",
+  "template": "minecraft:heavy_core",
   "item": false,
+  "pick_item": "create:fluid_pipe",
   "properties": {
-    "hardness": 3.0,
+    "hardness": 1.0,
     "explosion_resistance": 6.0,
-    "sounds": "minecraft:copper_block",
-    "requires_tool": true,
     "occludes": false,
-    "map_color": 15
+    "requires_tool": false,
+    "sounds": "minecraft:copper_block"
   },
   "state_properties": {
-    "alt": {
-      "type": "boolean"
-    },
     "axis": {
       "type": "enum",
       "values": [
@@ -21,52 +18,18 @@
         "z"
       ]
     },
-    "waterlogged": {
+    "alt": {
       "type": "boolean"
     }
   },
   "default_state": {
-    "alt": "false",
     "axis": "y",
-    "waterlogged": "false"
+    "alt": "false"
   },
   "shapes": {
-    "property": "axis",
-    "values": {
-      "x": [
-        [
-          0,
-          0.25,
-          0.25,
-          1,
-          0.75,
-          0.75
-        ]
-      ],
-      "y": [
-        [
-          0.25,
-          0,
-          0.25,
-          0.75,
-          1,
-          0.75
-        ]
-      ],
-      "z": [
-        [
-          0.25,
-          0.25,
-          0,
-          0.75,
-          0.75,
-          1
-        ]
-      ]
-    }
-  },
-  "collision_shapes": {
-    "property": "axis",
+    "properties": [
+      "axis"
+    ],
     "values": {
       "x": [
         [

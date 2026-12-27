@@ -1,19 +1,19 @@
 {
   "type": "minecraft:block",
-  "random_sequence": "create:blocks/linear_chassis",
   "pools": [
     {
-      "rolls": 1,
-      "bonus_rolls": 0,
+      "bonus_rolls": 0.0,
       "entries": [
         {
           "type": "minecraft:item",
           "name": "create:linear_chassis"
         }
       ],
+      "rolls": 1.0,
       "condition": {
         "type": "minecraft:survives_explosion"
       }
     }
-  ]
+  ],
+  "random_sequence": "create:blocks/linear_chassis"
 }
