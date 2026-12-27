@@ -140,7 +140,7 @@ pub(crate) fn extract_at(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3,
 
 /// Блоки, чьё содержимое Create везёт с постройкой (`MountedItemStorageType`): сундуки,
 /// бочки, ящики шалкера, хранилища.
-fn mountable(block: &str) -> bool {
+pub(crate) fn mountable(block: &str) -> bool {
     matches!(block, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "create:item_vault" | "create:depot" | "create:creative_crate")
         || block.ends_with("shulker_box")
         || block.starts_with("create:") && block.ends_with("_toolbox")
@@ -1293,6 +1293,9 @@ impl ResourceHandler<ItemResource> for PsiStorage {
         self.locate(host, index).map_or(0, |(cap, i)| cap.capacity(host, i, resource))
     }
     fn insert(&self, host: &mut dyn ServerHost, tx: &Transaction, index: usize, resource: &ItemResource, amount: u32) -> u32 {
+        if crate::borehead::owns(&self.dim, self.body) {
+            return 0;
+        }
         let Some((cap, i)) = self.locate(host, index) else { return 0 };
         let n = cap.insert(host, tx, i, resource, amount);
         if n > 0 {

@@ -117,7 +117,13 @@ pub(crate) fn cut(text: &str, width: &dyn Fn(&str) -> f32) -> Vec<Vec<(String, b
 /// Подсказка (`addExceptionToTooltip`): заголовок и строки с кусками (текст, подсвечен).
 pub(crate) fn tooltip(host: &dyn ClientHost, pos: IVec3, width: &dyn Fn(&str) -> f32) -> Option<(String, Vec<Vec<(String, bool)>>)> {
     let level = host.local_player()?.entity().level(host)?;
-    let raw = stored(&host.block_entity(level, arr_i(pos))?.data(host)?);
+    let data = host.block_entity(level, arr_i(pos))?.data(host)?;
+    let raw = stored(&data);
+    // `BoreheadBearingBlockEntity.addExceptionToTooltip`: хранилище полно.
+    if raw.is_empty() && matches!(data.get(&crate::borehead::STALLED.into()), Some(Tag::Int(v)) if *v != 0) {
+        let t = |k: &str| host.translate(&format!("offroad.exceptions.borehead_bearing.{k}"));
+        return Some((t("too_many_items")?, cut(&t("too_many_items_description")?, width)));
+    }
     let mut parts = raw.split(SEP).map(str::to_owned);
     let key = parts.next().filter(|k| !k.is_empty())?;
     let mut args: Vec<String> = parts.collect();
@@ -129,7 +135,7 @@ pub(crate) fn tooltip(host: &dyn ClientHost, pos: IVec3, width: &dyn Fn(&str) ->
             *id = n;
         }
     }
-    let text = ["create", "simulated"].iter().find_map(|ns| host.translate(&format!("{ns}.gui.assembly.exception.{key}")))?;
+    let text = ["create", "simulated"].iter().find_map(|ns| host.translate(&format!("{ns}.gui.assembly.exception.{key}"))).or_else(|| host.translate(&key))?;
     Some((host.translate("create.gui.assembly.exception")?, cut(&fill(&text, &args), width)))
 }
 

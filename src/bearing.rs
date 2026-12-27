@@ -985,14 +985,23 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
                 turn: 0.0,
                 tilt: [0.0, 0.0, 0.0, 1.0],
                 release: false,
+                reset: false,
+                body: child,
                 cells: &cells,
             };
             (def.tick)(&mut t);
-            let (turn, tilt, release) = (t.turn, DQuat::from_array(t.tilt), t.release);
+            let (turn, tilt, release, reset) = (t.turn, DQuat::from_array(t.tilt), t.release, t.reset);
             world.scene.tilt_hinge(hk, tilt);
             if !release {
                 let turn = if stalled || !turn.is_finite() { 0.0 } else { turn };
                 world.scene.set_hinge_speed(hk, turn.to_radians() * 20.0 * sign as f64);
+                continue;
+            }
+            if reset {
+                turn_by(world, hk, child, child, start, f, -angle);
+                if !with(|b| b.retry.get(&key).is_some_and(|t| tick < *t)) && !disassemble(host, st, dim, level, child, false) {
+                    with(|b| b.retry.insert(key.clone(), tick + 20));
+                }
                 continue;
             }
             true
@@ -1415,6 +1424,10 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
     } else {
         collect(&*host, st, dim, level, &glue, seeds, &mut seen, &steady, None)?
     };
+    if mach == Mach::Addon {
+        let states: Vec<String> = cells.iter().map(|c| state_at(&*host, level, *c)).collect();
+        crate::api::bearings::suits(kinetics::block_of(&own), &states).map_err(|key| exception::error(key, &[]))?;
+    }
     let addon = if mach == Mach::Addon { crate::api::bearings::of(&block_at(&*host, level, pos)) } else { None };
     let need = addon.map_or(if windmill { cfg::MINIMUM_WINDMILL_SAILS.get() as usize } else { 0 }, |a| a.min_sails);
     if need > 0 {

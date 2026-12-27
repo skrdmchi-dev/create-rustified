@@ -137,6 +137,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::merging_glue::register(r);
     crate::docking::register(r);
     crate::auger::register(r);
+    crate::borehead::register(r);
     crate::portable::register(r);
     crate::crafter::register(r);
     crate::roller::register(r);
@@ -1646,6 +1647,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     crate::propellers::server_tick(host, world, dim, level, &nodes, &speeds, &on_body);
     crate::api::bodies::server_tick(host, world, dim, level);
     let addon_stall = crate::api::contraptions::server_tick(host, world, dim, level);
+    crate::borehead::server_tick(host, dim, level);
     let actor_speeds = crate::actors::server_tick(host, world, dim, level, &nodes, &speeds, &on_body, tick);
     crate::actors::add_stalled(dim, addon_stall);
     crate::elevator::server_tick(host, dim, level);
