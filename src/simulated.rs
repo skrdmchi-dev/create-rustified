@@ -26,7 +26,7 @@ pub(crate) mod nameplate;
 mod optical;
 mod pointer;
 mod receivers;
-mod sensors;
+pub(crate) mod sensors;
 mod throttle;
 pub(crate) mod typewriter;
 pub(crate) mod typewriter_ui;

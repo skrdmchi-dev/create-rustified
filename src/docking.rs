@@ -861,6 +861,8 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     for part in ["main_piston_1", "main_piston_2", "side_piston_1", "side_piston_2", "foot"] {
         crate::api::draw::load_model(&format!("{PARTS}{part}"));
     }
+    // `DockingConnectorDisplaySource`: the name of the docked contraption. Ours have none, which the original shows as an empty line.
+    crate::api::display::source(ID, "simulated.display_source.sublevel_name", |_, _, _| Some(String::new()));
     let key = r.block_key(ID);
     r.block_container(&key, mod_api::ModContainer { slots: 1, faces: std::array::from_fn(|_| vec![0]), inputs: vec![], outputs: vec![0], menu: None });
     r.block_capability_before_game(&ITEMS, &key, |_, side, _, be| Some(Box::new(Slots { own: be?, level: side.level }) as Box<dyn ResourceHandler<ItemResource>>));

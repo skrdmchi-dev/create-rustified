@@ -237,7 +237,7 @@ pub(super) fn client_tick() {
 }
 
 /// `SimLang.number`: up to two digits after the point.
-pub(super) fn number(v: f64) -> String {
+pub(crate) fn number(v: f64) -> String {
     let s = format!("{v:.2}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s.is_empty() || s == "-0" { "0".to_owned() } else { s.to_owned() }

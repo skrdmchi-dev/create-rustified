@@ -44,6 +44,19 @@ pub(crate) fn register(r: &mut dyn Registrar) {
             .mode("counter_clockwise", "generic.counter_clockwise", [4, 5])
             .register(id);
         crate::api::goggles::after(id, goggles);
+        // `PortableEngineDisplaySource`.
+        const SHOWN: &[&str] = &["simulated.display_source.portable_engine.current_burn", "simulated.display_source.portable_engine.total_burn"];
+        crate::api::display::choice(id, "simulated.display_source.portable_engine.data", "PortableEngineSelection", SHOWN, |host, level, pos, i| {
+            let be = host.block_entity(level, pos)?;
+            let fire = Fire::read(&be.data(&*host)?);
+            if fire.endless() {
+                return Some(crate::displaylink::tr_json("simulated.portable_engine.infinite", &[]));
+            }
+            let slot = be.item_slot(&*host, 0).ok().flatten().filter(|s| s.count() > 0);
+            let (count, each) = slot.map_or((0, 0), |s| (s.count(), fuel(&*host, &s).0));
+            let ticks = if i == 0 { fire.burn } else { fire.total(count, each) };
+            Some(crate::simulated::sensors::number(f64::from(ticks) / 20.0))
+        });
         let key = r.block_key(id);
         r.block_container(&key, mod_api::ModContainer { slots: 1, faces: std::array::from_fn(|_| vec![0]), inputs: vec![0], outputs: vec![0], menu: None });
         r.block_capability_before_game(&mod_api::ITEMS, &key, |_, _, _, be| Some(Box::new(Slot(be?)) as Box<dyn ResourceHandler<ItemResource>>));

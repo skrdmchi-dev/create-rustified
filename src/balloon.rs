@@ -1036,6 +1036,29 @@ fn tooltip(host: &dyn ClientHost, target: &goggles::Target<'_>, tip: &mut goggle
     tip.spans(2, split("lifting_gas.balloon_volume", &[], cubic(format!("{volume:.0}"))));
 }
 
+/// `GasDisplaySource.barComponent`.
+fn display_bar(filled: i32, goal: i32) -> String {
+    let full = filled.min(goal - 1);
+    let part = |n: i32, c: &str, color: &str| format!("{{\"text\":\"{}\",\"color\":\"{color}\"}}", c.repeat(n.max(0) as usize));
+    format!("{{\"text\":\"\",\"extra\":[{},{}]}}", part(full, "█", "dark_aqua"), part(goal - full - 1, "▒", "dark_gray"))
+}
+
+/// `GasDisplaySource`.
+fn display_source() {
+    const SHOWN: &[&str] = &["aeronautics.display_source.lifting_gas.volume", "aeronautics.display_source.lifting_gas.total_lift"];
+    for id in [BURNER, VENT] {
+        crate::api::display::choice(id, "aeronautics.display_source.lifting_gas.data", "GasDataSelection", SHOWN, |host, level, pos, i| {
+            let told = numbers(&host.block_entity(level, pos)?.data(&*host)?, INFO);
+            let [volume, filled, goal, lift] = told[..] else { return Some("No Balloon above".into()) };
+            if volume <= 0.0 {
+                return Some("No Balloon above".into());
+            }
+            let part = |v: f64| (15.0 * v / volume).ceil() as i32;
+            Some(if i == 0 { display_bar(part(filled).clamp(0, 15), part(goal)) } else { crate::simulated::sensors::number(lift) })
+        });
+    }
+}
+
 // ───────────────────────── envelope ─────────────────────────
 
 const COLORS: [&str; 16] = [
@@ -1130,6 +1153,7 @@ fn side_slot(face: [i32; 3], out: f64, down: f64) -> Option<([i32; 3], [f64; 3])
 }
 
 pub(crate) fn register(r: &mut dyn Registrar) {
+    display_source();
     let _ = POOF.set(r.particle_key("physblock:air_poof"));
     let _ = EMBERS.set(["physblock:ember", "physblock:soul_ember"].map(|k| r.particle_key(k)));
     let _ = KEYS.set(["minecraft:large_smoke", "minecraft:lava"].map(|k| r.particle_key(k)));
@@ -1188,6 +1212,12 @@ mod tests {
             let tight = (p.y == 10 && r <= 2) || (p.y >= low && p.y < 10 && r == 2);
             Some(if tight { Cell::Airtight } else if p == IVec3::new(0, 7, 0) { Cell::Solid } else { Cell::Air })
         }
+    }
+
+    #[test]
+    fn a_display_bar_leaves_out_the_goal_mark() {
+        let count = |f, g| { let b = display_bar(f, g); (b.matches('█').count(), b.matches('▒').count()) };
+        assert_eq!([count(8, 15), count(15, 15), count(3, 0), count(0, 0)], [(8, 6), (14, 0), (0, 0), (0, 0)]);
     }
 
     #[test]
