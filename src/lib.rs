@@ -169,6 +169,7 @@ mod sandpaper;
 mod backtank;
 pub mod diving;
 mod extendo;
+mod portable;
 mod potato;
 mod controls;
 mod engine;
@@ -214,6 +215,13 @@ mod valueboard;
 mod displaylink;
 mod nixie;
 mod frogport;
+mod docking;
+mod merging_glue;
+mod spring;
+mod steering;
+mod swivel;
+mod torsion;
+mod transmission;
 
 use mod_api::HostBlockStates;
 use mod_api::{
@@ -473,11 +481,11 @@ fn material_for(id: &str) -> Material {
         || has("fence") || has("trapdoor") || has("door") || has("ladder") || has("_bars") || path == "iron_bars"
         || (wooden && (has("slab") || has("stairs")))
         || is(&["cocoa", "lily_pad", "big_dripleaf", "turtle_egg", "snow", "bamboo", "sea_pickle", "chain", "lightning_rod", "flower_pot", "end_rod", "lantern", "soul_lantern", "repeater", "comparator", "clipboard", "redstone_link", "copycat_step", "copycat_panel"])
-        || has("sail") || has("table_cloth");
+        || has("sail") || has("table_cloth") || path == "swivel_bearing_link_block";
     let weightless = is(&["rope", "pulley_magnet"]);
     let normal_slab = is(&["stone_slab", "cobblestone_slab", "mossy_cobblestone_slab", "granite_slab", "diorite_slab", "andesite_slab", "cobbled_deepslate_slab", "tuff_slab", "blackstone_slab"]);
     let light = has("planks") || has("_log") || has("_wood") || has("stem") || has("hyphae") || has("slab") || has("stairs")
-        || is(&["piston_head", "barrel", "chest", "trapped_chest", "bamboo_block", "stripped_bamboo_block", "belt", "track", "nixie_tube", "desk_bell", "piston_extension_pole", "turntable", "andesite_funnel", "brass_funnel", "factory_gauge", "display_link", "stock_link", "cardboard_block", "bound_cardboard_block", "shaft", "cogwheel", "large_cogwheel", "hand_crank"])
+        || is(&["piston_head", "barrel", "chest", "trapped_chest", "bamboo_block", "stripped_bamboo_block", "belt", "track", "nixie_tube", "desk_bell", "piston_extension_pole", "turntable", "andesite_funnel", "brass_funnel", "factory_gauge", "display_link", "stock_link", "cardboard_block", "bound_cardboard_block", "shaft", "cogwheel", "large_cogwheel", "hand_crank", "spring", "paired_docking_connector", "steering_wheel"])
         || has("encased_") || has("cluster") || has("valve_handle") || has("seat");
     let super_heavy = (path.ends_with("_block") && any(&["iron", "gold", "diamond", "emerald", "netherite", "lapis", "redstone", "coal", "raw_", "amethyst", "quartz"]) && !is(&["quartz_block", "amethyst_block"]))
         || has("anvil") || path == "heavy_core";
@@ -957,6 +965,13 @@ impl State {
             for v in &visuals {
                 world.pending.insert(v.uid, (id, tick));
             }
+            if on_body.is_none() {
+                for v in &visuals {
+                    if seat::is_seat(&block_id(&*host, v.state)) {
+                        seat::board(host, dim, level, v.uid, min + v.local);
+                    }
+                }
+            }
             let mut sub = SubLevel::new(visuals, pose.com_local);
             sub.plot = base;
             world.subs.insert(id, sub);
@@ -1080,6 +1095,9 @@ enum Settle {
     Force,
     /// Поверх стоящих блоков (`disassembleSubLevel`).
     Overwrite,
+    /// Как постройки Create (`Contraption.addBlocksToWorld`): стоящий блок ломается с добычей;
+    /// неразрушимый остаётся, а блок постройки выпадает предметом.
+    Create,
 }
 
 impl Settle {
@@ -1091,10 +1109,11 @@ impl Settle {
 /// Вернуть тело в мир блоками вместе с его клеем. Возвращает false, если тело осталось телом.
 fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id: u64, how: Settle) -> bool {
     let force = how == Settle::Force;
+    let create = how == Settle::Create;
     let Some(level) = level_of(&*host, dim) else { return false };
     let Some(pose) = world.scene.pose(id) else { return false };
     let (_, angle) = Scene::snapped_rotation(pose.rotation);
-    if !force && angle > 0.2 {
+    if !force && !create && angle > 0.2 {
         return false;
     }
     let Some(targets) = world.scene.settle_targets(id) else { return false };
@@ -1128,14 +1147,24 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
     let plot_base = sub.plot;
     let glue = create::body_glue(&*host, dim, sub);
     let mut moves: HashMap<IVec3, IVec3> = HashMap::new();
+    let mut lost: Vec<(IVec3, IVec3)> = Vec::new();
     for (local, mut cell, turns) in targets {
         let Some(&state) = states.get(&local) else { continue };
         if Some(cell) == skip {
             continue;
         }
-        let open = if how == Settle::Overwrite { level.block_state(&*host, arr_i(cell)).is_some() } else { free(&*host, cell) };
+        if create && !taken.contains(&cell) && !free(&*host, cell) {
+            let Some(there) = level.block_state(&*host, arr_i(cell)) else { return false };
+            let empty = |p: IVec3| mech::cell_boxes(&*host, level, p).is_some_and(|b| b.is_empty());
+            let unbreakable = host.block_states().destroy_speed(there).is_none_or(|s| s < 0.0);
+            if unbreakable || (plot_base.is_some_and(|pb| empty(pb + local)) && !empty(cell)) {
+                lost.push((local, cell));
+                continue;
+            }
+        }
+        let open = if create || how == Settle::Overwrite { level.block_state(&*host, arr_i(cell)).is_some() } else { free(&*host, cell) };
         if !open || taken.contains(&cell) {
-            if !force {
+            if !force && !create {
                 return false;
             }
             match (1..=6).map(|dy| cell + IVec3::new(0, dy, 0)).find(|c| free(&*host, *c) && !taken.contains(c)) {
@@ -1157,6 +1186,18 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
     // Хрупкое — после опор (`Contraption.addBlocksToWorld`).
     plan.sort_by_key(|(c, s, _)| (contraption::brittle_state(&*host, *s), c.y));
     let drop = !cfg::NO_DROP_WHEN_CONTRAPTION_REPLACE_BLOCKS.get();
+    // Сиденья постройки и клетки, куда они встали (`addPassengersToWorld`).
+    let seats: Vec<(u64, IVec3)> = plot_base
+        .map(|pb| sub.visuals.iter().filter(|v| seat::is_seat(&block_id(&*host, v.state))).filter_map(|v| Some((v.uid, *moves.get(&(pb + v.local))?))).collect())
+        .unwrap_or_default();
+    for (local, cell) in lost {
+        if let (true, Some(pb)) = (drop, plot_base) {
+            for stack in level.block_drops(host, arr_i(pb + local), None, None).ok().flatten().unwrap_or_default() {
+                let at = cell.as_dvec3() + 0.5;
+                let _ = level.spawn_item(host, at.x, at.y, at.z, stack, 10);
+            }
+        }
+    }
     for (cell, state, _) in &plan {
         // Трава, снег и подобное уступают место с добычей (`destroyBlock`); жидкость — молча.
         if how != Settle::Overwrite
@@ -1173,6 +1214,9 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
         if let (Some(d), Some(be)) = (d, host.block_entity(level, arr_i(cell))) {
             let _ = be.merge_data(host, d);
         }
+    }
+    for (uid, cell) in seats {
+        seat::leave(host, dim, uid, cell);
     }
     remove_visuals(host, dim, world, id);
     world.scene.remove_body(id);
@@ -1352,6 +1396,8 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
             level.block_state(&*host, cell.to_array()).and_then(|b| host.block_state_string(b)).map_or(1.0, |s| material_for(kinetics::block_of(&s)).friction)
         };
         wheel::physics_substep(scene, dim, dt, &mut friction);
+        spring::physics_substep(scene, dim, dt);
+        docking::physics_substep(scene, dim, dt);
     }));
     prof("физика (rapier)", ts);
     for id in fell {
@@ -3585,6 +3631,7 @@ impl Hooks for Mod {
         controller::movement_input(e);
         diving::movement_input(e);
         ejector::movement_input(e);
+        steering::movement_input(e);
     }
 
     fn register_client_commands(&self, _host: &mut dyn ClientHost, event: &mut mod_api::RegisterClientCommandsEvent<'_>) {
@@ -3606,6 +3653,7 @@ impl Hooks for Mod {
         look::tick();
         client::zoom_tick();
         kinetics::client_tick();
+        steering::client_tick(&*host);
         burner::tick_mounted(&*host);
         extendo::client_tick(&*host);
         diving::client_tick(&*host);
@@ -3630,6 +3678,7 @@ impl Hooks for Mod {
         chassisrange::tick(&*host);
         createui::glue_tick(host);
         createui::honey_tick(host);
+        createui::spring_tick(host);
         createui::lever_tick(host);
         createui::ejector_tick(host);
         steam::client_tick(&*host);
@@ -4106,6 +4155,7 @@ impl Hooks for Mod {
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
+        spring::client::clear(); docking::client::clear(); merging_glue::client::clear(); steering::client_clear();
         assembler::client::clear();
         api::hold::clear();
         railway::curve_break::clear();
@@ -4181,6 +4231,7 @@ impl Hooks for Mod {
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
+        spring::client::clear(); docking::client::clear(); merging_glue::client::clear(); steering::client_clear();
         assembler::client::clear();
         api::hold::clear();
         railway::curve_break::clear();
@@ -5034,6 +5085,10 @@ impl Hooks for Mod {
         redstone::clear_server();
         filters::clear_server();
         chainconv::clear_server();
+        spring::clear_server();
+        docking::clear_server();
+        merging_glue::clear_server();
+        steering::clear();
         frogport::clear_server();
         chainpkg::clear_server();
         pkgentity::clear_server();

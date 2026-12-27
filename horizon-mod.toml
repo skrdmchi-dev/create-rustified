@@ -1,9 +1,9 @@
 id = "physblock"
-name = "physblock"
+name = "Create Rustified"
 version = "0.1.4"
 description = "Create 6.0.10 for Minecraft Horizon: kinetics, logistics, contraptions, trains and Ponder, with block physics from Create Aeronautics."
 authors = []
-license = "MIT"
+license = "GPL-3.0-only"
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside data/ and assets/.
 api = "0.2"
 side = "both"
@@ -20,7 +20,7 @@ jei = { version = "=0.6.3", optional = true }
 
 [native]
 game = "26.4.1"
-horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+horizon = "0342a42bd8279d6d5ba4b06ef6f3271b797f5667"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
 # Клиент: тело ближе блока мира — ванильный прицел ничего не выбирает (клик уходит телу пакетом).
@@ -203,7 +203,7 @@ bindings = [
 [[native.mixin]]
 id = "chest_lid"
 target = "horizon_client::game::minecarts::Game::special_block_model"
-fingerprint = "26908cf4efef9a07bbc0fa8693f1f1887a802608e4d5da3a77d8b1dfb33d2611"
+fingerprint = "8530f0eff0110079856b5d92d907dc4529a4613b742a0fff3dc48f3e94d7aa54"
 kind = "OVERWRITE"
 helper = "src/mixins/chest_lid.rs"
 bindings = [

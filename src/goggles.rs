@@ -62,6 +62,7 @@ pub(crate) fn tr(host: &dyn ClientHost, key: &str) -> String {
 pub(crate) fn fill(pattern: &str, color: u32, args: &[Span]) -> Vec<Span> {
     let mut out = Vec::new();
     let mut rest = pattern;
+    let mut plain = 0;
     loop {
         let next = args
             .iter()
@@ -71,11 +72,14 @@ pub(crate) fn fill(pattern: &str, color: u32, args: &[Span]) -> Vec<Span> {
                 rest.find(&mark).map(|at| (at, mark.len(), a))
             })
             .min_by_key(|(at, ..)| *at);
+        // У надписей Create Simulated место без номера.
+        let next = next.or_else(|| Some((rest.find("%s")?, 2, args.get(plain)?)));
         let Some((at, len, arg)) = next else { break };
         if at > 0 {
             out.push((rest[..at].to_owned(), color));
         }
         out.push(arg.clone());
+        plain += 1;
         rest = &rest[at + len..];
     }
     if !rest.is_empty() {
@@ -231,6 +235,12 @@ fn stress_level(share: f64) -> (&'static str, usize, u32) {
 fn goggle_info(host: &dyn ClientHost, t: &Target, tip: &mut Tip, width: &dyn Fn(&str) -> f32) -> Option<()> {
     let block = kinetics::block_of(&t.state);
     // Блок аддона: его строки, потом нагрузка и мощность.
+    let mut own = Tip::default();
+    if crate::api::goggles::fill_after(host, t, &mut own) {
+        kinetic(host, t, tip, width);
+        tip.lines.append(&mut own.lines);
+        return (!tip.lines.is_empty()).then_some(());
+    }
     if crate::api::goggles::fill(host, t, tip) {
         let mut stats = Tip::default();
         if kinetic(host, t, &mut stats, width).is_some() {
@@ -388,6 +398,16 @@ fn kinetic(host: &dyn ClientHost, t: &Target, tip: &mut Tip, width: &dyn Fn(&str
         // `getGeneratedSpeed`: если сеть крутит другой источник, считается своя скорость.
         let own = kinetics::fixed_speed(&n).filter(|s| *s != 0.0 && speed != 0.0).unwrap_or(speed as f64);
         generator(host, tip, capacity * own.abs());
+    }
+    // Второй вал (`ExtraKinetics`): его строки после своих.
+    if let Some(power) = (kinetics::block_of(&t.state) == crate::torsion::ID).then(|| crate::torsion::output_power(t.real)).flatten() {
+        if !tip.lines.is_empty() {
+            tip.blank();
+        }
+        let name = host.translate("simulated.extra_kinetics.torsion_output").unwrap_or_default();
+        let head = host.translate("simulated.extra_kinetics.information").unwrap_or_default();
+        tip.push(0, fill(&head, WHITE, &[(name, AQUA)]));
+        generator(host, tip, power);
     }
     if matches!(n.kind, Kind::Hose { .. }) && t.real.is_some_and(|p| crate::hose::client_infinite(host, p)) {
         hint(host, tip, "hint.hose_pulley", width);

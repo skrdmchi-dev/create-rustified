@@ -167,6 +167,7 @@ pub(crate) struct Def {
     /// Второй вал и его мощность за 1 об/мин.
     second: Option<(OfState<Shape>, f64)>,
     impact: f64,
+    cog_impact: f64,
     capacity: f64,
     generated: Option<OfState<f32>>,
     minimum: f32,
@@ -190,6 +191,7 @@ impl KineticBlock {
             outer: None,
             second: None,
             impact: 0.0,
+            cog_impact: 0.0,
             capacity: 0.0,
             generated: None,
             minimum: 0.0,
@@ -249,6 +251,12 @@ impl KineticBlock {
     /// С [`KineticBlock::outer_cog`] не сочетается.
     pub fn second_shaft(mut self, shape: impl Fn(&State<'_>) -> Shape + Send + Sync + 'static, capacity: f64) -> Self {
         self.def.second = Some((Box::new(shape), capacity.max(0.0)));
+        self
+    }
+
+    /// Нагрузка наружной шестерни за 1 об/мин — у неё своя сеть, отдельная от вала.
+    pub fn cog_stress_impact(mut self, su: f64) -> Self {
+        self.def.cog_impact = su.max(0.0);
         self
     }
 
@@ -522,6 +530,7 @@ pub struct Addon {
     second: Option<([u32; 2], u32, u32)>,
     rpm: u32,
     impact: u32,
+    cog_impact: u32,
     capacity: u32,
 }
 
@@ -548,7 +557,7 @@ impl Addon {
             return Some(Addon { ends, far: 1f32.to_bits(), cog: Cog::None, gear: None, rpm, impact: 0, capacity, ..*self });
         }
         self.gear?;
-        Some(Addon { ends: [0; 2], far: 1f32.to_bits(), cog: Cog::Small, rpm: 0, impact: 0, capacity: 0, ..*self })
+        Some(Addon { ends: [0; 2], far: 1f32.to_bits(), cog: Cog::Small, rpm: 0, impact: self.cog_impact, capacity: 0, ..*self })
     }
 
     pub(crate) fn rpm(&self) -> f64 {
@@ -591,6 +600,7 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
         second: def.second.as_ref().map(|(f, su)| (f(&view).ends.map(f32::to_bits), (*su as f32).to_bits(), 0)),
         rpm: if rpm.is_finite() { rpm } else { 0.0 }.to_bits(),
         impact: (def.impact as f32).to_bits(),
+        cog_impact: (def.cog_impact as f32).to_bits(),
         capacity: (def.capacity as f32).to_bits(),
     });
     let dir = view.facing().map_or(0, |f| vec_of(f).element_sum());

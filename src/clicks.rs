@@ -64,6 +64,7 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
         && crate::railway::operations::schedule::has_auto(host,level,pos) && !matches!(held.as_str(),"create:wrench"|"minecraft:filled_map")
     {return true;}
     if crate::create_bells::takes(host,level,player,&state,click) { return true; }
+    if !sneaking && crate::steering::takes(host, level, pos, &state, &held) { return true; }
     if crate::elevator::takes_click(&state,&held,sneaking) { crate::elevator_ui::open(pos); return true; }
     if crate::railway::station::ui::click(host,pos,&state,&held,sneaking){return true}
     if crate::railway::operations::schedule::item_takes(&held,sneaking,click.hand) && let Some(s)=click.stack {
@@ -114,6 +115,7 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
         || crate::frogport::takes_click(&state, &held, sneaking)
         || crate::seat::takes_click(&state, sneaking)
         || crate::engine::takes(&state, &held)
+        || crate::portable::takes(&state, &held)
         || crate::whistle::takes(&state, &held, sneaking)
         || crate::placard::takes(&state, &held, sneaking)
         || crate::requester::takes_click(&state, &held, sneaking)
@@ -171,6 +173,7 @@ pub(crate) fn body_takes(host: &dyn ClientHost, state: &str, held: &str, sneakin
         || crate::transport::filter_hit(state, pos, point.to_array())
         || crate::detector::takes_click(state, held, sneaking, pos, point.to_array())
         || crate::engine::takes(state, held)
+        || crate::portable::takes(state, held)
         || crate::whistle::takes(state, held, sneaking)
         || crate::placard::takes(state, held, sneaking)
         || crate::requester::takes_click(state, held, sneaking)

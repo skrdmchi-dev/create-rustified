@@ -749,7 +749,7 @@ fn tank_cell(nbt: &Compound) -> Option<Option<(FluidKind, u32)>> {
     }
 }
 
-fn tank_total(host: &dyn Host, level: LevelRef, cells: &[IVec3]) -> Option<Option<(FluidKind, u32)>> {
+pub(crate) fn tank_total(host: &dyn Host, level: LevelRef, cells: &[IVec3]) -> Option<Option<(FluidKind, u32)>> {
     if cells.is_empty() { return None; }
     let mut sum: Option<(FluidKind,u32)> = None;
     for c in cells {
@@ -819,7 +819,7 @@ fn tank_set_in(host: &mut dyn ServerHost, tx: &Transaction, level: LevelRef, cel
     Ok(())
 }
 
-fn tank_set(host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], fluid: Option<(&FluidKind,u32)>) -> bool {
+pub(crate) fn tank_set(host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], fluid: Option<(&FluidKind,u32)>) -> bool {
     host.transaction(|h,tx|tank_set_in(h,tx,level,cells,fluid)).is_ok()
 }
 

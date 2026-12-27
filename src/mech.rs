@@ -118,6 +118,18 @@ fn pillar_axis(look: IVec3, face: IVec3, preferred: Option<IVec3>, sneak: bool) 
     }).0
 }
 
+/// `RotatedPillarKineticBlock.getStateForPlacement`: запись состояния с осью.
+pub(crate) fn pillar(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<String> {
+    let c = &e.context;
+    let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
+    let toward = |d: IVec3| {
+        let s = level.block_state((pos + d).to_array()).and_then(|s| level.state_string(s));
+        s.and_then(|s| kinetics::parse(&s)).is_some_and(|n| kinetics::port(&n, -d))
+    };
+    let axis = pillar_axis(placement_look(c.yaw, c.pitch), face_vec(c.face), preferred_facing(&toward), c.sneaking);
+    Some(plotsrv::with_prop(&level.state_string(e.state)?, "axis", AXES[axis]))
+}
+
 /// Блок с `facing` и валом сзади, поставленный как подшипник Create.
 pub(crate) fn directional(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<BlockState> {
     let c = &e.context;
@@ -848,7 +860,7 @@ pub fn wrench_rotated(state: &str, face_axis: usize) -> String {
         _ => {}
     }
     // GaugeBlock (DirectionalAxisKineticBlock): по оси взгляда — меняется ось вала.
-    if matches!(block, "simulated:rope_winch" | "simulated:rope_connector" | "create:speedometer" | "create:stressometer" | crate::fluids::VALVE | "create:mechanical_piston" | "create:sticky_mechanical_piston" | "create:gantry_carriage" | "create:mechanical_saw" | "create:deployer")
+    if matches!(block, "simulated:rope_winch" | "simulated:rope_connector" | "simulated:directional_gearshift" | "create:speedometer" | "create:stressometer" | crate::fluids::VALVE | "create:mechanical_piston" | "create:sticky_mechanical_piston" | "create:gantry_carriage" | "create:mechanical_saw" | "create:deployer")
         && let Some((axis, _)) = kinetics::prop(state, "facing").and_then(kinetics::facing_axis)
         && axis == face_axis
     {

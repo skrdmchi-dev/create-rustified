@@ -103,6 +103,12 @@ pub const UI_SUGGEST: u8 = 79;
 pub const UI_HONEY: u8 = 81;
 /// Число блока аддона в (x, y, z) (`api::values::Amount`).
 pub const UI_AMOUNT: u8 = 82;
+/// Пружина: клетки (x, y, z) и (a, b, c), стороны в `value`; `state` «+» или «-» — длина.
+pub const UI_SPRING: u8 = 85;
+/// Соединяющая слизь: как у пружины, в `a/b/c` — второй блок, в `value` — грани и рука.
+pub const UI_MERGE: u8 = 86;
+/// Штурвал в (x, y, z): `a` — держат (0), отпустили (1), поднесли доски (2); `value` — биты угла.
+pub const UI_STEER: u8 = 87;
 pub const UI_TRAIN_STATION: u8 = 72;
 pub const UI_TRAIN_SCHEDULE: u8 = 73;
 pub const UI_TRAIN_INPUT: u8 = 74;
@@ -112,7 +118,7 @@ const _: () = {
         UI_MODE, UI_STRENGTH, UI_ZIPLINE, UI_BATCH, UI_DIODE, UI_SHORT, UI_FILTER,
         UI_THRESHOLD, UI_GAUGE, UI_CONTROLLER, UI_DISPLAY_LINK, UI_SEQUENCE,
         UI_GLUE_CANCEL, UI_SHAPER, UI_CLIPBOARD, UI_STRESS_OBSERVED, UI_TRACK_EXTEND, UI_TRAIN_STATION,
-        UI_TRAIN_SCHEDULE, UI_TRAIN_INPUT, UI_TRAIN_THROTTLE, UI_ARM_DESELECT, UI_EJECTOR_DESELECT, UI_ELEVATOR, UI_SUGGEST, UI_HONEY, UI_AMOUNT];
+        UI_TRAIN_SCHEDULE, UI_TRAIN_INPUT, UI_TRAIN_THROTTLE, UI_ARM_DESELECT, UI_EJECTOR_DESELECT, UI_ELEVATOR, UI_SUGGEST, UI_HONEY, UI_AMOUNT, UI_SPRING, UI_MERGE, UI_STEER];
     let mut i = 0;
     while i < ids.len() {
         let mut j = i + 1;
@@ -804,6 +810,9 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         if let Some(set) = crate::api::values::amount(kinetics::block_of(&a.state)) {
             return if sneaking { None } else { amount_box_at(&*host, a, set) };
         }
+        if crate::portable::color(kinetics::block_of(&a.state)).is_some() {
+            return if sneaking || a.body != 0 { None } else { crate::bearing::mode_of(&a.state).and_then(|m| mode_box_at(a, &[0, 2], m)) };
+        }
         // Блок аддона может и не крутиться (`api::values`).
         if crate::api::values::set(kinetics::block_of(&a.state)).is_some() {
             let node = kinetics::parse(&a.state);
@@ -1065,6 +1074,20 @@ pub(crate) fn honey_tick(host: &mut dyn ClientHost) {
     crate::honey::client::tick(host, &glue);
 }
 
+/// Грань под прицелом для пружины и состояние её блока.
+fn spring_spot() -> Option<(crate::spring::client::Spot, String)> {
+    with(|u| {
+        let a = u.aim.as_ref()?;
+        Some((crate::spring::client::Spot { body: a.body, cell: a.pos, real: a.real_pos()?, face: IVec3::from_array(a.face) }, a.state.clone()))
+    })
+}
+
+pub(crate) fn spring_tick(host: &mut dyn ClientHost) {
+    let spot = spring_spot().map(|s| s.0);
+    crate::spring::client::tick(host, spot);
+    crate::merging_glue::client::tick(host, spot);
+}
+
 /// Клиент сдвинул грань области, не дожидаясь ответа сервера.
 pub(crate) fn glue_changed(old: crate::create::GlueBox, new: crate::create::GlueBox) {
     with(|u| {
@@ -1137,6 +1160,16 @@ fn mode_slot(state: &str, face: IVec3) -> DVec3 {
         let y = if kinetics::prop(state, "ceiling") == Some("true") { 13.0 } else { 3.0 };
         return DVec3::new(0.5, y / 16.0, 0.5) + face.as_dvec3() * (7.5 / 16.0);
     }
+    if crate::portable::color(kinetics::block_of(state)).is_some() {
+        // `PortableEngineValueBoxTransform`: (8, 13.5, 7.4) у двигателя на юг.
+        let back = kinetics::prop(state, "facing").and_then(crate::machines::facing_vec).unwrap_or(IVec3::Z);
+        return mid + face.as_dvec3() * (5.5 / 16.0) - back.as_dvec3() * (0.6 / 16.0);
+    }
+    if kinetics::block_of(state) == crate::swivel::ID {
+        // `SwivelBearingValueBox`: (8, 8, 15.75), на 0.3125 назад от направления.
+        let f = kinetics::prop(state, "facing").and_then(crate::machines::facing_vec).unwrap_or(IVec3::Y);
+        return mid + face.as_dvec3() * (7.75 / 16.0) - f.as_dvec3() * 0.3125;
+    }
     let c = mid + face.as_dvec3() * (7.5 / 16.0);
     // `DirectionalExtenderScrollOptionSlot` — у подшипников и поршней.
     match extender(state) {
@@ -1148,7 +1181,7 @@ fn mode_slot(state: &str, face: IVec3) -> DVec3 {
 /// Направление подшипника или поршня (их окошко сдвинуто назад).
 fn extender(state: &str) -> Option<IVec3> {
     let block = kinetics::block_of(state);
-    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston")) {
+    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston") || block == crate::torsion::ID) {
         return None;
     }
     kinetics::prop(state, "facing").and_then(crate::machines::facing_vec)
@@ -1214,7 +1247,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
         None if let Some((set, t)) = v.amount.zip(v.time()) => {
             Content::Text(set.short(t, v.rpm).unwrap_or_else(|| zero_word(host, t, state)))
         }
-        None if v.amount.is_some() => Content::Text(v.rpm.abs().to_string()),
+        None if let Some(a) = v.amount => Content::Text(format!("{}{}", v.rpm.abs(), if a.format.ends_with('°') { "°" } else { "" })),
         None if v.diode => Content::Text(crate::redstone::format_interval(v.rpm)),
         None if v.handle => Content::Text(format!("{}°", v.rpm.abs())),
         None if v.batch && v.rpm == 0 => Content::Text("*".into()),
@@ -1226,7 +1259,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
     let up = if v.face.y != 0 {
         if v.diode || v.strength || v.time().is_some() {
             facing().map(|f| -f)
-        } else if v.batch || block == crate::roller::ID {
+        } else if v.batch || block == crate::roller::ID || crate::portable::color(block).is_some() {
             facing()
         } else if v.mode.is_none() && !v.handle && v.amount.is_none() {
             // `MotorValueBox`: сверху лежачего мотора надпись смотрит вдоль него.
@@ -1339,6 +1372,18 @@ pub fn interaction(host: &mut dyn ClientHost, e: &mut InteractionKeyMappingTrigg
         let aim = with(|u| {
             u.aim.as_ref().filter(|a| kinetics::block_of(&a.state) != kinetics::ASSEMBLER || u.sneaking && !u.empty_hands).map(|a| (a.body, a.pos))
         });
+        if e.key == InteractionKey::Use {
+            let spot = spring_spot();
+            let sneaking = with(|u| u.sneaking);
+            if let Some(swing) = crate::spring::client::press_use(&*host, press, e.hand, spot.as_ref().map(|(s, b)| (*s, b.as_str())), sneaking) {
+                e.swing_hand = swing;
+                return Some(Flow::Cancel);
+            }
+            if let Some(swing) = crate::merging_glue::client::press_use(&*host, press, e.hand, spot.map(|s| s.0), sneaking) {
+                e.swing_hand = swing;
+                return Some(Flow::Cancel);
+            }
+        }
         let ours = match e.key {
             InteractionKey::Use => crate::honey::client::press_use(&*host, press, e.hand, aim),
             InteractionKey::Attack if crate::assembler::client::active() => Some(false),
@@ -1599,7 +1644,7 @@ impl Board {
         let (max, step) = self.range();
         let time = self.diode || self.amount.is_some_and(|a| a.time.is_some());
         let rows: Vec<(String, bool)> = if let Some(a) = self.amount.filter(|_| !time) {
-            a.above.into_iter().chain([a.row]).map(|k| (tr(host, k), false)).collect()
+            a.above.into_iter().chain([a.row]).map(|k| (tr(host, k), k == "⟳")).collect()
         } else if let Some(set) = self.opts {
             let row = match set.title {
                 _ if !set.icons.is_empty() => String::new(),
@@ -2009,6 +2054,8 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     let list: Vec<_> = if with(|u| u.holding_super_glue) { super_boxes(&glue).iter().map(|b| (b.lo, b.hi)).collect() } else { Vec::new() };
     crate::super_glue::select::draw(draw, cam, partial, &list, glue_target.map(|b| (b.lo, b.hi)));
     crate::honey::client::draw(draw, cam, partial);
+    crate::spring::client::draw(draw, cam, partial);
+    crate::merging_glue::client::draw(draw, cam, partial);
     crate::zipline::draw(draw, cam, partial);
     crate::create_outlines::draw_arm(draw, cam, partial);
     crate::chassisrange::draw(draw, cam, partial);

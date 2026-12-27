@@ -756,7 +756,7 @@ impl BlockPart for Pfi {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(PFI).blocks(&[PFI]).build();
     if let Err(e) = r.block_entity_part(&ty, Pfi) {
-        eprintln!("physblock: жидкостный интерфейс не подключён: {e:?}");
+        eprintln!("physblock: portable fluid interface not registered: {e:?}");
     }
     let key = r.block_key(PFI);
     r.block_capability_before_game(&FLUIDS, &key, |h, side, _state, be| {

@@ -1425,6 +1425,31 @@ impl Scene {
         true
     }
 
+    /// Жёсткая связь: точка `p2` тела `child` — в точке `p1` тела `parent` (None — мира), поворот `child`
+    /// относительно него — `turn`. Старая связь с тем же ключом заменяется.
+    pub fn weld(&mut self, key: u64, parent: Option<u64>, child: u64, p1: DVec3, p2: DVec3, turn: DQuat) -> bool {
+        self.remove_hinge(key);
+        let Some(cb) = self.bodies.get(&child).map(|b| b.handle) else { return false };
+        let (h1, l1, anchor) = match parent {
+            Some(p) => {
+                let Some(b) = self.bodies.get(&p) else { return false };
+                (b.handle, p1, None)
+            }
+            None => {
+                let h = self.world.insert_body(RigidBodyBuilder::fixed().pose(Pose::from_parts(p1, DQuat::IDENTITY)).build());
+                (h, DVec3::ZERO, Some(h))
+            }
+        };
+        let joint = FixedJointBuilder::new().local_frame1(Pose::from_parts(l1, turn)).local_frame2(Pose::from_parts(p2, DQuat::IDENTITY)).contacts_enabled(false).build();
+        let joint = self.world.insert_impulse_joint(h1, cb, joint);
+        self.hinges.insert(key, Hinge { joint, anchor, parent, child, axis: DVec3::Y, slider: false, p1, p2, tilt: DQuat::IDENTITY });
+        self.wake(child);
+        if let Some(p) = parent {
+            self.wake(p);
+        }
+        true
+    }
+
     /// Шарнир с ключом жив (оба тела на месте)?
     pub fn hinge_alive(&self, key: u64) -> bool {
         self.hinges.get(&key).is_some_and(|h| self.bodies.contains_key(&h.child) && h.parent.is_none_or(|p| self.bodies.contains_key(&p)))
