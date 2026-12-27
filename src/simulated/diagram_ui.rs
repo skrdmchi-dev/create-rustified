@@ -104,6 +104,7 @@ struct Screen {
     dirty: bool,
     waited: u32,
     mass: Option<f64>,
+    name: String,
     forces: Vec<Arrow>,
     paper: bool,
     /// Before and after the last tick: the paper, its tabs, the note.
@@ -167,6 +168,7 @@ pub(super) fn receive(host: &mut dyn ClientHost, entity: u32, body: Option<u64>,
             dirty: false,
             waited: 0,
             mass: None,
+            name: String::new(),
             forces: Vec::new(),
             paper: false,
             slid: [(10.0, 10.0), (0.0, 0.0), (note, note)],
@@ -184,6 +186,7 @@ pub(super) fn receive(host: &mut dyn ClientHost, entity: u32, body: Option<u64>,
     }
     if let Some(s) = state().screen.as_mut().filter(|s| s.entity == entity) {
         s.mass = Some(sheet.mass);
+        s.name = sheet.name;
         s.forces = sheet.forces;
     }
 }
@@ -673,6 +676,11 @@ pub(super) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32;
     icon(draw, [0.0, 64.0, SIZE[0], SIZE[1]], o, None);
     if s.drawn[0].is_some() {
         draw.sprite(PICTURES[0], [0.0, 0.0, SIZE[0], SIZE[1]], [o[0], o[1], SIZE[0], SIZE[1]], None);
+    }
+    if !s.name.is_empty() {
+        let wide = draw.text_width(&s.name);
+        draw.fill([o[0] + SIZE[0] - wide - 7.0, o[1] + SIZE[1] - 14.0, wide + 3.0, 11.0], 0xFFF7_F0DD);
+        draw.text(&s.name, [o[0] + SIZE[0] - wide - 5.0, o[1] + SIZE[1] - 12.0], 0xFF4F_5257, false);
     }
     if let Some([view, _]) = &s.views {
         arrows(host, draw, s, o, m, view, SIZE, &mut tips);

@@ -66,7 +66,7 @@ fn quote(s: &str) -> String {
     o
 }
 
-fn literal_json(s: &str) -> String {
+pub(crate) fn literal_json(s: &str) -> String {
     format!("{{\"text\":{}}}", quote(s))
 }
 

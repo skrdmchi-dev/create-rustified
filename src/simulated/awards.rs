@@ -47,7 +47,7 @@ mod tests {
     /// Whatever the code gives must be there, and wait for it.
     #[test]
     fn given_ones_wait_for_us() {
-        for name in ["big_beam", "my_eye", "opposite_attract", "get_a_grip", "got_a_grip", "far_from_home", "can_we_get_much_higher", "i_paid_for_the_whole_typewriter", "a_calculated_connection", "that_should_do_for_now", "steamless_engine", "you_spin_me_right_round", "rewind_time", "learning_the_ropes", "not_gonna_sugarcoat_it", "unpowered_steering", "must_come_up"] {
+        for name in ["big_beam", "my_eye", "opposite_attract", "get_a_grip", "got_a_grip", "far_from_home", "can_we_get_much_higher", "i_paid_for_the_whole_typewriter", "a_calculated_connection", "that_should_do_for_now", "steamless_engine", "you_spin_me_right_round", "rewind_time", "learning_the_ropes", "not_gonna_sugarcoat_it", "unpowered_steering", "must_come_up", "i_declare_thee"] {
             let text = std::fs::read_to_string(format!("data/simulated/advancement/{name}.json")).expect(name);
             assert!(text.contains("minecraft:impossible"), "{name}");
         }

@@ -28,6 +28,7 @@ mod handles;
 mod magnet;
 mod nav;
 pub(crate) mod nameplate;
+pub(crate) mod names;
 mod optical;
 pub(crate) mod plunger;
 mod pointer;
@@ -386,6 +387,7 @@ pub(crate) fn clear_server() {
     diagram::clear_server();
     plunger::clear_server();
     bouncy::clear();
+    names::clear_server();
 }
 
 /// `submit_custom_geometry`: the beams of the optical sensors.
@@ -791,7 +793,7 @@ pub(crate) fn configure(host: &mut dyn ServerHost, level: LevelRef, player: mod_
         MODULATING => receivers::configure(host, level, pos, m.a, m.b),
         THROTTLE => throttle::set(host, level, pos, &s, m.a),
         b if handles::is_handle(b) => handles::update(host, level, player, pos, &s, m),
-        b if nameplate::is_plate(b) => nameplate::rename(host, level, pos, &m.state),
+        b if nameplate::is_plate(b) => nameplate::rename(host, level, player, pos, &m.state),
         _ => {}
     }
 }
