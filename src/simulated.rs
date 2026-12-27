@@ -860,6 +860,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     diagram::register(r);
     plunger::register(r);
     staff::register(r);
+    weights();
 }
 
 #[cfg(test)]
@@ -897,5 +898,18 @@ mod tests {
         for (i, d) in SIDES.into_iter().enumerate() {
             assert_eq!(d as usize, i);
         }
+    }
+}
+
+/// `sable/tags/block` and `physics_block_properties` of Simulated and Offroad, where the names of
+/// the blocks do not tell the weight.
+fn weights() {
+    use crate::api::materials::{Material, set};
+    set(crate::wheel::MOUNT, Material::weight(2.0));
+    set("offroad:rockcutting_wheel", Material::weight(4.0));
+    set("simulated:rope_connector", Material::weight(0.25));
+    set("simulated:paired_docking_connector", Material::weight(0.5).volume(0.5));
+    for id in ["simulated:directional_linked_receiver", "simulated:modulating_linked_receiver"] {
+        set(id, Material::weight(0.25).volume(0.25));
     }
 }
