@@ -931,16 +931,17 @@ fn hit_entity(host: &mut dyn ServerHost, id: u32, p: &Proj, target_id: u32, kind
     let owner_ent = if owner != 0 { host.entity(owner) } else { None };
     let damage = ty.damage as f32 * p.damage;
     let hurt = crate::fx::hurt_typed(host, target, DAMAGE_TYPE, "minecraft:thrown", damage, projectile, owner_ent);
+    // `PotatoProjectileEntityMixin`: only the mounted cannon shoots without a player. Right after the hit,
+    // whatever it answered.
+    if owner == 0 && kind == "minecraft:phantom" && living.is_some_and(|l| l.alive(&*host) == Some(false) || l.health(&*host).is_some_and(|h| h <= 0.0)) {
+        if let Some(level) = crate::level_of(&*host, &p.dim) {
+            crate::simulated::awards::nearby(host, level, hit.floor().as_ivec3(), "aeronautics:ghostbuster", 30.0);
+        }
+    }
     if hurt != Some(true) {
         let _ = target.set_remaining_fire_ticks(host, fire);
         discard(host, id);
         return;
-    }
-    // `PotatoProjectileEntityMixin`: only the mounted cannon shoots without a player.
-    if owner == 0 && kind == "minecraft:phantom" && living.is_some_and(|l| l.alive(&*host) == Some(false)) {
-        if let Some(level) = target.level(&*host) {
-            crate::simulated::awards::nearby(host, level, hit.floor().as_ivec3(), "aeronautics:ghostbuster", 30.0);
-        }
     }
     if enderman {
         return;
