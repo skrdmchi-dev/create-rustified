@@ -129,6 +129,14 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::copycats::register(r);
     crate::materials::register(r);
     crate::sequencer::register(r);
+    crate::transmission::register(r);
+    crate::torsion::register(r);
+    crate::spring::register(r);
+    crate::swivel::register(r);
+    crate::steering::register(r);
+    crate::merging_glue::register(r);
+    crate::docking::register(r);
+    crate::portable::register(r);
     crate::crafter::register(r);
     crate::roller::register(r);
     let kinetic = r.block_entity_type("create:kinetic").blocks(&KINETIC_BLOCKS).build();
@@ -2145,6 +2153,14 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
             }
             continue;
         }
+        if m.kind == createui::UI_SPRING {
+            crate::spring::from_player(host, st.world(&dim), level, p, &m);
+            continue;
+        }
+        if m.kind == createui::UI_MERGE {
+            crate::merging_glue::from_player(host, st.world(&dim), level, &dim, p, &m);
+            continue;
+        }
         if m.kind == createui::UI_HONEY {
             crate::honey::change(host, st.world(&dim), level, &dim, p, &m);
             continue;
@@ -2197,6 +2213,7 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
                 crate::shop::set_price(host, level, pos, p, Some(m.value));
             }
             createui::UI_FILTER => crate::transport::smart_set_amount(host, level, pos, p, m.value / 100, m.value % 100),
+            createui::UI_STEER => crate::steering::from_player(host, level, p, pos, &m),
             createui::UI_LEVER => crate::assembler::from_player(host, level, &dim, p, pos, center),
             _ => {}
         }

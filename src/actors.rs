@@ -99,13 +99,21 @@ pub(crate) fn breakable(host: &dyn Host, b: BlockState, s: &str) -> Option<f32> 
     (hard >= 0.0).then_some(hard)
 }
 
-/// Сломает ли устройство постройки `actor` этот блок, а не упрётся в него.
-pub(crate) fn breaks(host: &dyn Host, actor: &str, b: BlockState, s: &str) -> bool {
-    match actor {
-        "create:mechanical_drill" => breakable(host, b, s).is_some(),
-        "create:mechanical_saw" => breakable(host, b, s).is_some() && sawable(host, b, s),
-        _ => false,
-    }
+/// Уберёт ли этот блок постройки то, во что она въезжает (`isCollidingWithWorld`: ветки
+/// `BlockBreakingMovementBehaviour` и `HarvesterMovementBehaviour`).
+pub(crate) fn clears(host: &dyn Host, level: LevelRef, cell: IVec3, actor: &str, b: BlockState, s: &str) -> bool {
+    let mode = match actor {
+        "create:mechanical_drill" => Mode::Drill,
+        "create:mechanical_saw" => Mode::Saw,
+        "create:mechanical_plough" => Mode::Plough,
+        roller::ID => Mode::Roller,
+        "create:mechanical_harvester" => {
+            let empty = block_boxes(host, level, cell).is_empty();
+            return valid_crop(host, b, s, empty) || valid_other(host, b, s, empty);
+        }
+        _ => return false,
+    };
+    can_break_moving(host, level, cell, b, s, mode)
 }
 
 fn path(id: &str) -> &str {
