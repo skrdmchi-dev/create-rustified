@@ -505,10 +505,11 @@ fn shown_rotation(pos: [i32; 3]) -> Option<DQuat> {
     if body == 0 { None } else { client::body_pose(body).map(|p| p.rotation) }
 }
 
+// `rotate_about` counts in degrees.
 pub(crate) fn turn(draw: &mut dyn mod_api::BlockEntityDrawContext, q: DQuat, center: DVec3) {
     let (axis, angle) = q.to_axis_angle();
     if angle.abs() > 1e-6 {
-        draw.rotate_about(axis.as_vec3().to_array(), angle as f32, center.as_vec3().to_array());
+        draw.rotate_about(axis.as_vec3().to_array(), angle.to_degrees() as f32, center.as_vec3().to_array());
     }
 }
 

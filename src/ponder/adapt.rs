@@ -365,7 +365,20 @@ fn flying(o: &mut Of, name: &str) {
             let s = o.item("Filter");
             o.slot(&mut out, crate::api::filters::KEY, s.as_ref());
         }
-        "simulated:laser_pointer" if prop(&o.cell.state, "powered") == Some("true") && int(&out, "BestPower") == 0 => put(&mut out, "BestPower", Tag::Int(15)),
+        // `getBestNeighborSignal`, which the original asks its scene for.
+        "simulated:laser_pointer" => {
+            let near = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]].into_iter().filter_map(|d| {
+                let c = o.stage().cells.get(&std::array::from_fn(|i| o.p[i] + d[i]))?;
+                let on = prop(&c.state, "powered") == Some("true");
+                match block_of(&c.state) {
+                    "minecraft:redstone_wire" => prop(&c.state, "power")?.parse().ok(),
+                    "create:analog_lever" => c.data.get("State").and_then(Value::as_i64).map(|v| v as i32),
+                    "minecraft:lever" | "create:redstone_link" if on => Some(15),
+                    _ => None,
+                }
+            });
+            put(&mut out, "BestPower", Tag::Int(near.max().unwrap_or(0)));
+        }
         "simulated:steering_wheel" => {
             let v = o.cell.anim.get(&Anim::Wheel).map_or_else(|| rest(o.cell, Anim::Wheel), |v| v.at(o.f.partial));
             put(&mut out, "TargetAngle", float(v));

@@ -17,15 +17,16 @@ Create Rustified continues [physblock](https://github.com/peshkapeshka/physblock
 * **Logistics**: funnels, tunnels, chutes, mechanical arms, packages, stock network, factory gauges.
 * **Contraptions**: bearings, pistons, pulleys, elevators, minecarts. Blocks on them keep working, other mods' blocks too.
 * **Trains**: tracks, stations, schedules, signals, portals. A train keeps its own chunks loaded.
-* **Ponder**: 169 scenes, with `/ponder` or by holding W on an item.
-* **Physics**: the physics assembler, ropes, winches, propellers and wheels of Create Aeronautics, Simulated and Offroad.
-  Most other blocks of those three mods are not ported yet.
+* **Ponder**: 225 scenes (169 of Create, 56 of the flying mods), with `/ponder` or by holding W on an item.
+* **Flying and driving**: blocks of Create Simulated, Aeronautics and Offroad: physics assembler, hot air balloons, propellers, levitite,
+  ropes, winches, wheels, swivel bearings, portable engines, borehead bearings, sensors and redstone parts. Not finished: display link
+  sources for these blocks.
 * **Config**: Create's config screen, which edits other mods' settings as well.
 * **Addon API**: a few lines put your own block into Create's kinetic network.
 
 ## Install
 
-You need the Horizon launcher and the game version `nightly-2026-12-24-ee172b7` (Minecraft 26.4.1). Native mods are tied to
+You need the Horizon launcher and the game version `nightly-2026-12-25-0342a42` (Minecraft 26.4.1). Native mods are tied to
 one exact build.
 
 Put `create.hmod` into the instance's `horizon-native-mods/` folder and turn the mod on in the launcher.
