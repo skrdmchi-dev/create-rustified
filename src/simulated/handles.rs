@@ -72,6 +72,10 @@ pub(super) fn update(host: &mut dyn ServerHost, level: LevelRef, player: PlayerR
     let entity = player.entity().id() as i32;
     let holder = Holder { player, entity, range, aboard: m.b & 1 != 0, firm: m.b & 2 != 0, left: 20 };
     held(|h| h.entry(key).or_insert_with(|| (facing(&State::new(state)), HashMap::new())).1.insert(uuid, holder));
+    awards::award(host, player, "get_a_grip");
+    if player.entity().fall_distance(&*host).is_some_and(|d| d > 64.0) {
+        awards::award(host, player, "got_a_grip");
+    }
 }
 
 pub(super) fn tick(t: &mut Ticked<'_>) {

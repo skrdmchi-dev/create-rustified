@@ -1,0 +1,55 @@
+//! `SimAdvancements` and `SimStats`. The game takes no triggers of ours, so an advancement that is not
+//! about items or placing waits for `minecraft:impossible` and is given here.
+
+use super::*;
+use mod_api::{Identifier, PlayerRef};
+
+/// `awardTo`; `name` is the file in `data/simulated/advancement`.
+pub(crate) fn award(host: &mut dyn ServerHost, player: PlayerRef, name: &str) {
+    if let Ok(id) = Identifier::parse(&format!("simulated:{name}")) {
+        let _ = player.award_advancement(host, &id, Some("0"));
+    }
+}
+
+/// `awardToNearby`: everyone whose box touches the block's, grown by `range`.
+pub(crate) fn nearby(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, name: &str, range: f64) {
+    let at = crate::plot::seen_center(pos);
+    let close: Vec<PlayerRef> = host
+        .players()
+        .server_players()
+        .into_iter()
+        .filter(|p| {
+            p.entity().level(&*host) == Some(level)
+                && p.entity().position(&*host).is_some_and(|q| touches(at, DVec3::from_array(q), range))
+        })
+        .collect();
+    for p in close {
+        award(host, p, name);
+    }
+}
+
+fn touches(block: DVec3, feet: DVec3, range: f64) -> bool {
+    let d = feet - block;
+    d.x.abs() < range + 0.8 && d.z.abs() < range + 0.8 && d.y < range + 0.5 && d.y > -range - 2.3
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_player_beside_the_box_counts() {
+        let b = DVec3::splat(0.5);
+        assert!(touches(b, DVec3::new(11.2, 0.0, 0.5), 10.0) && !touches(b, DVec3::new(11.4, 0.0, 0.5), 10.0));
+        assert!(touches(b, DVec3::new(0.5, -11.7, 0.5), 10.0) && !touches(b, DVec3::new(0.5, 11.1, 0.5), 10.0));
+    }
+
+    /// Whatever the code gives must be there, and wait for it.
+    #[test]
+    fn given_ones_wait_for_us() {
+        for name in ["big_beam", "my_eye", "opposite_attract", "get_a_grip", "got_a_grip", "far_from_home", "can_we_get_much_higher", "i_paid_for_the_whole_typewriter"] {
+            let text = std::fs::read_to_string(format!("data/simulated/advancement/{name}.json")).expect(name);
+            assert!(text.contains("minecraft:impossible"), "{name}");
+        }
+    }
+}

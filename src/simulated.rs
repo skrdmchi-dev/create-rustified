@@ -16,6 +16,7 @@ use mod_api::{
 use rapier3d_f64::glamx::{DMat3, DQuat};
 use std::sync::OnceLock;
 
+pub(crate) mod awards;
 mod diodes;
 mod gimbal;
 mod handles;
@@ -715,6 +716,9 @@ impl BlockEntityPart for Part {
         if self.0 == TABLE {
             nav::sent(&e.entity.nbt, &mut out);
         }
+        if nameplate::is_plate(self.0) {
+            nameplate::sent(&mut out);
+        }
         Some(out)
     }
 
@@ -768,6 +772,7 @@ pub(crate) fn configure(host: &mut dyn ServerHost, level: LevelRef, player: mod_
     let Some(s) = state_at(&*host, level, pos) else { return };
     match kinetics::block_of(&s) {
         TYPEWRITER => typewriter::message(host, level, player, pos, m),
+        ALTITUDE if m.c == 1 => sensors::observed(host, level, player, pos),
         ALTITUDE => sensors::configure(host, level, pos, &m.state),
         MODULATING => receivers::configure(host, level, pos, m.a, m.b),
         THROTTLE => throttle::set(host, level, pos, &s, m.a),

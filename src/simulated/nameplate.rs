@@ -272,6 +272,15 @@ pub(super) fn bounds(s: &State<'_>, data: &Compound, out: &mut [f32; 6]) {
     }
 }
 
+/// The client keeps what it had for a key that is not sent.
+pub(super) fn sent(out: &mut Compound) {
+    for (k, none) in [(WIDTH, Tag::Int(1)), (WAXED, Tag::Byte(0)), (GLOW, Tag::Byte(0))] {
+        if out.get(&k.into()).is_none() {
+            out.insert(k.into(), none);
+        }
+    }
+}
+
 pub(super) const KEYS: &[&str] = &[NAME, COLOR, GLOW, WAXED, WIDTH];
 
 pub(super) fn register() {

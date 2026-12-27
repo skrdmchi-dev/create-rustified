@@ -116,6 +116,9 @@ pub(super) fn tick(t: &mut Ticked<'_>) {
     if s.is("powered") != (best > 0) {
         set_state(t.host, t.level, t.pos, &s.with("powered", if best > 0 { "true" } else { "false" }), BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS);
     }
+    if s.is("powered") != (best > 0) && best > 0 {
+        awards::nearby(t.host, t.level, t.pos, "big_beam", 10.0);
+    }
     let power = power(&s, best);
     if power == 0 {
         return;
@@ -165,6 +168,9 @@ pub(super) fn sense(t: &mut Ticked<'_>) {
     let flipped = state != t.state;
     if flipped {
         set_state(t.host, t.level, t.pos, &state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS);
+        if current > 0 {
+            awards::nearby(t.host, t.level, t.pos, "my_eye", 10.0);
+        }
     }
     if give(t.dim, t.pos, [current.clamp(0, 15); 6]) || flipped {
         t.update(&state, &[t.pos]);

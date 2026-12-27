@@ -115,7 +115,7 @@ pub(crate) fn loot(host: &mut dyn ServerHost, e: &mut mod_api::LootDropsEvent<'_
     if !host.block_state_string(state).is_some_and(|s| cloth(block_of(&s))) {
         return;
     }
-    let Some(data) = level_of(host, e.context.dimension).and_then(|l| host.block_entity(l, at)).and_then(|b| b.data(host)) else { return };
+    let Some(data) = crate::dropped_data(host, e.context.dimension, at) else { return };
     let Some(Tag::Compound(mut c)) = data.get(&AUTO.into()).cloned() else { return };
     if requester::Config::read(host, &c).stacks.is_empty() {
         return;
