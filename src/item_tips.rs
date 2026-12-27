@@ -112,6 +112,23 @@ fn flying_key(host: &dyn ClientHost, id: &str) -> Option<String> {
     ["block", "item"].iter().map(|kind| format!("{kind}.{ns}.{path}")).find(|k| host.translate(&format!("{k}.tooltip.summary")).is_some())
 }
 
+/// `SimStress`, `AeroStress` and `OffroadStress`: impact and capacity as registered. A machine tells its network
+/// the impact of the moment (sails, wheels), so the item cannot ask it.
+fn flying_stress(id: &str) -> Option<(f64, f64)> {
+    Some(match id {
+        "simulated:swivel_bearing" | "simulated:rope_winch" => (4.0, 0.0),
+        "simulated:torsion_spring" => (16.0, 8.0),
+        "simulated:auger_shaft" | "simulated:auger_cog" => (0.5, 0.0),
+        "simulated:steering_wheel" => (0.0, 16.0),
+        "aeronautics:propeller_bearing" | "aeronautics:gyroscopic_propeller_bearing" | "aeronautics:mounted_potato_cannon" => (2.0, 0.0),
+        "aeronautics:smart_propeller" | "aeronautics:andesite_propeller" | "aeronautics:wooden_propeller" => (4.0, 0.0),
+        "offroad:borehead_bearing" => (8.0, 0.0),
+        "offroad:wheel_mount" => (16.0, 0.0),
+        id if crate::portable::color(id).is_some() => (0.0, 64.0),
+        _ => return None,
+    })
+}
+
 /// `CustomStressImpactTooltipProvider`: length of the bar and what the impact grows with.
 fn growing(id: &str) -> Option<(usize, &'static str)> {
     match id {
@@ -139,7 +156,7 @@ fn kinetic(host: &dyn ClientHost, path: &str) -> Vec<Text> {
         let text = if goggles { amount(v) } else { tr(host, &format!("tooltip.{name}.{}", NAMES[at])) };
         out.push(styled(&(bar(at + 1) + &text), COLORS[shade]));
     };
-    let addon = crate::api::kinetics::stress_of(path);
+    let addon = flying_stress(path);
     if let Some(v) = cfg::stress("impact", path).or(addon.map(|a| a.0)).filter(|v| *v > 0.0) {
         let at = level(v, cfg::MEDIUM_STRESS_IMPACT.get(), cfg::HIGH_STRESS_IMPACT.get());
         if let Some((long, by)) = growing(path) {
