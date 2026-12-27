@@ -2762,6 +2762,23 @@ fn register_payloads(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = simulated::plunger::SHOT.set(shot);
+    let drag = view.play_to_server_typed::<simulated::staff::Drag>(PayloadId("physblock:staff_drag".into()), |d, c| {
+        let p = c.player().map_err(|e| format!("{e:?}"))?;
+        simulated::staff::queue_drag(p.uuid(), d);
+        Ok(())
+    });
+    let _ = simulated::staff::DRAG.set(drag);
+    let toggle = view.play_to_server_typed::<simulated::staff::Toggle>(PayloadId("physblock:staff_lock".into()), |t, c| {
+        let p = c.player().map_err(|e| format!("{e:?}"))?;
+        simulated::staff::queue_toggle(p.uuid(), t);
+        Ok(())
+    });
+    let _ = simulated::staff::TOGGLE.set(toggle);
+    let told = view.play_to_client_typed::<simulated::staff::Told>(PayloadId("physblock:staff_state".into()), |t, _| {
+        simulated::staff::heard(t);
+        Ok(())
+    });
+    let _ = simulated::staff::TO_CLIENT.set(told);
 
     let leff = view.play_to_client_typed::<stocklink::LinkEffect>(PayloadId("physblock:link_effect".into()), |msg, _| {
         stocklink::on_effect(msg);
@@ -3458,6 +3475,7 @@ fn client_interaction(host: &mut dyn ClientHost, event: &mut InteractionKeyMappi
     // Луч от глаз по взгляду; ванильная цель дальше тела — значит, клик по телу.
     // (С миксином прицела ванильная цель за телом уже отброшена; без него считаем здесь.)
     update_aim_at(host, REACH);
+    if simulated::staff::client_input(host, event) { return Flow::Cancel; }
     if simulated::plunger::client_input(host, event) { return Flow::Cancel; }
     if simulated::diagram::client_input(host, event) { return Flow::Cancel; }
     if client::aimed().is_none() && railway::curve_break::interaction(host, event) { return Flow::Cancel; }
@@ -3629,6 +3647,7 @@ impl Hooks for Mod {
     fn standalone_models(&self, _cx: &RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {
         event.models.extend(kinetics::EXTRA_MODELS.iter().map(|m| m.to_string()));
         event.models.extend(simulated::plunger::MODELS.iter().map(|m| m.to_string()));
+        event.models.extend(simulated::staff::MODELS.iter().map(|m| m.to_string()));
         event.models.extend(cart::visual::MODELS.iter().map(|m| m.to_string()));
         event.models.extend(wheelwood::models().map(str::to_owned));
         // Resolve only in the private Water package; lookup alone does not
@@ -3698,7 +3717,7 @@ impl Hooks for Mod {
         if potato::render_hand(host, event) == Flow::Cancel {
             return Flow::Cancel;
         }
-        if simulated::plunger::render_hand(host, event) == Flow::Cancel {
+        if simulated::staff::render_hand(host, event) == Flow::Cancel || simulated::plunger::render_hand(host, event) == Flow::Cancel {
             return Flow::Cancel;
         }
         if extendo::render_hand(host, event) == Flow::Cancel {
@@ -3954,11 +3973,11 @@ impl Hooks for Mod {
     }
 
     fn player_turn(&self, host: &dyn ClientHost, event: &mut mod_api::PlayerTurnEvent) -> Flow {
-        if assembler::client::turn(host, event.yo) || api::hold::turn(host, event.xo, event.yo) { Flow::Cancel } else { Flow::Continue }
+        if simulated::staff::turn(host, event.xo, event.yo) || assembler::client::turn(host, event.yo) || api::hold::turn(host, event.xo, event.yo) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn mouse_scrolling(&self, host: &mut dyn ClientHost, e: &mut mod_api::MouseScrollingEvent) -> Flow {
-        if api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
+        if simulated::staff::scroll(host, e.scroll[1]) || api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseScrolledPreEvent<'_>) -> Flow {
@@ -4695,6 +4714,7 @@ impl Hooks for Mod {
         symmetry::register_renderer(event);
         potato::register_renderer(event);
         simulated::plunger::register_renderer(event);
+        simulated::staff::register_renderer(event);
     }
 
     fn level_tick_pre(&self, host: HostSide, event: &mut LevelTickPreEvent) {

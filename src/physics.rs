@@ -1076,6 +1076,24 @@ impl Scene {
         }
     }
 
+    pub fn weightless(&mut self, id: u64, on: bool) {
+        let Some(b) = self.bodies.get(&id).filter(|b| !b.carried) else { return };
+        if let Some(rb) = self.world.bodies.get_mut(b.handle) {
+            rb.set_gravity_scale(if on { 0.0 } else { 1.0 }, true);
+        }
+    }
+
+    pub fn hold_still(&mut self, id: u64, on: bool) {
+        let Some(b) = self.bodies.get(&id).filter(|b| !b.carried && b.track.is_none()) else { return };
+        let Some(rb) = self.world.bodies.get_mut(b.handle) else { return };
+        let goal = if on { RigidBodyType::Fixed } else { RigidBodyType::Dynamic };
+        if rb.body_type() != goal {
+            rb.set_linvel(DVec3::ZERO, true);
+            rb.set_angvel(DVec3::ZERO, true);
+            rb.set_body_type(goal, true);
+        }
+    }
+
     pub fn wake(&mut self, id: u64) {
         if let Some(b) = self.bodies.get(&id) {
             self.world.wake_up(b.handle, true);
