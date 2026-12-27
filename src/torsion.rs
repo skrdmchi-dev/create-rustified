@@ -308,6 +308,9 @@ impl BlockEntityPart for Torsion {
         }
         // Между началом и концом поворота клиент крутит пружину сам.
         if (spring.turning, spring.queued, spring.target) != (old.turning, old.queued, old.target) {
+            if spring.turning && spring.target == 0.0 && spring.input == 0.0 {
+                crate::simulated::awards::nearby(host, level, pos, "rewind_time", 10.0);
+            }
             host.block_entity_sync(e.pos);
         }
     }

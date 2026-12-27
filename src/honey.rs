@@ -61,6 +61,7 @@ pub(crate) fn spawn(host: &mut dyn ServerHost, level: LevelRef, dim: &str, p: Pl
     create::add_glue(host, dim, b);
     particles(host, level, b);
     let _ = p.award_stat(host, mod_api::StatType::Used, ID, 1);
+    crate::simulated::awards::award(host, p, "not_gonna_sugarcoat_it");
 }
 
 /// `HoneyGlueChangeBoundsPacket`: область (x, y, z)..(a, b, c) в настоящих клетках; новая — в

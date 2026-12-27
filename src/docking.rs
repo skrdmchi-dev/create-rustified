@@ -427,6 +427,9 @@ fn pair_up(host: &mut dyn ServerHost, world: &mut LevelWorld, level: LevelRef, d
     let was = x.phase == Phase::Locked && y.phase == Phase::Locked;
     if !force && was != locked {
         clack(host, level, (a.at(TIP) + b.at(TIP)) / 2.0, locked);
+        for r in [p, q].into_iter().filter(|_| locked) {
+            crate::simulated::awards::nearby(host, level, r, "a_calculated_connection", 16.0);
+        }
     }
     // Связь считает стык на теле; между двумя телами — первый.
     let (key, own, other) = if a.body.is_some() { (p, a, b) } else { (q, b, a) };

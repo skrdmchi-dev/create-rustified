@@ -1471,6 +1471,9 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
         create::remove_glue(host, dim, b);
     }
     play_at_machine(host, dim, pos, on_body, "create:contraption_assemble");
+    if swivel.is_some() {
+        crate::simulated::awards::nearby(host, level, pos, "you_spin_me_right_round", 10.0);
+    }
     reset_state(dim, pos);
     joint_now(st, dim, mach, pos, f, child, start - min, [0.0, 0.0], on_body);
     if on_body.is_none() {

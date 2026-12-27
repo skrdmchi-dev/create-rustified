@@ -227,6 +227,9 @@ pub(crate) fn from_player(host: &mut dyn ServerHost, level: LevelRef, p: mod_api
         steer.wanted = angle.clamp(-max, max);
     }
     steer.held = m.a == 0;
+    if steer.held {
+        crate::simulated::awards::award(host, p, "unpowered_steering");
+    }
     let mut c = Compound::new();
     c.insert("TargetAngleToUpdate".into(), Tag::Float(steer.wanted.to_bits()));
     c.insert("Held".into(), Tag::Int(i32::from(steer.held)));

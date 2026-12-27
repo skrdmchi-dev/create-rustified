@@ -333,6 +333,13 @@ fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<I
         }
         (None, None) => {}
     }
+    if let Some(s) = be.item_slot(&*host, 0).ok().flatten().filter(|s| s.count() > 0) {
+        let each = fuel(&*host, &s).0;
+        if fire.total(s.count(), each) >= 720_000 && !fire.endless() && each < INFINITE {
+            crate::simulated::awards::award(host, player, "that_should_do_for_now");
+        }
+        crate::simulated::awards::award(host, player, "steamless_engine");
+    }
     host.block_entity_sync(click.pos);
     Some(InteractionResult::Success)
 }

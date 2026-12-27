@@ -48,7 +48,8 @@ An addon is a native Horizon mod that depends on this one; its internal id is st
 
 ## Credits and licences
 
-The code is [GPL-3.0](LICENSE), most of it from MIT code by the physblock contributors. It ports code from Create, Ponder/Catnip, Create Simulated, Aeronautics and Offroad (MIT).
+The code is [GPL-3.0](LICENSE), most of it from MIT code by the physblock contributors. It ports code from Create, Ponder/Catnip, Create Simulated, Aeronautics and Offroad
+(MIT, by The Simulated Team / The Creators of Aeronautics). The port is written with AI (Claude).
 Some of the physics come from [Sable](https://github.com/ryanhcode/sable) (RyanHCode); they run on
 [Rapier](https://rapier.rs) (Apache-2.0). Details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
