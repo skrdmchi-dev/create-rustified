@@ -2,7 +2,7 @@
 //! compass that hangs in two rings.
 
 use super::*;
-use crate::api::values::Amount;
+use crate::api::values::{self, Amount};
 
 pub(super) const FIRST: &str = "ScrollValue1";
 pub(super) const SECOND: &str = "ScrollValue2";
@@ -241,7 +241,7 @@ pub(super) fn register() {
         above: Some("⟳"),
         format: "%s°",
         min: 0,
-        max: 90,
+        max: values::Limit::Fixed(90),
         step: 1,
         default: 45,
         clipboard: "Settings",

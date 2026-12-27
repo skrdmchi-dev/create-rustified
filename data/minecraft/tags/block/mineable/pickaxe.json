@@ -1,5 +1,4 @@
 {
-  "replace": false,
   "values": [
     "create:mechanical_crafter",
     "create:shaft",
@@ -562,6 +561,9 @@
     "simulated:auger_cog",
     "offroad:borehead_bearing",
     "offroad:rockcutting_wheel",
-    "offroad:wheel_mount"
+    "offroad:wheel_mount",
+    "createaddition:rolling_mill",
+    "createaddition:electric_motor",
+    "createaddition:alternator"
   ]
 }

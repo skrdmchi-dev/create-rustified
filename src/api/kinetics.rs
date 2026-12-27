@@ -92,12 +92,13 @@ pub struct Part {
     cog: bool,
     outer: bool,
     back: bool,
+    up: f32,
     when: Option<fn(&State<'_>) -> bool>,
 }
 
 impl Part {
     fn new(model: &str, pose: Pose) -> Part {
-        Part { model: Box::leak(model.to_owned().into_boxed_str()), pose, speed: 1.0, cog: false, outer: false, back: false, when: None }
+        Part { model: Box::leak(model.to_owned().into_boxed_str()), pose, speed: 1.0, cog: false, outer: false, back: false, up: 0.0, when: None }
     }
 
     /// Модель без поворота, крутится вокруг оси блока.
@@ -151,6 +152,12 @@ impl Part {
         self
     }
 
+    /// Moved up by `y` blocks, with its axis of rotation.
+    pub fn raised(mut self, y: f32) -> Part {
+        self.up = y;
+        self
+    }
+
     /// Рисовать, только когда это верно для состояния блока.
     pub fn when(mut self, test: fn(&State<'_>) -> bool) -> Part {
         self.when = Some(test);
@@ -169,6 +176,8 @@ pub(crate) struct Def {
     impact: f64,
     cog_impact: f64,
     capacity: f64,
+    /// The settings that replace impact and capacity, for the blocks that have them.
+    set: [Option<crate::cfg::Stress>; 2],
     generated: Option<OfState<f32>>,
     minimum: f32,
     parts: Vec<Part>,
@@ -193,6 +202,7 @@ impl KineticBlock {
             impact: 0.0,
             cog_impact: 0.0,
             capacity: 0.0,
+            set: [None; 2],
             generated: None,
             minimum: 0.0,
             parts: Vec::new(),
@@ -309,7 +319,8 @@ impl KineticBlock {
     }
 
     /// Только описать блок. Тип блок-сущности аддон объявляет сам и подключает его [`attach`].
-    pub fn define(self) {
+    pub fn define(mut self) {
+        self.def.set = ["impact", "capacity"].map(|p| crate::cfg::addon_stress(p, &self.id));
         super::wrench::allow(&self.id);
         let mut all = DEFS.write().unwrap_or_else(|e| e.into_inner());
         let def: &'static Def = Box::leak(Box::new(self.def));
@@ -591,17 +602,19 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
     let view = State::new(state);
     let shape = (def.shape)(&view);
     let rpm = def.generated.as_ref().map_or(0.0, |f| f(&view));
+    // What a block sets by itself (as the propeller bearings do) stays as it is.
+    let set = |i: usize, own: f64| def.set[i].filter(|_| own > 0.0).map_or(own, |s| s.get()) as f32;
     let kind = Kind::Addon(Addon {
         def: index,
         ends: shape.ends.map(f32::to_bits),
         far: shape.far.to_bits(),
         cog: def.cog,
         gear: def.outer.as_ref().map(|f| f(&view)).map(|r| if r.is_finite() { r } else { 0.0 }.to_bits()),
-        second: def.second.as_ref().map(|(f, su)| (f(&view).ends.map(f32::to_bits), (*su as f32).to_bits(), 0)),
+        second: def.second.as_ref().map(|(f, su)| (f(&view).ends.map(f32::to_bits), set(1, *su).to_bits(), 0)),
         rpm: if rpm.is_finite() { rpm } else { 0.0 }.to_bits(),
-        impact: (def.impact as f32).to_bits(),
-        cog_impact: (def.cog_impact as f32).to_bits(),
-        capacity: (def.capacity as f32).to_bits(),
+        impact: set(0, def.impact).to_bits(),
+        cog_impact: set(0, def.cog_impact).to_bits(),
+        capacity: set(1, def.capacity).to_bits(),
     });
     let dir = view.facing().map_or(0, |f| vec_of(f).element_sum());
     Some(Node { kind, axis: shape.axis.index(), dir, reversed: false, rpm: 0 })
@@ -700,6 +713,11 @@ fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::Bl
         None => (node.axis, 1),
     };
     for part in def.parts.iter().filter(|p| p.when.is_none_or(|test| test(&view))) {
+        if part.up != 0.0 {
+            crate::create::rest(draw);
+            draw.push();
+            draw.translate([0.0, part.up, 0.0]);
+        }
         if part.speed == 0.0 {
             crate::create::rest(draw);
         } else {
@@ -715,6 +733,10 @@ fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::Bl
             Pose::South => net::facing_turns_south(axis, dir),
         };
         crate::create::draw_model(draw, part.model, &net::turn_steps(turns), None);
+        if part.up != 0.0 {
+            crate::create::rest(draw);
+            draw.pop();
+        }
     }
     crate::create::rest(draw);
 }

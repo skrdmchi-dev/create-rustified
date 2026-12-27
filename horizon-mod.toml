@@ -12,7 +12,7 @@ capabilities = ["registries"]
 # Блоки Create, Create Simulated и Create Aeronautics (их модели и текстуры — из jar-файлов ниже,
 # в мод они не копируются).
 # NeoForge-compatible block maps: fire, oxidation, waxing.
-namespaces = ["create", "simulated", "aeronautics", "offroad", "neoforge"]
+namespaces = ["create", "simulated", "aeronautics", "offroad", "createaddition", "fallingtrees", "neoforge"]
 
 # Optional native bridge; the machine mod remains playable without JEI.
 [dependencies]

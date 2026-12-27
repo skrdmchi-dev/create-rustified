@@ -351,6 +351,8 @@ struct Store {
     along: f32,
     dir: IVec3,
     ins: i32,
+    /// `sendSplash`: how many fillings this spout has finished, the client splashes when it goes up.
+    splash: i32,
     save: bool,
     sync: bool,
 }
@@ -541,6 +543,7 @@ fn show(host: &dyn Host, s: &Store) -> Compound {
     c.insert("DX".into(), Tag::Int(s.dir.x));
     c.insert("DZ".into(), Tag::Int(s.dir.z));
     c.insert("Ins".into(), Tag::Int(s.ins));
+    c.insert("Splash".into(), Tag::Int(s.splash));
     // Остановится ли въезжающий предмет в центре (его можно слить).
     let stop = s.along < 0.5 && s.item.as_ref().is_some_and(|i| emptying(host,i).is_some());
     c.insert("Stop".into(), Tag::Byte(stop as i8));
@@ -1741,7 +1744,7 @@ impl BlockEntityPart for FluidBlock {
             Some(Tag::String(f)) => FluidKind::from_tag(f.to_string_lossy(), c.get(&"FC".into())),
             _ => None,
         };
-        crate::fluid_fx::spout(host, IVec3::from_array(e.pos), crate::fluid_fx::int(c, "Timer"), fluid);
+        crate::fluid_fx::spout(host, IVec3::from_array(e.pos), crate::fluid_fx::int(c, "Timer"), crate::fluid_fx::int(c, "Splash"), fluid);
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
@@ -1820,6 +1823,7 @@ fn spout_debit(s: &mut Store, cost: u32) -> bool {
     if cost > *have { return false }
     s.fluid = (*have > cost).then(|| (fluid.clone(), *have - cost));
     s.spout_served = true;
+    s.splash = s.splash.wrapping_add(1);
     s.touched();
     true
 }
@@ -1936,6 +1940,7 @@ fn spout_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
         {
             let _ = with_store(dim, pos, |s| {
                 s.fluid = (*have > cost).then(|| (fluid.clone(), have - cost));
+                s.splash = s.splash.wrapping_add(1);
                 s.touched();
             });
         }
@@ -1993,6 +1998,7 @@ fn spout_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
         if crate::logistics::depot_process_one(host, level, below, result) {
             let _ = with_store(dim, pos, |s| {
                 s.fluid = (have > cost).then(|| (fluid.clone(), have - cost));
+                s.splash = s.splash.wrapping_add(1);
                 s.touched();
             });
             spout_produced(&*host, level, dim, pos, nbt, &produced);

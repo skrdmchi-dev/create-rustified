@@ -15,7 +15,6 @@ const SHAFT: &str = "simulated:block/pedal_shaft/shaft_sixteenth";
 /// Угол, который держит запертый подшипник (`TargetAngle`).
 const GOAL: &str = "TargetAngle";
 /// `SimBlockConfigs.maxSwivelBearingSpeed`
-const FASTEST: f64 = 96.0;
 
 static CRIT: OnceLock<mod_api::ParticleKey> = OnceLock::new();
 
@@ -59,7 +58,7 @@ fn locks(mode: Option<&str>, powered: bool) -> bool {
 
 /// `limitCogSpeed` и `convertToAngular`: градусы за тик.
 fn turn(cog: f64) -> f64 {
-    cog.clamp(-FASTEST, FASTEST) * 0.3
+    cog.clamp(-crate::cfg::SIM_MAX_SWIVEL_BEARING_SPEED.wide(), crate::cfg::SIM_MAX_SWIVEL_BEARING_SPEED.wide()) * 0.3
 }
 
 pub(crate) fn register(r: &mut dyn Registrar) {
@@ -93,9 +92,9 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         .register(ID);
     bearings::register_swivel(ID, PLATE, |t| {
         if t.state.is("powered") {
-            Grip::Hold { turn: turn(t.cog), stiffness: 1600.0, damping: 40.0 }
+            Grip::Hold { turn: turn(t.cog), stiffness: crate::cfg::SIM_SWIVEL_BEARING_STIFFNESS.wide(), damping: crate::cfg::SIM_SWIVEL_BEARING_DAMPING.wide() }
         } else {
-            Grip::Free { friction: 0.3 }
+            Grip::Free { friction: crate::cfg::SIM_SWIVEL_BEARING_FRICTION.wide() }
         }
     });
     for id in [ID, PLATE] {
@@ -207,7 +206,7 @@ impl BlockEntityPart for Bearing {
     /// `playGrindingEffect`: шестерня быстрее, чем подшипник может вертеть.
     fn block_entity_client_tick(&self, host: &mut dyn mod_api::ClientHost, e: &mut mod_api::BlockEntityClientTickEvent<'_>) {
         let (Some(key), Some(state)) = (CRIT.get(), host.block_state_string(e.state)) else { return };
-        if f64::from(client_outer_speed(e.pos)).abs() <= FASTEST {
+        if f64::from(client_outer_speed(e.pos)).abs() <= crate::cfg::SIM_MAX_SWIVEL_BEARING_SPEED.wide() {
             return;
         }
         let pos = IVec3::from_array(e.pos);
@@ -245,7 +244,7 @@ fn goggles(host: &dyn mod_api::ClientHost, t: &crate::api::goggles::Target<'_>, 
     }
     let tr = |k: &str| host.translate(k).unwrap_or_default();
     if t.state.is("assembled") {
-        if speed.abs() > FASTEST {
+        if speed.abs() > crate::cfg::SIM_MAX_SWIVEL_BEARING_SPEED.wide() {
             tip.spans(0, vec![(tr("simulated.swivel_bearing.too_fast"), crate::api::goggles::GOLD)]);
             tip.wrapped(host, &tr("simulated.swivel_bearing.too_fast_error"));
         }

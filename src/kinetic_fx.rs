@@ -113,14 +113,15 @@ pub(crate) fn server_tick(
     for p in due {
         let (Some(n), Some(&speed)) = (nodes.get(&p), speeds.get(&p)) else { continue };
         let rate = level_of(speed) * if speed < 0.0 { -1 } else { 1 };
-        if rate == 0 || on_body.contains_key(&p) {
+        if rate == 0 {
             continue;
         }
+        let seek = if on_body.contains_key(&p) { SEEK } else { 0 };
         let o = ParticleOptions::simple(keys.spark.clone());
         for _ in 0..20 {
             // The provider reads the velocity as axis, speed and size.
-            let what = [n.axis as f64, f64::from(rate), radii(&n.kind) as f64];
-            let _ = level.send_particles(host, &o, None, (p.as_dvec3() + 0.5).to_array(), what, 1.0, 0);
+            let what = [n.axis as f64, f64::from(rate), f64::from(radii(&n.kind) as i32 + seek)];
+            let _ = level.send_particles(host, &o, None, crate::plot::seen_center(p).to_array(), what, 1.0, 0);
         }
     }
 }
@@ -146,11 +147,8 @@ pub(crate) fn stressed(cells: impl Iterator<Item = (IVec3, bool)>) {
 /// Augers looked at through goggles: ticks until the next rings, seen this tick, axis, speed.
 static FLOWS: Mutex<Vec<(IVec3, i32, bool, usize, f64)>> = Mutex::new(Vec::new());
 
-/// `AugerShaftBlockEntity.observed`. Blocks on a moving body are left out.
+/// `AugerShaftBlockEntity.observed`.
 pub(crate) fn flow(pos: IVec3, axis: usize, speed: f64) {
-    if kinetics::client_key(pos).0 != 0 {
-        return;
-    }
     let mut g = FLOWS.lock().unwrap_or_else(|e| e.into_inner());
     match g.iter_mut().find(|f| f.0 == pos) {
         Some(f) => (f.2, f.3, f.4) = (true, axis, speed),
@@ -181,9 +179,11 @@ fn flows(host: &mut dyn ClientHost) {
             continue;
         }
         let o = ParticleOptions::simple(keys.spark.clone());
+        let ride = ride(p);
+        let at = crate::api::bodies::shown((p.as_dvec3() + 0.5).to_array());
         for ring in 0..3 {
             for _ in 0..20 {
-                host.add_particle(&o, (p.as_dvec3() + 0.5).to_array(), [(axis + FLOW) as f64, f64::from(rate), f64::from(ring * RING)]);
+                host.add_particle(&o, at, [(axis + FLOW) as f64, f64::from(rate), f64::from(ring * RING + ride * RIDE)]);
             }
         }
     }
@@ -192,6 +192,28 @@ fn flows(host: &mut dyn ClientHost) {
 /// Added to the axis of a spark that travels along it, and the step of the ring number.
 const FLOW: usize = 3;
 const RING: i32 = 10;
+/// Step of the number of the block on a moving body that a spark goes along with; 0 is none.
+const RIDE: i32 = 100;
+const RIDES: usize = 64;
+/// Added by the server: the block is on a moving body, the client finds out which one.
+const SEEK: i32 = 100_000;
+static RIDING: Mutex<(usize, [IVec3; RIDES])> = Mutex::new((0, [IVec3::ZERO; RIDES]));
+
+/// A number for a block on a moving body, 0 for one of the world. Sparks live two seconds, so the
+/// numbers can go round.
+fn ride(pos: IVec3) -> i32 {
+    if kinetics::client_key(pos).0 == 0 {
+        return 0;
+    }
+    let mut g = RIDING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(n) = g.1.iter().position(|p| *p == pos) {
+        return n as i32 + 1;
+    }
+    let n = g.0 % RIDES;
+    g.1[n] = pos;
+    g.0 = n + 1;
+    n as i32 + 1
+}
 
 pub(crate) fn client_clear() {
     FLOWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -219,7 +241,7 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
     let Some(keys) = KEYS.get() else { return };
     let Some(eye) = host.local_player().and_then(|p| p.entity().position(&*host)).map(DVec3::from_array) else { return };
     for (p, over) in due {
-        let at = p.as_dvec3() + 0.5;
+        let at = DVec3::from_array(crate::api::bodies::shown((p.as_dvec3() + 0.5).to_array()));
         // The game itself drops particles farther than 32 blocks.
         if eye.distance_squared(at) > 1024.0 {
             continue;
@@ -249,6 +271,10 @@ fn orbit(axis: usize, speed: f64, age: i32, lifetime: i32, radii: (f64, f64)) ->
 
 impl ParticleProvider for Spark {
     fn tick(&self, p: &mut ModParticle) {
+        if p.velocity[2] >= f64::from(SEEK) {
+            let cell = kinetics::client_nearest(DVec3::from_array(p.position));
+            p.velocity[2] += f64::from(cell.map_or(0, ride) * RIDE - SEEK);
+        }
         let [axis, speed, size] = p.velocity;
         let (code, flows) = (size.max(0.0) as usize, axis >= FLOW as f64);
         let axis = if flows { axis - FLOW as f64 } else { axis };
@@ -270,11 +296,16 @@ impl ParticleProvider for Spark {
         let mut off = orbit(axis as usize, speed, p.age, p.lifetime, *radii);
         if flows {
             // `AugerIndicatorParticle`: a third of a turn between the rings, from one end to the other.
-            off = crate::factory::rotate(off, (code / RING as usize) as f64 * 120.0, axis as usize);
+            off = crate::factory::rotate(off, (code / RING as usize % 10) as f64 * 120.0, axis as usize);
             off += kinetics::unit(axis as usize).as_dvec3() * speed.signum() * (f64::from(p.age) / f64::from(p.lifetime) - 0.5);
         }
-        let at = DVec3::new(p.state[0], p.state[1], p.state[2]) + off;
-        p.position = at.to_array();
+        p.position = match (code / RIDE as usize).checked_sub(1) {
+            Some(n) => {
+                let cell = RIDING.lock().unwrap_or_else(|e| e.into_inner()).1[n % RIDES];
+                crate::api::bodies::shown_on(cell, (cell.as_dvec3() + 0.5 + off).to_array(), 1.0)
+            }
+            None => (DVec3::new(p.state[0], p.state[1], p.state[2]) + off).to_array(),
+        };
         if p.age <= 1 {
             p.previous = p.position;
         }

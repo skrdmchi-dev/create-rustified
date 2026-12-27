@@ -57,10 +57,12 @@ mod jei;
 pub mod kinetics;
 mod worldshaper;
 mod worldshaper_ui;
+mod zapper;
 mod symmetry;
 mod symmetry_ui;
 mod toolbox;
 mod toolbelt;
+mod weights;
 
 /// Identify a radial slot from the live native Controls mappings; first match wins.
 #[doc(hidden)]
@@ -92,6 +94,7 @@ mod schematic_preview;
 mod clipboard;
 mod clipboard_ui;
 mod cardboard;
+mod addons;
 mod advancements;
 pub mod manual_application;
 mod super_glue;
@@ -220,6 +223,7 @@ mod controller;
 mod lectern;
 pub mod api;
 mod balloon;
+mod gusts;
 mod hotair;
 mod aerosound;
 mod bigcannon;
@@ -549,7 +553,7 @@ fn material_for(id: &str) -> Material {
     // Хрупкие блоки Sable (`sable:fragile`): от сильного удара ломаются.
     let fragile = has("leaves") || path == "bamboo" || path == "melon" || path == "pumpkin" || path == "carved_pumpkin" || path == "jack_o_lantern"
         || path == "cactus" || path == "ice" || path == "frosted_ice" || path == "lily_pad";
-    Material { mass, friction, restitution, volume, fragile }
+    Material { mass, friction, restitution, volume, fragile, brittle: false }
 }
 
 fn is_air(id: &str) -> bool {
@@ -954,7 +958,7 @@ impl State {
                     BlockSpec {
                         local: *p - min,
                         boxes: boxes.clone(),
-                        material: material_for(&block_id(&*host, *state)),
+                        material: weights::of(&*host, *state),
                     }
                 })
                 .collect();
@@ -1114,7 +1118,7 @@ fn reload_section(host: &dyn Host, level: LevelRef, world: &mut LevelWorld, key:
             continue;
         }
         let Some(state) = level.block_state(host, cell.to_array()) else { continue };
-        let m = material_for(&block_id(host, state));
+        let m = weights::of(host, state);
         if m.friction != 1.0 || m.restitution != 0.0 {
             props.insert(cell, (m.friction, m.restitution));
         }
@@ -1474,6 +1478,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     // где тела.
     prof("tw: mobs", tp);
     tp = std::time::Instant::now();
+    plotsrv::separate(host, dim, level, world);
     plotsrv::run_jobs(host, dim, level, world);
     prof("tw: plot tasks", tp);
     tp = std::time::Instant::now();
@@ -1733,6 +1738,11 @@ fn handle_impacts(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mu
         }
         if block == "minecraft:tnt" && i.speed >= TNT_SPEED {
             acts.push((i.body, cell, center, state, Act::Ignite));
+            continue;
+        }
+        // Leaves of a felled tree break at any touch.
+        if i.body.and_then(|id| world.scene.body(id)?.specs.get(&cell)).is_some_and(|s| s.material.brittle) {
+            acts.push((i.body, cell, center, state, Act::Break));
             continue;
         }
         // Листву, посаженную игроком, Sable не ломает.
@@ -2193,11 +2203,10 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
                 let _ = o.display.entity().discard(host); // дубль
                 continue;
             }
-            let id = block_id(&*host, o.state);
             specs.push(BlockSpec {
                 local,
                 boxes: o.boxes.unwrap_or_else(|| vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]),
-                material: material_for(&id),
+                material: weights::of(&*host, o.state),
             });
             // Тело рисует клиент сам: display (в том числе видимые из старых сохранений) скрыть.
             let _ = o.display.set_view_range(host, 0.0);
@@ -2306,8 +2315,7 @@ impl State {
             }
         }
         let mut specs: Vec<BlockSpec> = body.specs.values().cloned().collect();
-        let name = block_id(&*host, state);
-        specs.push(BlockSpec { local: new, boxes: boxes.clone(), material: material_for(&name) });
+        specs.push(BlockSpec { local: new, boxes: boxes.clone(), material: weights::of(&*host, state) });
         world.scene.set_blocks(id, &specs);
         let tick = world.tick;
         let uid = if on_train {
@@ -2315,7 +2323,7 @@ impl State {
             // Spawning a separate persistent display gives them two owners.
             0
         } else {
-            let sstr = host.block_state_string(state).unwrap_or(name);
+            let sstr = host.block_state_string(state).unwrap_or_else(|| block_id(&*host, state));
             let (anchor, plot) = world.subs.get(&id).map_or((pose.com_local, None), |s| (s.anchor, s.plot));
             summon_visual_at(host, dim, &pose, anchor, new, slide.unwrap_or(DVec3::ZERO), &sstr, uid, &boxes, plot);
             world.pending.insert(uid, (id, tick));
@@ -2349,11 +2357,13 @@ impl State {
             let _ = d.set_block_state(host, state);
         }
         let Some(body) = world.scene.body(id) else { return };
-        if body.specs.get(&local).is_some_and(|s| s.boxes != boxes) {
+        let mut material = weights::of(&*host, state);
+        material.brittle = material.fragile && body.specs.get(&local).is_some_and(|s| s.material.brittle);
+        if body.specs.get(&local).is_some_and(|s| s.boxes != boxes || s.material != material) {
             let mut specs: Vec<BlockSpec> = body.specs.values().cloned().collect();
             if let Some(s) = specs.iter_mut().find(|s| s.local == local) {
                 s.boxes = boxes;
-                s.material = material_for(&block_id(&*host, state));
+                s.material = material;
             }
             world.scene.set_blocks(id, &specs);
             sub.rev = next_rev();
@@ -2797,6 +2807,16 @@ fn register_payloads(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = simulated::endsea::TO_CLIENT.set(seas);
+    let rules = view.play_to_client_typed::<weights::Rules>(PayloadId("physblock:block_weights".into()), |t, _| {
+        weights::heard(t);
+        Ok(())
+    });
+    let _ = weights::TO_CLIENT.set(rules);
+    let blown = view.play_to_client_typed::<gusts::Blown>(PayloadId("physblock:gust".into()), |t, _| {
+        gusts::heard(t);
+        Ok(())
+    });
+    let _ = gusts::TO_CLIENT.set(blown);
 
     let leff = view.play_to_client_typed::<stocklink::LinkEffect>(PayloadId("physblock:link_effect".into()), |msg, _| {
         stocklink::on_effect(msg);
@@ -2838,6 +2858,11 @@ fn register_payloads(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = potato::SHOT_TO_CLIENT.set(shot);
+    let beam = view.play_to_client_typed::<zapper::BeamMsg>(PayloadId("physblock:zapper_beam".into()), |msg, _| {
+        zapper::on_beam(msg);
+        Ok(())
+    });
+    let _ = zapper::TO_CLIENT.set(beam);
     let hit = view.play_to_client_typed::<potato::HitMsg>(PayloadId("physblock:potato_hit".into()), |msg, _| {
         potato::on_hit(msg);
         Ok(())
@@ -3637,6 +3662,14 @@ impl Hooks for Mod {
         burner::fuel_data_types(event);
     }
 
+    fn register_load_conditions(&self, _ctx: &mod_api::RegistrationContext, event: &mut mod_api::RegisterLoadConditionsEvent<'_>) {
+        addons::register_load_conditions(event);
+    }
+
+    fn edit_creative_mode_tab_contents(&self, host: &dyn mod_api::Host, event: &mut mod_api::EditCreativeModeTabContentsEvent<'_>) {
+        addons::edit_creative_tab(host, event);
+    }
+
     fn register_configs(&self, _host: HostSide, event: &mut mod_api::RegisterConfigsEvent<'_>) {
         cfg::register_configs(event);
     }
@@ -3735,7 +3768,7 @@ impl Hooks for Mod {
         if ponder::replaces_player_view(host) {
             return Flow::Cancel;
         }
-        if potato::render_hand(host, event) == Flow::Cancel {
+        if potato::render_hand(host, event) == Flow::Cancel || zapper::render_hand(host, event) == Flow::Cancel {
             return Flow::Cancel;
         }
         if simulated::staff::render_hand(host, event) == Flow::Cancel || simulated::plunger::render_hand(host, event) == Flow::Cancel {
@@ -3795,6 +3828,8 @@ impl Hooks for Mod {
         materials::experience::client_tick(host);
         railway::portal::client_tick(host);
         potato::client_tick(host);
+        zapper::client_tick(host);
+        simulated::staff::scroll_keys(&*host);
         client_mining(host);
         update_aim(host);
         createui::tick(host, client::aimed());
@@ -3845,6 +3880,7 @@ impl Hooks for Mod {
         railway::train::controls::client_tick(host);
         railway::train::hud::tick(host);
         railway::train::horn::tick(&*host);
+        railway::train::noise::tick(&*host);
         railway::train::visual::tick(&*host);
         railway::train::visual::portal_particles(host);
         controller::tick(host);
@@ -3922,10 +3958,12 @@ impl Hooks for Mod {
         railway::train::visual::render(host,&mut *e.draw,e.view.camera,e.view.partial_tick);
 
         worldshaper::draw_preview(e.draw);
+        zapper::draw_world(&mut *e.draw, e.view.camera, e.view.partial_tick);
         symmetry::draw_world(host, &mut *e.draw, e.view.game_time, e.view.partial_tick);
         schematic_ui::preview(e.draw);
         simulated::draw_world(host, &mut *e.draw, e.view.partial_tick);
         hotair::draw_world(&mut *e.draw, e.view.partial_tick);
+        gusts::draw_world(host, &mut *e.draw, e.view.partial_tick);
         potato::frame(host);
     }
 
@@ -4197,7 +4235,7 @@ impl Hooks for Mod {
     }
 
     fn get_arm_pose(&self, _host: &dyn ClientHost, e: &mut mod_api::GetArmPoseEvent<'_>) -> Option<mod_api::ArmPose> {
-        if let Some(p) = potato::arm_pose(_host, e) {
+        if let Some(p) = potato::arm_pose(_host, e).or_else(|| zapper::arm_pose(_host, e)) {
             return Some(p);
         }
         if let Some(p) = simulated::plunger::arm_pose(_host, e) {
@@ -4286,7 +4324,7 @@ impl Hooks for Mod {
     }
 
     fn server_tick(&self,host:&mut dyn ServerHost,e:&mut mod_api::ServerTickEvent<'_>){
-       if matches!(e.phase,mod_api::ServerTickPhase::ServerTickStart{..}) { cfg::server_tick(host); stocklink::advance(); factory::advance(); }
+       if matches!(e.phase,mod_api::ServerTickPhase::ServerTickStart{..}) { cfg::server_tick(host); addons::crafts::server_tick(host); stocklink::advance(); factory::advance(); }
        railway::train::journal::server_tick(host,e.phase,e.context.tick.get());
     }
 
@@ -4352,6 +4390,7 @@ impl Hooks for Mod {
         suggest::clear();
 
         railway::train::horn::clear(&*_host);
+        railway::train::noise::clear();
         railway::train::visual::clear();
         railway::preview::clear();
         railway::device_hint::clear();
@@ -4391,6 +4430,7 @@ impl Hooks for Mod {
         stockticker::client_clear();
         pkgentity::client_clear();
         potato::client_clear();
+        zapper::clear();
         backtank::clear_client();
         diving::clear_client();
         cardboard::clear();
@@ -4453,6 +4493,7 @@ impl Hooks for Mod {
         stockticker::client_clear();
         pkgentity::client_clear();
         potato::client_clear();
+        zapper::clear();
         backtank::clear_client();
         diving::clear_client();
         cardboard::clear();
@@ -4485,6 +4526,7 @@ impl Hooks for Mod {
 
     fn datapack_sync(&self, _host: &mut dyn ServerHost, event: &mut mod_api::DatapackSyncEvent<'_>) {
         simulated::endsea::load(_host);
+        weights::load(_host);
         materials::assembly::invalidate(false);
         event.recipe_types.push(materials::SEQUENCED_ASSEMBLY.into());
         // Both sides match the authoritative right-click recipe for casings,
@@ -4733,6 +4775,17 @@ impl Hooks for Mod {
         remember_broken(&*host, event.pos);
         extendo::block_broken(host);
         symmetry::broken(host, event);
+        addons::falling_trees::block_broken(host, event);
+        Flow::Continue
+    }
+
+    fn living_destroy_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::LivingDestroyBlockEvent<'_>) -> Flow {
+        addons::falling_trees::mob_broke(host, event);
+        Flow::Continue
+    }
+
+    fn neighbor_notify(&self, _host: &dyn mod_api::LevelHost, event: &mut mod_api::NeighborNotifyEvent) -> Flow {
+        addons::falling_trees::updated(event.dimension, event.pos);
         Flow::Continue
     }
 
@@ -4778,6 +4831,7 @@ impl Hooks for Mod {
             *q = rest.into_iter().filter(|(p, _)| p.level(&*host).is_some()).collect();
             mine
         };
+        weights::ready(host);
         PROF.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let t0 = std::time::Instant::now();
         for (p, msg) in &actions {
@@ -4805,6 +4859,7 @@ impl Hooks for Mod {
         stockticker::server_tick(host, event.level);
         // Физические сборщики: собрать или разобрать.
         assembler::run(host, &mut st);
+        addons::falling_trees::tick(host, &mut st, event.level);
         prof("create ui/assembly", t);
         let t = std::time::Instant::now();
         // Блоки участков, изменившиеся с прошлого тика (редстоун, поршни, печи), — на тела.
@@ -5091,6 +5146,7 @@ impl Hooks for Mod {
 
     fn explosion_detonate(&self, host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
         event.blocks.retain(|p|!railway::train::journal::guarded(event.dimension,IVec3::from_array(*p)));
+        addons::falling_trees::blast(&*host, event.dimension, &event.blocks, event.center);
 
         let mut st = state();
         let real_radius = {
@@ -5281,8 +5337,9 @@ impl Hooks for Mod {
                 for (d, w) in &st.worlds {
                     let awake = w.scene.body_ids().into_iter().filter(|i| !w.scene.is_sleeping(*i)).count();
                     let blocks: usize = w.subs.values().map(|s| s.visuals.len()).sum();
+                    let mass: f64 = w.scene.body_ids().into_iter().map(|i| w.scene.mass(i) / physics::SABLE_MASS).sum::<f64>() + 0.0;
                     s.push_str(&format!(
-                        "\n{d}: {} structures ({awake} moving), {blocks} blocks, {} world sections",
+                        "\n{d}: {} structures ({awake} moving), {blocks} blocks, mass {mass:.2}, {} world sections",
                         w.scene.body_count(),
                         w.scene.section_count()
                     ));
@@ -5335,7 +5392,7 @@ impl Hooks for Mod {
         detector::clear_server();
         requester::clear();
         materials::assembly::invalidate(false);
-        processing::clear_server();
+        processing::clear_server(); addons::crafts::clear_server();
         crushing::clear_server();
         ejector::clear_server();
         burner::clear_server();
@@ -5350,6 +5407,8 @@ impl Hooks for Mod {
         spring::clear_server();
         docking::clear_server();
         merging_glue::clear_server();
+        weights::clear_server();
+        addons::falling_trees::clear_server();
         auger::clear_server();
         borehead::clear_server();
         steering::clear();

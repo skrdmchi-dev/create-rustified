@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::api::filters::{self, Slot};
-use crate::api::values::Amount;
+use crate::api::values::{self, Amount};
 
 pub(super) const COLOR: &str = "LaserColor";
 pub(super) const RAINBOW: &str = "Rainbow";
@@ -10,7 +10,6 @@ pub(super) const POWER: &str = "BestPower";
 const CURRENT: &str = "CurrentPower";
 const COOLDOWN: &str = "UpdateCooldown";
 /// `laserPointerRange`.
-const RANGE: i32 = 100;
 /// `SimColors.MEDIA_OURPLE`.
 pub(super) const PURPLE: i32 = 0xBC76FF;
 const LENS_TAG: &str = "simulated:laser_point_lens";
@@ -28,7 +27,7 @@ fn power(s: &State<'_>, best: i32) -> i32 {
 }
 
 fn length(data: &Compound) -> f64 {
-    f64::from(int(data, VALUE, RANGE).clamp(1, RANGE))
+    f64::from(int(data, VALUE, i32::MAX).clamp(1, crate::cfg::SIM_LASER_POINTER_RANGE.get().max(1)))
 }
 
 /// What a click with this item sets: a colour, and whether the beam is a rainbow now.
@@ -260,9 +259,9 @@ pub(super) fn register() {
         above: None,
         format: "%s",
         min: 1,
-        max: RANGE,
+        max: values::Limit::Set(crate::cfg::SIM_LASER_POINTER_RANGE),
         step: 1,
-        default: RANGE,
+        default: i32::MAX,
         clipboard: "Settings",
         slot: |s, face, _| {
             let f = IVec3::from_array(face);

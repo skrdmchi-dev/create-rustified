@@ -96,6 +96,10 @@ impl Float {
     pub fn get(self) -> f32 {
         f32::from_bits(VALUES[self.0].load(Relaxed))
     }
+    /// `getF()` where the sums are in doubles.
+    pub fn wide(self) -> f64 {
+        f64::from(self.get())
+    }
 }
 impl Enum {
     pub fn get(self) -> &'static str {
@@ -158,12 +162,24 @@ impl Stress {
     }
 }
 
+/// The setting of a block of Simulated, Aeronautics or Offroad, by its full id.
+pub(crate) fn addon_stress(part: &str, id: &str) -> Option<Stress> {
+    let (space, block) = id.split_once(':')?;
+    let i = stress_at(part, block)?;
+    (SPECS[i].path[0] == space).then_some(Stress(i))
+}
+
 /// Нагрузка (`impact`) или мощность (`capacity`) блока Create по имени.
 pub(crate) fn stress(part: &str, block: &str) -> Option<f64> {
     stress_at(part, block).map(|i| Stress(i).get())
 }
 
 // ───────────────────────── значения ─────────────────────────
+
+/// The switch of one of the other mods in this one (`addons.<id>`).
+pub(crate) fn addon_switch(id: &str) -> Option<Bool> {
+    SPECS.iter().position(|s| s.kind == Kind::Common && matches!(s.path, ["addons", name] if *name == id)).map(Bool)
+}
 
 fn default(ty: &Type) -> u32 {
     match *ty {
@@ -230,7 +246,10 @@ fn write(kind: Kind, value: impl Fn(usize) -> u32) -> String {
                 Type::Enum(_, all) => out += &format!("{tab}\t#Allowed Values: {}\n", all.join(", ")),
                 _ => {}
             }
-            out += &format!("{tab}\t{} = {}\n", s.path[s.path.len() - 1], show(&s.ty, value(i)));
+            let key = s.path[s.path.len() - 1];
+            // As TOML wants it, names with a space stand in quotes.
+            let key = if key.contains(' ') { format!("\"{key}\"") } else { key.to_owned() };
+            out += &format!("{tab}\t{key} = {}\n", show(&s.ty, value(i)));
         }
     }
     out
@@ -588,8 +607,9 @@ mod tests {
             let e = doc::parse(&t, Format::Toml);
             let all: Vec<_> = SPECS.iter().filter(|s| s.kind == kind).collect();
             assert_eq!(e.len(), all.len());
-            for (e, s) in e.iter().zip(all) {
-                assert_eq!(e.path, s.path);
+            for s in all {
+                // The file lists them by group, the table by age.
+                let e = e.iter().find(|e| e.path == s.path).unwrap_or_else(|| panic!("{:?} is missing", s.path));
                 assert_eq!(e.default.as_ref(), Some(&e.value), "{:?}", s.path);
                 assert_eq!(bits(&s.ty, &e.value), Some(default(&s.ty)));
                 assert_eq!(e.comment, s.comment);

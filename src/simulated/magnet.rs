@@ -8,13 +8,10 @@ pub(super) const STRENGTH: &str = "SignalStrength";
 const FIELD: &str = "simulated:magnet_field";
 
 /// `SimPhysics`: strength, linear and angular acceleration limits.
-const POWER: f64 = 1000.0;
-const MAX_LINEAR: f64 = 500.0;
-const MAX_ANGULAR: f64 = 50.0;
 
 /// The moment of a magnet facing `facing`, in its own axes.
 fn moment(facing: Direction, signal: i32) -> DVec3 {
-    vec(facing).as_dvec3() * (f64::from(signal) / 15.0 * POWER.sqrt())
+    vec(facing).as_dvec3() * (f64::from(signal) / 15.0 * crate::cfg::SIM_REDSTONE_MAGNET_STRENGTH.wide().sqrt())
 }
 
 // ───────────────────────── server ─────────────────────────
@@ -100,7 +97,7 @@ pub(super) fn bodies_tick(b: &mut Bodies<'_>) {
             let mass: f64 = [one, two].iter().filter_map(|m| Some(b.inverse_mass(m.body?, m.at.to_array(), force.to_array()))).sum();
             let inertia: f64 = [one, two].iter().filter_map(|m| Some(b.inverse_inertia(m.body?, twist.to_array()))).sum();
             let limit = |v: f64, max: f64| if v > max { max / v } else { 1.0 };
-            let k = limit(force.length() * mass, MAX_LINEAR).min(limit(twist.length() * inertia, MAX_ANGULAR)) * bodies::TICK;
+            let k = limit(force.length() * mass, crate::cfg::SIM_REDSTONE_MAGNET_LINEAR_ACCELERATION_CLAMPING.wide()).min(limit(twist.length() * inertia, crate::cfg::SIM_REDSTONE_MAGNET_ANGULAR_ACCELERATION_CLAMPING.wide())) * bodies::TICK;
             if !k.is_finite() {
                 continue;
             }

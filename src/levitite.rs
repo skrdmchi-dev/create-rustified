@@ -222,7 +222,7 @@ fn harden(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, kind: Kind) {
     for d in SIDES {
         let p = pos + d;
         let mould = tagged(&*host, &state_at(&*host, level, p), "aeronautics:levitite_breakable");
-        if mould && !SIDES.iter().any(|e| is_blend(&*host, level, p + *e)) {
+        if mould && crate::cfg::AERO_BREAK_BLOCKS_ON_CRYSTALLIZE.get() && !SIDES.iter().any(|e| is_blend(&*host, level, p + *e)) {
             let _ = level.destroy_block(host, p.to_array(), true, None, false);
         }
     }

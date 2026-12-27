@@ -50,7 +50,7 @@ pub(crate) fn be_tick(dim: &str, pos: IVec3, nbt: &mut Compound) -> bool {
 
 /// Скорость воздуха вдоль `facing`, м/с.
 fn airflow(n: &Node, rpm: f64) -> f64 {
-    kinetics::PROPELLER_AIRFLOW * rpm * n.dir as f64 * if n.reversed { -1.0 } else { 1.0 }
+    kinetics::propeller_airflow(matches!(n.kind, Kind::Propeller { andesite: true })) * rpm * n.dir as f64 * if n.reversed { -1.0 } else { 1.0 }
 }
 
 fn wind<'a>(n: &Node, pos: IVec3, rpm: f64, layers: &'a [airflow::Layer]) -> Flow<'a> {
@@ -167,6 +167,6 @@ mod tests {
         }
         assert_eq!(v, 100.0);
         let n = kinetics::parse("aeronautics:andesite_propeller[facing=down,reversed=false]").unwrap();
-        assert_eq!(airflow(&n, 100.0), -10.0);
+        assert!((airflow(&n, 100.0) + 10.0).abs() < 1e-4);
     }
 }

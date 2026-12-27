@@ -65,32 +65,48 @@ fn of(fluid: &FluidKind) -> Option<ParticleOptions> {
 
 // ───────────────────────── spout ─────────────────────────
 
-/// Spouts that pour: ticks since the start and the fluid.
-static SPOUTS: Mutex<Option<HashMap<IVec3, (i32, FluidKind)>>> = Mutex::new(None);
+/// A spout in sight: ticks since it began to pour, the last fluid in it, fillings it finished.
+struct Spout {
+    age: i32,
+    fluid: Option<FluidKind>,
+    splash: i32,
+}
 
-/// `SpoutBlockEntity.tick` on the client. `timer` is what the server showed last.
-pub(crate) fn spout(host: &mut dyn ClientHost, pos: IVec3, timer: i32, fluid: Option<FluidKind>) {
-    let mut g = SPOUTS.lock().unwrap_or_else(|e| e.into_inner());
-    let all = g.get_or_insert_with(HashMap::new);
-    if timer >= 5 {
-        let Some(fluid) = fluid else { return };
-        let e = all.entry(pos).or_insert((0, fluid.clone()));
-        e.0 += 1;
-        e.1 = fluid;
-        let (age, fluid) = e.clone();
-        drop(g);
-        // `processingTicks >= 8` of 20.
-        if age <= 12 && let Some(o) = of(&fluid) {
-            host.add_particle(&o, (pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5)).to_array(), [0.0, -0.1, 0.0]);
+impl Spout {
+    /// One tick with what the server showed last: whether it drips, whether it splashes.
+    fn step(&mut self, timer: i32, splash: i32, fluid: Option<FluidKind>) -> (bool, bool) {
+        self.age = if timer >= 5 { self.age + 1 } else { 0 };
+        // The filling may have taken the last of it (`getRenderedFluid`).
+        if fluid.is_some() {
+            self.fluid = fluid;
         }
+        let done = splash == self.splash.wrapping_add(1);
+        self.splash = splash;
+        // `processingTicks >= 8` of 20.
+        ((1..=12).contains(&self.age), done)
+    }
+}
+static SPOUTS: Mutex<Option<HashMap<IVec3, Spout>>> = Mutex::new(None);
+
+/// `SpoutBlockEntity.tick` on the client. `timer` and `splash` are what the server showed last.
+pub(crate) fn spout(host: &mut dyn ClientHost, pos: IVec3, timer: i32, splash: i32, fluid: Option<FluidKind>) {
+    let (drips, splashes, fluid) = {
+        let mut g = SPOUTS.lock().unwrap_or_else(|e| e.into_inner());
+        let s = g.get_or_insert_with(HashMap::new).entry(pos).or_insert(Spout { age: 0, fluid: None, splash });
+        let (drips, splashes) = s.step(timer, splash, fluid);
+        (drips, splashes, s.fluid.clone())
+    };
+    if !drips && !splashes {
         return;
     }
-    let Some((_, fluid)) = all.remove(&pos) else { return };
-    drop(g);
-    // `spawnSplash`; -1 is a filling that was called off.
-    if timer < 0 {
+    let Some(fluid) = fluid else { return };
+    if drips && let Some(o) = of(&fluid) {
+        host.add_particle(&o, (pos.as_dvec3() + DVec3::new(0.5, 0.0, 0.5)).to_array(), [0.0, -0.1, 0.0]);
+    }
+    if !splashes {
         return;
     }
+    // `spawnSplash`.
     let Some(o) = of(&fluid) else { return };
     let at = pos.as_dvec3() + DVec3::new(0.5, 0.5 - 2.0 + 5.0 / 16.0, 0.5);
     for _ in 0..20 {
@@ -404,6 +420,22 @@ mod tests {
 
     fn patch(target: Option<(f64, f64)>) -> Patch {
         Patch { sprite: String::new(), tint: 0, target, x: 0.3, z: 0.7, y: 0.5, lift: 0.0, age: 0, uv: (0.0, 0.0) }
+    }
+
+    #[test]
+    fn a_spout_splashes_once_for_every_filling_and_not_for_one_called_off() {
+        let water = || Some(FluidKind::plain("minecraft:water"));
+        let mut s = Spout { age: 0, fluid: None, splash: 3 };
+        let drips = (0..16).filter(|_| s.step(20, 3, water()).0).count();
+        assert_eq!(drips, 12);
+        // The item changed at once, so the timer is already reset; the tank is empty.
+        assert_eq!(s.step(-1, 4, None), (false, true));
+        assert!(s.fluid.is_some());
+        assert_eq!(s.step(-1, 4, None), (false, false));
+        s.step(20, 4, water());
+        assert_eq!(s.step(-1, 4, water()), (false, false));
+        // Loaded anew by the server.
+        assert_eq!(s.step(-1, 0, water()), (false, false));
     }
 
     #[test]

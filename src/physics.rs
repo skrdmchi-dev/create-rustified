@@ -33,13 +33,15 @@ pub struct Material {
     /// Хрупкий (листва, лёд, тыква…, как `sable:fragile`): от удара быстрее
     /// `FRAGILE_SPEED` ломается, а тело проходит сквозь него, не теряя скорости.
     pub fragile: bool,
+    /// Leaves of a felled tree: they hold nothing up and break at any touch, however slow.
+    pub brittle: bool,
 }
 
 impl Material {
-    pub const DEFAULT: Material = Material { mass: 1.0, friction: 1.0, restitution: 0.0, volume: 1.0, fragile: false };
+    pub const DEFAULT: Material = Material { mass: 1.0, friction: 1.0, restitution: 0.0, volume: 1.0, fragile: false, brittle: false };
 
-    fn key(&self) -> (u64, u64, u64, u64, bool) {
-        (self.mass.to_bits(), self.friction.to_bits(), self.restitution.to_bits(), self.volume.to_bits(), self.fragile)
+    fn key(&self) -> (u64, u64, u64, u64, bool, bool) {
+        (self.mass.to_bits(), self.friction.to_bits(), self.restitution.to_bits(), self.volume.to_bits(), self.fragile, self.brittle)
     }
 
     /// Плотность коллайдера блока с формой объёмом `box_volume`: масса блока — его масса Sable.
@@ -52,6 +54,10 @@ impl Material {
 pub const FRAGILE_SPEED: f64 = 4.0;
 /// Бит `user_data` коллайдера тела: его блоки хрупкие.
 const FRAGILE_BIT: u128 = 1 << 64;
+/// The same for blocks that break at any touch.
+const BRITTLE_BIT: u128 = 1 << 65;
+/// Nearer than this counts as touching (blocks).
+const TOUCH: f64 = 0.02;
 
 /// Удар в блок: чей блок (тело или мир), точка внутри этого блока (мир) и скорость сближения
 /// по нормали контакта до решения (м/с).
@@ -103,6 +109,21 @@ impl PhysicsHooks for ImpactHooks {
             if (u1 == 0 || u2 == 0) && seam(n, m.manifold.points.iter().map(|c| pos1 * c.local_p1)) {
                 m.solver_contacts.clear();
             }
+            return;
+        }
+        let (soft1, soft2) = (u1 & BRITTLE_BIT != 0, u2 & BRITTLE_BIT != 0);
+        if soft1 || soft2 {
+            let mut out = self.impacts.lock().unwrap_or_else(|e| e.into_inner());
+            for c in m.manifold.points.iter().filter(|c| c.dist <= TOUCH) {
+                if let Some(id) = soft1.then_some(u1 as u64) {
+                    out.push(Impact { body: Some(id), point: pos1 * c.local_p1 - n * 0.02, speed: 0.0 });
+                }
+                if let Some(id) = soft2.then_some(u2 as u64) {
+                    out.push(Impact { body: Some(id), point: pos2 * c.local_p2 + n * 0.02, speed: 0.0 });
+                }
+            }
+            drop(out);
+            m.solver_contacts.clear();
             return;
         }
         let Some(pt) = m.manifold.points.iter().min_by(|a, b| a.dist.partial_cmp(&b.dist).unwrap_or(std::cmp::Ordering::Equal)) else { return };
@@ -214,7 +235,7 @@ pub(crate) fn contact_friction(mult: f64) -> f64 {
 }
 
 fn body_user_data(id: u64, m: Material) -> u128 {
-    id as u128 | if m.fragile { FRAGILE_BIT } else { 0 }
+    id as u128 | if m.fragile { FRAGILE_BIT } else { 0 } | if m.brittle { BRITTLE_BIT } else { 0 }
 }
 
 fn body_groups(carried: bool) -> InteractionGroups {
@@ -632,10 +653,20 @@ impl Scene {
         Some(id)
     }
 
+    /// Makes the cells for which `soft` holds break at any touch; pieces that come off keep it.
+    pub fn make_brittle(&mut self, id: u64, soft: impl Fn(IVec3) -> bool) {
+        let Some(body) = self.bodies.get(&id) else { return };
+        let mut specs: Vec<BlockSpec> = body.specs.values().cloned().collect();
+        for s in specs.iter_mut().filter(|s| soft(s.local)) {
+            s.material.brittle = true;
+        }
+        self.set_blocks(id, &specs);
+    }
+
     /// Коллайдеры тела по его блокам.
     fn attach_colliders(&mut self, handle: RigidBodyHandle, id: u64, blocks: &[BlockSpec]) {
         // Полные блоки — воксельные коллайдеры, по одному на материал.
-        let mut voxel_groups: HashMap<(u64, u64, u64, u64, bool), (Material, Vec<I64Vec3>)> = HashMap::new();
+        let mut voxel_groups: HashMap<(u64, u64, u64, u64, bool, bool), (Material, Vec<I64Vec3>)> = HashMap::new();
         for b in blocks.iter().filter(|b| b.is_full_cube()) {
             voxel_groups
                 .entry(b.material.key())
@@ -2696,6 +2727,26 @@ mod tests {
             low = low.min(scene.pose(id).unwrap().origin.y);
         }
         assert!(low < -0.3, "хрупкий блок не проломился: {low}");
+    }
+
+    /// Leaves of a felled tree are reported at a gentle touch and carry nothing; the trunk is stopped as always.
+    #[test]
+    fn brittle_blocks_break_at_a_touch() {
+        let mut scene = Scene::new();
+        let specs = [BlockSpec::full(IVec3::ZERO, Material::DEFAULT), BlockSpec::full(IVec3::NEG_Y, Material { fragile: true, ..Material::DEFAULT })];
+        let id = scene.add_body(&specs, DVec3::new(0.0, 1.05, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        run(&mut scene, 20);
+        assert!((scene.pose(id).unwrap().origin.y - 1.0).abs() < 0.1, "ordinary leaves carry");
+        scene.take_impacts();
+        scene.make_brittle(id, |c| c == IVec3::NEG_Y);
+        let mut hit = false;
+        for _ in 0..40 {
+            run(&mut scene, 1);
+            hit |= scene.take_impacts().iter().any(|i| i.body == Some(id) && scene.pose(id).unwrap().to_local(i.point).floor().as_ivec3() == IVec3::NEG_Y);
+        }
+        let y = scene.pose(id).unwrap().origin.y;
+        assert!(hit, "touch not reported");
+        assert!(y.abs() < 0.1, "the trunk lies on the ground: {y}");
     }
 
     /// Плоский парус, лежащий горизонтально (нормаль вверх), падает медленнее голого блока:

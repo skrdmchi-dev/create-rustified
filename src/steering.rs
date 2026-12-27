@@ -43,7 +43,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         above: None,
         format: "%s°",
         min: 1,
-        max: 360,
+        max: crate::api::values::Limit::Fixed(360),
         step: 1,
         default: 180,
         clipboard: "Settings",
@@ -626,7 +626,7 @@ impl Hold for Grip {
         }
         let Some((max, real)) = held(|h| h.as_ref().filter(|h| !h.planks).map(|h| (h.max, -h.sign * h.angle))) else { return };
         const IMAGE: &str = "simulated:gui/steering_wheel";
-        let (x, y) = (((draw.size()[0] as i32) - WIDTH) / 2, 10);
+        let (x, y) = (((draw.size()[0] as i32) - WIDTH) / 2 + crate::cfg::SIM_STEERING_WHEEL_X_OFFSET.get(), 10 + crate::cfg::SIM_STEERING_WHEEL_Y_OFFSET.get());
         let dial = Dial::new(max, real);
         let mut blit = |x: i32, y: i32, [u, v, w, h]: [i32; 4]| {
             let [u, v, w, h] = [u, v, w, h].map(|v| v as f32);

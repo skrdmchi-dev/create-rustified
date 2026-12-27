@@ -20,7 +20,6 @@ const ID: &str = "aeronautics:mounted_potato_cannon";
 /// How much of one kind of ammo it holds.
 const ROOM: u32 = 16;
 /// `mountedPotatoCannonMagnitude`.
-const RECOIL: f64 = 0.2;
 const ITEM: &str = "PbItem";
 /// `[ItemRotationID, shots begun, ChargeTimer, how far the barrel is from what blocks it]`.
 const TOLD: &str = "PbCannon";
@@ -190,7 +189,7 @@ fn server_tick(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodie
                 motion = bodies.direction(b, motion.to_array()).map_or(motion, DVec3::from_array) + DVec3::from_array(bodies.velocity(b, at.to_array())) / 20.0;
             }
             crate::potato::launch(host, &dim, at, motion, &stack, 2.0);
-            c.recoil = f64::from(ammo.split) / 2.0 * RECOIL;
+            c.recoil = f64::from(ammo.split) / 2.0 * crate::cfg::AERO_MOUNTED_POTATO_CANNON_MAGNITUDE.wide();
             let pitch = ammo.sound_pitch + crate::fx::rand() as f32 * 0.2;
             crate::sounds::play(host, level, "create:fwoomp", at.to_array(), SoundSource::Blocks, 1.0, pitch);
             crate::simulated::awards::nearby(host, level, IVec3::from_array(*pos), "aeronautics:heavier_artillery", 10.0);

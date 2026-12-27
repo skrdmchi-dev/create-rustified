@@ -19,11 +19,13 @@ pub(crate) const BURNER: &str = "aeronautics:adjustable_burner";
 pub(crate) const VENT: &str = "aeronautics:steam_vent";
 
 /// `AeroBlockConfigs`: how far up an emitter looks and how much it can give, m³.
-const RANGE: f64 = 80.0;
-const BURNER_MAX: i32 = 500;
-const VENT_MAX: i32 = 5000;
-/// `AeroPhysics.hotAirStrength`, `steamStrength`: kpg held by a cubic metre.
-const STRENGTH: [f64; 2] = [1.5, 1.5];
+fn most(vent: bool) -> i32 {
+    if vent { crate::cfg::AERO_STEAM_VENT_MAX_HOT_AIR.get() } else { crate::cfg::AERO_HOT_AIR_BURNER_MAX_HOT_AIR.get() }.max(5)
+}
+
+fn range(vent: bool) -> i32 {
+    if vent { crate::cfg::AERO_STEAM_VENT_MAX_RANGE.get() } else { crate::cfg::AERO_HOT_AIR_BURNER_MAX_RANGE.get() }
+}
 /// `LiftingGasType`: filling time in ticks, and how much faster small changes go.
 const FILLING: f64 = 180.0;
 const ADJUST_FACTOR: f64 = 5.0;
@@ -182,7 +184,8 @@ impl Balloon {
     }
 
     fn lift(&self) -> f64 {
-        self.amount.iter().zip(STRENGTH).map(|(a, s)| a * s).sum()
+        let strength = [crate::cfg::AERO_HOT_AIR_STRENGTH.wide(), crate::cfg::AERO_STEAM_STRENGTH.wide()];
+        self.amount.iter().zip(strength).map(|(a, s)| a * s).sum()
     }
 
     fn spent(&self) -> bool {
@@ -240,22 +243,22 @@ fn gas_at(b: &Balloon, y: i32) -> bool {
     b.cells.len() > 0 && (f64::from(y - low) + 0.5) / f64::from(high - low + 1) > 1.0 - filled.clamp(0.0, 1.0)
 }
 
-/// `ServerBalloon.spawnGust`: every hole costs a share of each gas.
+/// `ServerBalloon.spawnGust`: every hole costs a share of each gas; without a full share of all of them nothing blows.
 fn lose_to_gust(amount: &mut [f64; 2]) -> bool {
     let kinds = amount.iter().filter(|a| **a > 0.0).count();
     if kinds == 0 {
         return false;
     }
     let share = 1.0 / kinds as f64;
-    let mut any = false;
+    let mut all = true;
     for a in amount.iter_mut().filter(|a| **a > 0.0) {
-        any |= *a >= share;
+        all &= *a >= share;
         *a = if *a < share { 0.0 } else { *a - share };
     }
-    any
+    all
 }
 
-fn blow(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodies<'_>, gusts: &mut Vec<Gust>) {
+fn blow(host: &mut dyn ServerHost, dim: &str, bodies: &mut crate::api::bodies::Bodies<'_>, gusts: &mut Vec<Gust>) {
     for g in gusts.iter_mut() {
         let (at, way) = ((g.pos.as_dvec3() + 0.5).to_array(), g.way.as_dvec3());
         let body = bodies.at_plot(g.pos.to_array());
@@ -268,6 +271,7 @@ fn blow(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodies<'_>, 
         };
         if g.age == 0 {
             let _ = bodies.level.play_sound(host, "aeronautics:entity.gust", shown, SoundSource::Blocks, 0.65, 0.35);
+            crate::gusts::tell(host, dim, g.pos, g.way, DVec3::from_array(shown));
             if let Some(k) = POOF.get() {
                 let r = |n: f64| (rand() + rand() + rand() - 1.5) * 2.0 * n;
                 for _ in 0..30 {
@@ -375,7 +379,7 @@ fn server_tick(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodie
             if home.is_some() && (level.game_time(host).unwrap_or(0) + i64::from(pos.x + pos.y + pos.z)) % 10 != 0 {
                 continue;
             }
-            let ceiling = look_up(host, level, pos);
+            let ceiling = look_up(host, level, pos, range(r.gas == 1));
             if let Some(i) = home {
                 if ceiling.is_some_and(|c| w.balloons[i].cells.contains(&c)) || w.balloons[i].leaking {
                     continue;
@@ -406,7 +410,7 @@ fn server_tick(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodie
         }
         merge(&mut w.balloons);
     }
-    blow(host, bodies, &mut w.gusts);
+    blow(host, &dim, bodies, &mut w.gusts);
     w.info.clear();
     for b in &mut w.balloons {
         b.heaters.retain(|p, _| w.emitters.contains_key(p));
@@ -458,9 +462,9 @@ fn merge(all: &mut Vec<Balloon>) {
 }
 
 /// `getRaycastedPosition`: the cell under the airtight ceiling above an emitter.
-fn look_up(host: &dyn Host, level: LevelRef, pos: IVec3) -> Option<IVec3> {
+fn look_up(host: &dyn Host, level: LevelRef, pos: IVec3, range: i32) -> Option<IVec3> {
     let from = pos.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
-    let hit = level.clip(host, from.to_array(), (from + DVec3::Y * RANGE).to_array(), ClipBlock::Collider, ClipFluid::None).filter(|h| !h.miss)?;
+    let hit = level.clip(host, from.to_array(), (from + DVec3::Y * f64::from(range)).to_array(), ClipBlock::Collider, ClipFluid::None).filter(|h| !h.miss)?;
     is_airtight(block_of(&state_at(host, level, IVec3::from_array(hit.block)))).then(|| IVec3::from_array(hit.block) + crate::worldshaper::dir(hit.face))
 }
 
@@ -513,7 +517,7 @@ fn dial(c: &Compound, max: i32) -> i32 {
 
 /// `HotAirBurnerBlockEntity.getGasOutput`, `SteamVentBlockEntity.getGasOutput`.
 fn output(c: &Compound, vent: bool) -> f64 {
-    let max = if vent { VENT_MAX } else { BURNER_MAX };
+    let max = most(vent);
     let share = if vent { numbers(c, "Efficiency").first().copied().unwrap_or(0.0) } else { 1.0 };
     f64::from(dial(c, max)) * share * f64::from(int(c, "SignalStrength")) / 15.0
 }
@@ -860,9 +864,10 @@ fn show(host: &dyn Host, level: LevelRef, pos: IVec3, told: &[f64]) {
     if known || !crate::hotair::search_now() {
         return;
     }
-    let Some(start) = look_up(host, level, pos) else { return };
+    let reach = range(block_of(&state_at(host, level, pos)) == VENT);
+    let Some(start) = look_up(host, level, pos, reach) else { return };
     let mut cell = |p: IVec3| Some(cell_of(&host.block_state_string(level.block_state(host, p.to_array())?)?));
-    let Some(cells) = build(start, start.y + RANGE as i32, &mut cell) else { return };
+    let Some(cells) = build(start, start.y + reach, &mut cell) else { return };
     let mut r = crate::hotair::Region::new(cells, capacity, &mut |p| cell(p) == Some(Cell::Airtight));
     crate::hotair::regions(|m| {
         r.filled = m.get(&pos.to_array()).map_or(filled, |o| o.filled);
@@ -879,6 +884,7 @@ fn looks<T>(f: impl FnOnce(&mut BTreeMap<[i32; 3], Look>) -> T) -> T {
 pub(crate) fn clear_client() {
     looks(BTreeMap::clear);
     crate::hotair::regions(BTreeMap::clear);
+    crate::gusts::clear();
     *PALETTE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
@@ -888,7 +894,7 @@ static EMBERS: OnceLock<[mod_api::ParticleKey; 2]> = OnceLock::new();
 /// Smoke, crackle and lava sparks of `HotAirBurnerBlockEntity.tick`.
 fn sparks(host: &mut dyn ClientHost, pos: IVec3, signal: f32, given: f64) {
     let Some([smoke, lava]) = KEYS.get() else { return };
-    let chance = 0.4 * (given / f64::from(BURNER_MAX)).sqrt();
+    let chance = 0.4 * (given / f64::from(most(false))).sqrt();
     let shown = |p: DVec3| crate::api::bodies::shown(p.to_array());
     let side = || if rand() < 0.5 { 1.0 } else { -1.0 };
     let base = pos.as_dvec3();
@@ -1229,7 +1235,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     for m in ["adjustable_burner/redstone_indicator", "steam_vent/redstone", "steam_vent/steam_base", "steam_vent/steam_jet"] {
         crate::api::draw::load_model(&format!("aeronautics:block/{m}"));
     }
-    for (id, max, step) in [(BURNER, BURNER_MAX, 5), (VENT, VENT_MAX, 50)] {
+    for (id, max, step) in [(BURNER, crate::cfg::AERO_HOT_AIR_BURNER_MAX_HOT_AIR, 5), (VENT, crate::cfg::AERO_STEAM_VENT_MAX_HOT_AIR, 50)] {
         let ty = r.block_entity_type(id).blocks(&[id]).build();
         if let Err(e) = r.block_entity_part(&ty, Emitter) {
             eprintln!("physblock: {id}: {e:?}");
@@ -1243,9 +1249,9 @@ pub(crate) fn register(r: &mut dyn Registrar) {
             above: None,
             format: "aeronautics.unit.meter_cubed",
             min: 5,
-            max,
+            max: values::Limit::Set(max),
             step,
-            default: max,
+            default: i32::MAX,
             clipboard: "Hot Air",
             slot: if vent { |_, face, _| side_slot(face, 5.75 / 16.0, 3.0 / 16.0) } else { |_, face, _| side_slot(face, 7.75 / 16.0, 3.0 / 16.0) },
         }

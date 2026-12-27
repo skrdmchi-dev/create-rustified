@@ -178,6 +178,9 @@ impl BlockEntityPart for Gearshift {
 
 struct Analog;
 
+/// Клиент: трансмиссии, что уже показали дым (`alreadySentEffects`).
+static SMOKED: std::sync::Mutex<std::collections::BTreeSet<[i32; 3]>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 #[mod_api::horizon_part]
 impl BlockPart for Analog {
     fn state_for_placement(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
@@ -190,6 +193,19 @@ impl BlockPart for Analog {
 
 #[mod_api::horizon_part]
 impl BlockEntityPart for Analog {
+    /// Клиентская половина `AnalogTransmissionBlockEntity.tick`: дым, когда вал просят крутиться
+    /// быстрее предела, — один раз на каждую перегрузку.
+    fn block_entity_submit(&self, _host: &dyn mod_api::ClientHost, e: &mut mod_api::BlockEntitySubmitEvent<'_>) {
+        let pos = IVec3::from_array(e.pos);
+        let over = too_fast(crate::api::kinetics::client_outer_speed(e.pos), signal_of(&e.entity.nbt), crate::api::kinetics::max_speed());
+        let mut g = SMOKED.lock().unwrap_or_else(|p| p.into_inner());
+        if over && g.insert(e.pos) {
+            crate::kinetic_fx::stressed(std::iter::once((pos, true)));
+        } else if !over {
+            g.remove(&e.pos);
+        }
+    }
+
     fn block_entity_tick(&self, host: &mut dyn ServerHost, e: &mut mod_api::BlockEntityTickEvent<'_>) {
         *e.reply = mod_api::BlockEntityTickReply::Unchanged;
         let dim = host.dimension().to_owned();

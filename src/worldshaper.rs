@@ -571,6 +571,7 @@ impl mod_api::ItemPart for Part {
                 if h.local_player()?.entity().is_shift_key_down(h) == Some(true) {
                     crate::worldshaper_ui::open(e.stack, e.hand)
                 }
+                crate::zapper::hold(&*h, e.hand);
                 Some(InteractionResult::Success)
             }
             HostSide::Server(h) => {
@@ -582,6 +583,9 @@ impl mod_api::ItemPart for Part {
                     return Some(InteractionResult::Success);
                 }
                 if p.may_build(h) != Some(true) || p.is_spectator(h) == Some(true) {
+                    return Some(InteractionResult::Fail);
+                }
+                if crate::potato::should_swap(h, p, e.hand, e.stack, ID) {
                     return Some(InteractionResult::Fail);
                 }
                 let c = Config::read(e.stack);
@@ -605,12 +609,23 @@ impl mod_api::ItemPart for Part {
                 }
                 if let Some(hit) = cast(h, l, p) {
                     let paint = h.block_state_id(&name)?;
+                    let end = DVec3::from_array(hit.location);
                     apply(h, l, c, hit, paint);
+                    crate::zapper::shot(h, l, p, e.hand, end);
                 }
                 let _ = p.set_item_cooldown(h, &group, 2);
                 Some(InteractionResult::Success)
             }
         }
+    }
+    /// `onEntitySwing`: the arm does not swing.
+    fn on_entity_swing(&self, _host: HostSide, _e: &mut mod_api::OnEntitySwingEvent<'_>) -> Flow {
+        Flow::Cancel
+    }
+    /// `shouldCauseReequipAnimation`: only for another slot or another item.
+    fn should_cause_reequip_animation(&self, host: &dyn ClientHost, e: &mut mod_api::ShouldCauseReequipAnimationEvent<'_>) {
+        let same = e.old.is_some_and(|o| o.item().id(host) == e.stack.item().id(host));
+        e.reequip = e.slot_changed || !same;
     }
     fn use_on(&self, host: HostSide, e: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
         match host {
@@ -633,6 +648,7 @@ impl mod_api::ItemPart for Part {
 pub fn register(r: &mut dyn mod_api::Registrar) {
     let key = r.item_key(ID);
     r.item_part(key, Part);
+    crate::zapper::register(r);
 }
 #[cfg(test)]
 mod tests {

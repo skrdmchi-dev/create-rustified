@@ -16,9 +16,6 @@ pub(crate) const ID: &str = "offroad:borehead_bearing";
 pub(crate) const WHEEL: &str = "offroad:rockcutting_wheel";
 const WHEEL_MODEL: &str = "offroad:block/rockcutting_wheel/wheel";
 /// `OffroadBlockConfigs`
-const RADIUS: f64 = 1.5;
-const RECOVERY: u32 = 10;
-const DIVISOR: f32 = 4.0;
 const IMPACT: f64 = 8.0;
 pub(crate) const STALLED: &str = "BoreheadStalled";
 
@@ -115,7 +112,7 @@ fn wrap(a: f64) -> f64 {
 /// `updateSpeed`: градусы за тик, к которым тянется тяжёлая постройка.
 pub(crate) fn spin_up(now: f32, shaft: f32, wheels: usize, stalled: bool) -> f32 {
     let wheels = wheels.max(10) as f32;
-    let target = shaft * 0.3 / DIVISOR;
+    let target = shaft * 0.3 / crate::cfg::OFFROAD_BOREHEAD_BEARING_ROTATION_DIVISOR.get();
     let (target, mass) = if stalled {
         (target / 4.0, wheels)
     } else if shaft == 0.0 {
@@ -325,7 +322,7 @@ static NEXT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1)
 
 /// Скруглённый куб вокруг `at`: попадает ли в него середина клетки.
 fn in_reach(at: DVec3, cell: IVec3) -> bool {
-    let p = (cell.as_dvec3() + 0.5 - at).abs() - RADIUS + 1.0;
+    let p = (cell.as_dvec3() + 0.5 - at).abs() - crate::cfg::OFFROAD_BOREHEAD_BEARING_SEARCH_RADIUS.wide() + 1.0;
     p.max(DVec3::ZERO).length() + p.max_element().min(0.0) <= 1.0
 }
 
@@ -348,7 +345,7 @@ fn deposit(host: &mut dyn ServerHost, level: LevelRef, key: &Key, stack: ItemSta
         let Some(s) = rest.take() else { break };
         rest = transport::insert_at(host, level, *c, None, s);
     }
-    if rest.as_ref().is_some_and(|s| s.count() == want) {
+    if crate::cfg::OFFROAD_BOREHEAD_BEARING_STALLING_ENABLED.get() && rest.as_ref().is_some_and(|s| s.count() == want) {
         let have = items_in(host, level, &stores);
         drills(|d| {
             if let Some(d) = d.get_mut(key) {
@@ -371,7 +368,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef)
             if have < had {
                 d.stalled = false;
                 d.full = None;
-                d.recovery = RECOVERY + 1;
+                d.recovery = (crate::cfg::OFFROAD_BOREHEAD_BEARING_STALL_RECOVERY_TICKS.get() as u32) + 1;
             } else {
                 d.full = Some(have);
             }
@@ -394,7 +391,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef)
         let mut seen = HashSet::new();
         let mut biting = 0;
         for p in points {
-            let (lo, hi) = ((p - RADIUS).floor().as_ivec3(), (p + RADIUS).floor().as_ivec3());
+            let (lo, hi) = ((p - crate::cfg::OFFROAD_BOREHEAD_BEARING_SEARCH_RADIUS.wide()).floor().as_ivec3(), (p + crate::cfg::OFFROAD_BOREHEAD_BEARING_SEARCH_RADIUS.wide()).floor().as_ivec3());
             for x in lo.x..=hi.x {
                 for y in lo.y..=hi.y {
                     for z in lo.z..=hi.z {
@@ -665,7 +662,7 @@ impl BlockEntityPart for Borehead {
         let key = (host.dimension().to_owned(), IVec3::from_array(e.pos));
         let (wheels, waits, slows) = drills(|d| d.get(&key).map_or((0, false, false), |d| (d.wheels, d.waits(), d.slow.is_some())));
         // `calculateStressApplied`: за каждое колесо.
-        set_stress_impact(&*host, e.pos, IMPACT * wheels.max(1) as f64);
+        set_stress_impact(&*host, e.pos, const { crate::cfg::Stress::impact("borehead_bearing") }.get() * wheels.max(1) as f64);
         let nbt = &mut e.entity.nbt;
         let (old, live) = (run_of(nbt), drills(|d| d.get(&key).map(Drill::run)));
         let run = live.unwrap_or_else(|| {

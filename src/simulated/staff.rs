@@ -23,11 +23,13 @@ const OUTER: &str = "simulated:item/creative_physics_staff/outer_cube";
 pub(crate) const MODELS: [&str; 7] = [ITEM, CORE, GLOW, RING, SIGMA, INNER, OUTER];
 
 /// `SimPhysics`: stiffness and damping of the motors, along and around.
-const LINEAR: (f64, f64) = (2650.0, 125.0);
-const ANGULAR: (f64, f64) = (10_000.0, 850.0);
+fn linear() -> (f64, f64) {
+    (crate::cfg::SIM_PHYSICS_STAFF_LINEAR_STIFFNESS.wide(), crate::cfg::SIM_PHYSICS_STAFF_LINEAR_DAMPING.wide())
+}
+fn angular() -> (f64, f64) {
+    (crate::cfg::SIM_PHYSICS_STAFF_ANGULAR_STIFFNESS.wide(), crate::cfg::SIM_PHYSICS_STAFF_ANGULAR_DAMPING.wide())
+}
 /// `SimItemConfigs`.
-const SCROLL: f64 = 0.6;
-const TURN: f64 = 0.35;
 
 /// `PhysicsStaffDragPacket`: every tick while dragging; `on` false is `STOP_DRAG`.
 #[derive(Clone, Debug, PartialEq, PayloadCodec)]
@@ -212,9 +214,9 @@ fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
         if off.w < 0.0 {
             off = -off;
         }
-        let spin = motor(DVec3::from_array(b.angular_velocity(id)), off.to_scaled_axis(), ANGULAR, dt);
+        let spin = motor(DVec3::from_array(b.angular_velocity(id)), off.to_scaled_axis(), angular(), dt);
         let at = DVec3::from_array(anchor);
-        let speed = motor(DVec3::from_array(b.velocity(id, anchor)), goal - at, LINEAR, dt);
+        let speed = motor(DVec3::from_array(b.velocity(id, anchor)), goal - at, linear(), dt);
         let center = b.center_of_mass(id).map_or(at, DVec3::from_array);
         b.weightless(id, true);
         b.set_velocity(id, (speed + spin.cross(center - at)).to_array(), spin.to_array());
@@ -468,18 +470,32 @@ static END_ROD: OnceLock<mod_api::ParticleKey> = OnceLock::new();
 
 /// `onMouseMove`: Tab turns what is held instead of the view.
 pub(crate) fn turn(host: &dyn ClientHost, yaw: f64, pitch: f64) -> bool {
-    if client(|c| c.drag.is_none()) || !host.mapping(ROTATE).ok().flatten().is_some_and(|m| m.down) {
+    if client(|c| c.drag.is_none()) || !host.is_down(crate::createui::MOD_ID, ROTATE) {
         return false;
     }
     let Some([head, _]) = host.local_player().and_then(|p| p.entity().rotation(host)) else { return false };
     let axis = crate::package::look_angle(head - 90.0, 0.0);
     client(|c| {
         if let Some(h) = &mut c.drag {
-            let by = DQuat::from_axis_angle(axis.normalize(), (-pitch * TURN).to_radians()) * DQuat::from_rotation_y((yaw * TURN).to_radians());
+            let by = DQuat::from_axis_angle(axis.normalize(), (-pitch * crate::cfg::SIM_PHYSICS_STAFF_ROTATE_SENSITIVITY.wide()).to_radians()) * DQuat::from_rotation_y((yaw * crate::cfg::SIM_PHYSICS_STAFF_ROTATE_SENSITIVITY.wide()).to_radians());
             h.turn = (by * h.turn).normalize();
         }
     });
     true
+}
+
+/// `SimKeys.SCROLL_UP`, `SCROLL_DOWN`: keys that act as the wheel, bound to nothing at first.
+const SCROLL: [(&str, &str, f64); 2] = [
+    ("key.simulated.scroll_up", "simulated.keyinfo.scroll_up", 1.0),
+    ("key.simulated.scroll_down", "simulated.keyinfo.scroll_down", -1.0),
+];
+
+/// `preClientTick`.
+pub(crate) fn scroll_keys(host: &dyn ClientHost) {
+    let by: f64 = SCROLL.iter().filter(|k| host.is_down(crate::createui::MOD_ID, k.0)).map(|k| k.2).sum();
+    if by != 0.0 && !scroll(host, by) {
+        crate::api::hold::scroll(host, by);
+    }
 }
 
 /// `onScroll`.
@@ -488,7 +504,7 @@ pub(crate) fn scroll(host: &dyn ClientHost, by: f64) -> bool {
     client(|c| {
         let Some(h) = &mut c.drag else { return false };
         let k = (h.away / 10.0).sqrt().clamp(1.0, 5.0) * if sprint { 4.0 } else { 1.0 };
-        h.away = (h.away + by * SCROLL * k).clamp(2.0, RANGE);
+        h.away = (h.away + by * crate::cfg::SIM_PHYSICS_STAFF_SCROLL_SENSITIVITY.wide() * k).clamp(2.0, RANGE);
         true
     })
 }
@@ -692,6 +708,9 @@ pub(crate) fn render_hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEven
 pub(super) fn register(r: &mut dyn Registrar) {
     let _ = END_ROD.set(r.particle_key("minecraft:end_rod"));
     r.register_key_mapping(mod_api::KeyRegistration::new(ROTATE, "key.keyboard.tab").label("simulated.keyinfo.rotate_mode").context(mod_api::KeyConflictContext::InGame));
+    for (id, label, _) in SCROLL {
+        r.register_key_mapping(mod_api::KeyRegistration::new(id, "key.keyboard.unknown").label(label).context(mod_api::KeyConflictContext::InGame));
+    }
     let k = r.item_key(ID);
     r.item_part(k, Staff);
     bodies::on_tick(bodies_tick);
@@ -705,7 +724,7 @@ mod tests {
     fn the_motor_reaches_its_goal_and_stops() {
         let (mut x, mut v) = (DVec3::ZERO, DVec3::ZERO);
         for _ in 0..40 {
-            v = motor(v, DVec3::X * 10.0 - x, LINEAR, 0.05);
+            v = motor(v, DVec3::X * 10.0 - x, linear(), 0.05);
             assert!(v.x >= -1e-9 && x.x <= 10.0 + 1e-6, "no overshoot");
             x += v * 0.05;
         }

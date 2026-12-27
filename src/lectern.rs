@@ -161,7 +161,7 @@ fn drop_controller(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: I
 
 /// `replaceWithLectern` (с `onRemove` → `dropController`).
 fn replace_with_lectern(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, state: &str) {
-    play(host, level, pos, "minecraft:entity.item_frame.remove_item");
+    play(host, level, pos, "create:controller_take");
     drop_controller(host, dim, level, pos, state);
     let facing = kinetics::prop(state, "facing").unwrap_or("north").to_owned();
     let powered = kinetics::prop(state, "powered").unwrap_or("false").to_owned();

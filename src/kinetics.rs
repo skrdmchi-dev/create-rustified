@@ -796,9 +796,10 @@ pub fn impact(k: Kind) -> f64 {
         };
     }
     match k {
-        // `OffroadStress`: wheel_mount 16.
-        Kind::WheelMount { .. } => 16.0,
-        Kind::Winch { .. } | Kind::Propeller { .. } => 4.0,
+        Kind::WheelMount { .. } => of!("wheel_mount"),
+        Kind::Winch { .. } => of!("rope_winch"),
+        Kind::Propeller { andesite: true, .. } => of!("andesite_propeller"),
+        Kind::Propeller { .. } => of!("wooden_propeller"),
         Kind::Shaft => of!("shaft"),
         Kind::Cog => of!("cogwheel"),
         Kind::LargeCog => of!("large_cogwheel"),
@@ -1213,19 +1214,22 @@ pub fn phase(kind: Kind, axis: usize, cell: IVec3) -> f32 {
 }
 
 /// Скорость воздуха за винтом, м/с на 1 об/мин.
-pub(crate) const PROPELLER_AIRFLOW: f64 = 0.1;
+pub(crate) fn propeller_airflow(andesite: bool) -> f64 {
+    if andesite { cfg::AERO_ANDESITE_PROPELLER_AIRFLOW.wide() } else { cfg::AERO_WOODEN_PROPELLER_AIRFLOW.wide() }
+}
 
 /// Тяга пропеллера вдоль `facing` (кпг·м/с², у физики масса ещё ×`SABLE_MASS`) при скорости
 /// `speed` вокруг положительной оси и скорости тела `airspeed` (м/с) вдоль `facing`.
 /// Числа Aeronautics: 1 на 1 об/мин, поток воздуха 0.1 м/с на 1 об/мин. Воздух винт гонит вдоль
 /// `facing` при положительной скорости, а сам толкает тело в обратную сторону.
 pub fn thrust(n: &Node, speed: f64, airspeed: f64) -> f64 {
-    let Kind::Propeller { .. } = n.kind else { return 0.0 };
+    let Kind::Propeller { andesite } = n.kind else { return 0.0 };
+    let strength = if andesite { cfg::AERO_ANDESITE_PROPELLER_THRUST.wide() } else { cfg::AERO_WOODEN_PROPELLER_THRUST.wide() };
     let s = speed * n.dir as f64 * if n.reversed { -1.0 } else { 1.0 };
-    let flow = PROPELLER_AIRFLOW * s;
+    let flow = propeller_airflow(andesite) * s;
     // Воздух, уже бегущий через винт, толкает слабее: на скорости потока тяга пропадает.
     let fall = if flow.abs() > 0.001 { ((flow + airspeed) / flow).clamp(0.0, 1.0) } else { 1.0 };
-    -s * fall
+    -s * strength * fall
 }
 
 // ───────────────────────── сервер ─────────────────────────
@@ -1413,10 +1417,11 @@ pub fn on_msg(msg: KineticMsg) {
             .flat_map(|(i, n)| n.cells.iter().map(move |c| ((c.body as u64, IVec3::new(c.x, c.y, c.z)), (i, c.speed))))
             .collect();
         // `KineticBlockEntity.read`: the network of a block became overstressed or recovered.
-        crate::kinetic_fx::stressed(k.net_of.iter().filter(|(c, v)| c.0 == 0 && v.1 != 0.0).filter_map(|(c, v)| {
+        crate::kinetic_fx::stressed(k.net_of.iter().filter(|(_, v)| v.1 != 0.0).filter_map(|(c, v)| {
             let now = over(k.nets.get(v.0));
             let before = net_of.get(c).is_some_and(|o| over(nets.get(o.0)));
-            (now != before).then_some((c.1, now))
+            let base = if c.0 == 0 { IVec3::ZERO } else { *k.plots.get(&c.0)? };
+            (now != before).then_some((c.1 + base, now))
         }));
         N_CLIENT.store(k.world.len() + k.bodies.len(), Ordering::Relaxed);
     });
@@ -1443,6 +1448,17 @@ pub fn client_clear() {
 /// Начало участка тела на клиенте (None — у второй половины вагона в портале его нет).
 pub fn client_plot(body: u64) -> Option<IVec3> {
     with(|k| k.plots.get(&body).copied())
+}
+
+/// Клетка участка того кинетического блока постройки, что виден в точке мира `at`.
+pub(crate) fn client_nearest(at: rapier3d_f64::glamx::DVec3) -> Option<IVec3> {
+    let plots: Vec<(u64, IVec3)> = with(|k| k.plots.iter().map(|(id, b)| (*id, *b)).collect());
+    let near = |(id, base): (u64, IVec3)| {
+        let local = crate::client::body_pose(id)?.to_local(at);
+        let cell = local.floor().as_ivec3();
+        with(|k| k.net_of.contains_key(&(id, cell))).then(|| ((local - cell.as_dvec3() - 0.5).length_squared(), base + cell))
+    };
+    plots.into_iter().filter_map(near).min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.1)
 }
 
 /// Ключ блока для клиентских таблиц: настоящий блок тела стоит на участке, а таблицы
@@ -2090,6 +2106,8 @@ pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f
                     parts.push(rope);
                     y += 1.0;
                 }
+            } else if node.kind == Kind::Pulley {
+                parts.push(part("create:block/rope_pulley/rope_half_magnet", (0, 0), 0, 0.0));
             }
             DisplaySpin { hide_base: false, whole: None, parts }
         }
@@ -2509,6 +2527,7 @@ pub const EXTRA_MODELS: &[&str] = &[
     "physblock:block/train_visual/train_door_block_bottom",
     "physblock:block/train_visual/train_door_block_top",
     "create:block/track_station/flag_off","create:block/track_station/flag_on","create:block/track_station/flag_assemble","create:block/track_overlay/station","create:block/track_overlay/assembling",
+    "create:block/track/bogey/coupling_head","create:block/track/bogey/coupling_cable","create:block/rope_pulley/rope_half_magnet",
     "create:block/track/bogey/bogey_frame","create:block/track/bogey/bogey_wheel","create:block/track/bogey/bogey_drive","create:block/track/bogey/bogey_drive_belt","create:block/track/bogey/bogey_drive_piston","create:block/track/bogey/bogey_drive_wheel","create:block/track/bogey/bogey_drive_wheel_pin",
     "create:block/track/tie","create:block/track/segment_left","create:block/track/segment_right",
     "create:block/metal_girder/segment_top","create:block/metal_girder/segment_middle","create:block/metal_girder/segment_bottom",
@@ -2685,6 +2704,10 @@ pub const EXTRA_MODELS: &[&str] = &[
     "create:block/symmetry_effect/tripleplane",
     "create:item/potato_cannon/item",
     "create:item/potato_cannon/cog",
+    "create:item/handheld_worldshaper/item",
+    "create:item/handheld_worldshaper/core",
+    "create:item/handheld_worldshaper/core_glow",
+    "create:item/handheld_worldshaper/accelerator",
     "create:block/copper_backtank/block_shaft_input",
     "create:block/copper_backtank/block_cogs",
     "create:block/netherite_backtank/block_shaft_input",
@@ -3287,8 +3310,9 @@ mod tests {
             assert_eq!(thrust(&n(&format!("aeronautics:{block}_propeller[facing=up,reversed=true]")), 100.0, 0.0), 100.0);
         }
         // Летит так же быстро, как гонит воздух, — тяги нет.
-        assert_eq!(thrust(&p, 100.0, -10.0), 0.0);
-        assert_eq!(thrust(&p, 100.0, -5.0), -50.0);
+        // The settings are floats.
+        assert!(thrust(&p, 100.0, -10.0).abs() < 1e-4);
+        assert!((thrust(&p, 100.0, -5.0) + 50.0).abs() < 1e-4);
     }
 
     #[test]

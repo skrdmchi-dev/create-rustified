@@ -33,7 +33,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         above: None,
         format: "%s°",
         min: 1,
-        max: 360,
+        max: crate::api::values::Limit::Fixed(360),
         step: 1,
         default: 90,
         clipboard: "Settings",

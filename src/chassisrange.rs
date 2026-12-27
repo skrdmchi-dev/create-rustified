@@ -6,7 +6,7 @@ use crate::create_outlines::{Prism, draw_prisms, opacity};
 use mod_api::{ClientHost, Identifier, LivingRef, PipelineBlend, PipelineQuad, PipelineTexture, RenderPipeline, RenderPipelineRef, WorldDepth, WorldDrawContext};
 
 /// Текстуры граней рамок (`AllSpecialTextures`): имя конвейера и спрайт.
-const TEXTURES: [(&str, &str); 8] = [
+const TEXTURES: [(&str, &str); 11] = [
     ("physblock:chassis_range", "create:special/highlighted_checkerboard"),
     ("physblock:glue_faces", "create:special/glue"),
     ("physblock:honey_faces", "simulated:special/honey_glue"),
@@ -15,6 +15,9 @@ const TEXTURES: [(&str, &str); 8] = [
     ("physblock:end_sea", "minecraft:entity/end_portal/end_portal"),
     ("physblock:hot_air_side", "aeronautics:special/heat_overlay"),
     ("physblock:hot_air_top", "aeronautics:special/lava_still"),
+    ("physblock:gust_0", "aeronautics:particle/gust_0"),
+    ("physblock:gust_1", "aeronautics:particle/gust_1"),
+    ("physblock:gust_2", "aeronautics:particle/gust_2"),
 ];
 pub(crate) const CHECKER: usize = 0;
 pub(crate) const GLUE: usize = 1;
@@ -23,8 +26,9 @@ pub(crate) const PLAIN_CHECKER: usize = 3;
 const LOCK: usize = 4;
 const SEA: usize = 5;
 const HOT_AIR: usize = 6;
+const GUST: usize = 8;
 const DISPLAY_TIME: i32 = 200;
-static PIPELINES: Mutex<[Option<RenderPipelineRef>; 8]> = Mutex::new([None; 8]);
+static PIPELINES: Mutex<[Option<RenderPipelineRef>; 11]> = Mutex::new([None; 11]);
 
 pub(crate) fn register(event: &mut mod_api::RegisterRenderPipelinesEvent<'_>) {
     for (i, (id, texture)) in TEXTURES.into_iter().enumerate() {
@@ -53,6 +57,19 @@ pub(crate) fn hot_air(draw: &mut dyn WorldDrawContext, quads: &[Vec<PipelineQuad
         {
             static TOLD: std::sync::Once = std::sync::Once::new();
             TOLD.call_once(|| eprintln!("physblock: hot air not drawn: {e:?}"));
+        }
+    }
+}
+
+/// The sheets of air at a torn balloon, by picture.
+pub(crate) fn gusts(draw: &mut dyn WorldDrawContext, quads: &[Vec<PipelineQuad>; 3]) {
+    let pipelines = *PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
+    for (i, quads) in quads.iter().enumerate().filter(|(_, q)| !q.is_empty()) {
+        if let Some(pipeline) = pipelines[GUST + i]
+            && let Err(e) = draw.pipeline_quads(pipeline, quads)
+        {
+            static TOLD: std::sync::Once = std::sync::Once::new();
+            TOLD.call_once(|| eprintln!("physblock: gust not drawn: {e:?}"));
         }
     }
 }
@@ -326,6 +343,15 @@ pub(crate) fn apply_group(host: &mut dyn ServerHost, dim: &str, level: LevelRef,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without its shader the game refuses a pipeline, and nothing is drawn.
+    #[test]
+    fn every_texture_has_its_shader() {
+        for (id, _) in TEXTURES {
+            let file = format!("{}/assets/physblock/shaders/pipeline/{}.wgsl", env!("CARGO_MANIFEST_DIR"), id.trim_start_matches("physblock:"));
+            assert!(std::path::Path::new(&file).is_file(), "{file}");
+        }
+    }
 
     #[test]
     fn shared_edges_disappear_like_in_the_cluster_outline() {

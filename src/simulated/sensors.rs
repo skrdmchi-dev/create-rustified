@@ -1,7 +1,7 @@
 //! `VelocitySensorBlock` and `AltitudeSensorBlock` with their block entities and renderers.
 
 use super::*;
-use crate::api::values::Amount;
+use crate::api::values::{self, Amount};
 
 pub(super) const SPEED: &str = "AdjustedVelocity";
 pub(super) const STRENGTH: &str = "SignedRedstoneStrength";
@@ -268,7 +268,7 @@ pub(super) fn register() {
         above: Some("simulated.velocity_sensor.selection.away"),
         format: "%s m/s",
         min: 1,
-        max: 50,
+        max: values::Limit::Fixed(50),
         step: 1,
         default: -10,
         clipboard: "Settings",

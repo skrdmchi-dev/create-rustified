@@ -251,8 +251,9 @@ pub(crate) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32;
         if let Some(key) = icon("minecraft:redstone_torch") {
             draw.item_model(
                 key,
-                if upper ^ st.inverted { "minecraft:block/redstone_torch" } else { "minecraft:block/redstone_torch_off" },
-                [x + 18., y + 18. + offset],
+                if upper ^ st.inverted { "physblock:threshold_gui/torch_on" } else { "physblock:threshold_gui/torch_off" },
+                // The middle of the block turned by -22.5 and 45 degrees; the second one is 26 lower.
+                [x + 22., y + 19. + if upper { 0. } else { 26. }],
                 20.,
             );
         }

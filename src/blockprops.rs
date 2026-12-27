@@ -39,11 +39,16 @@ fn weight(mass: f64) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// What the block of a stack weighs, in the state it has by itself.
+fn material(host: &dyn Host, id: &str, s: &ItemStack) -> crate::physics::Material {
+    let state = host.item_block(s.item()).and_then(|b| host.block_state_default(b));
+    state.map_or_else(|| crate::material_for(id), |b| crate::weights::of(host, b))
+}
+
 /// Name, colour, and the number with its unit.
 type Line = (&'static str, &'static str, Option<(&'static str, f64)>);
 
-fn lines(id: &str, solid: bool) -> Vec<Line> {
-    let m = crate::material_for(id);
+fn lines(id: &str, m: crate::physics::Material, solid: bool) -> Vec<Line> {
     let mass = if solid { m.mass } else { 0.0 };
     let mut out: Vec<Line> = weight(mass).map(|(name, c)| (name, c, Some(("mass", mass)))).into_iter().collect();
     if m.friction != 1.0 {
@@ -66,14 +71,24 @@ fn lines(id: &str, solid: bool) -> Vec<Line> {
 }
 
 pub(crate) fn tooltip(host: &dyn ClientHost, e: &mut mod_api::RenderTooltipGatherComponentsEvent<'_>) {
-    if !crate::createui::wears_goggles(host) {
+    // `BlockPropertiesTooltip.Condition`: always, Shift, goggles, both, never.
+    let shift = || host.modifiers().shift();
+    let goggles = || crate::createui::wears_goggles(host);
+    let shown = match crate::cfg::SIM_DISPLAY_PROPERTIES.get() {
+        "ALWAYS" => true,
+        "SHIFT" => shift(),
+        "SHIFT_GOGGLES" => shift() && goggles(),
+        "NEVER" => false,
+        _ => goggles(),
+    };
+    if !shown {
         return;
     }
     let Some(id) = block(host, &e.stack) else { return };
     let shape = host.item_block(e.stack.item()).and_then(|b| host.block_state_default(b)).and_then(|s| host.block_states().collision(s));
     // A single layer of snow has no box, but it is no block without collision.
     let solid = id == "minecraft:snow" || !matches!(shape, Some(StateCollision::Fixed(b)) if b.is_empty());
-    for (name, c, value) in lines(&id, solid) {
+    for (name, c, value) in lines(&id, material(host, &id, &e.stack), solid) {
         let tr = |k: String| host.translate(&k).unwrap_or(k);
         let mut text = Text::literal(" ").append(Text::literal(tr(format!("simulated.tooltip.{name}"))).with_style(color(c)));
         if let Some((unit, v)) = value {
@@ -88,7 +103,7 @@ pub(crate) const ATTRIBUTES: [&str; 3] = ["block_mass", "block_friction", "block
 
 /// What `createAttribute` takes from a stack, as Java writes a double.
 pub(crate) fn attribute(host: &dyn Host, kind: &str, s: &ItemStack) -> Option<String> {
-    let m = crate::material_for(&block(host, s)?);
+    let m = material(host, &block(host, s)?, s);
     let v = match kind {
         "block_mass" => m.mass,
         "block_friction" => m.friction,
@@ -130,10 +145,10 @@ mod tests {
 
     #[test]
     fn a_block_says_what_is_special_about_it() {
-        let names = |id: &str| lines(id, true).into_iter().map(|l| l.0).collect::<Vec<_>>();
+        let names = |id: &str| lines(id, crate::material_for(id), true).into_iter().map(|l| l.0).collect::<Vec<_>>();
         assert!(names("minecraft:dirt").is_empty());
         assert_eq!(names("minecraft:slime_block").last(), Some(&"bouncy"));
         assert_eq!(names("minecraft:white_wool"), ["mass.super_light", "airtight"]);
-        assert_eq!(lines("minecraft:dirt", false)[0].0, "mass.none");
+        assert_eq!(lines("minecraft:dirt", crate::material_for("minecraft:dirt"), false)[0].0, "mass.none");
     }
 }

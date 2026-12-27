@@ -507,7 +507,7 @@ pub(super) fn cell_spec(h: &dyn ServerHost, l: LevelRef, base: IVec3, p: IVec3) 
     (!is_air(&name)).then(|| (BlockSpec {
         local: p,
         boxes: block_boxes(h,l,at),
-        material: material_for(&name),
+        material: crate::weights::of(h, state),
     },state))
 }
 

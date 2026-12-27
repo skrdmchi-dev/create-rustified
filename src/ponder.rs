@@ -396,6 +396,9 @@ pub(crate) fn tick(h: &mut dyn ClientHost) {
             let mut u = ui();
             u.encased_icons = encased_icons;
             u.page = Some(p);
+            if let Some(scene) = file_scene(p) {
+                crate::ponder_hover::watched(scene);
+            }
             u.tick = 0;
             u.fan_tail=0;
             u.loaded = data;

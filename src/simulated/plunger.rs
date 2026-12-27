@@ -21,8 +21,6 @@ pub(crate) const MODELS: [&str; 12] = [
 ];
 
 /// `SimEquipment.maxPlungerLauncherShots`, `maxPlungerLauncherRange`.
-const SHOTS: i32 = 100;
-const RANGE: f64 = 64.0;
 const SPEED: f64 = 1.35;
 /// From the plunger's middle to where the rope is fastened.
 const TETHER: f64 = 0.6;
@@ -206,7 +204,7 @@ fn shoot(host: &mut dyn ServerHost, b: &Bodies<'_>, player: PlayerRef, hand: Han
         let both = is_launcher(&*host, living.hand_item(&*host, potato::other(hand)).as_ref());
         let group = host.item_cooldown_group(&held);
         let _ = player.set_item_cooldown(host, &group, if both { ticks * 2 / 3 } else { ticks });
-        if !crate::backtank::can_absorb_damage(host, player, SHOTS) {
+        if !crate::backtank::can_absorb_damage(host, player, crate::cfg::SIM_MAX_PLUNGER_LAUNCHER_SHOTS.get()) {
             let _ = living.hurt_and_break(host, potato::slot_of(hand), 1);
         }
     }
@@ -277,8 +275,8 @@ fn fly(host: &mut dyn ServerHost, b: &Bodies<'_>, p: &mut Plunger, other: Option
         _ => {}
     }
     match other {
-        Some(o) => p.seen.distance(o) <= RANGE,
-        None => !p.linked && holding(&*host, owner) && owner.entity().position(&*host).is_some_and(|o| p.seen.distance(DVec3::from_array(o)) <= RANGE),
+        Some(o) => p.seen.distance(o) <= f64::from(crate::cfg::SIM_MAX_PLUNGER_LAUNCHER_RANGE.get()),
+        None => !p.linked && holding(&*host, owner) && owner.entity().position(&*host).is_some_and(|o| p.seen.distance(DVec3::from_array(o)) <= f64::from(crate::cfg::SIM_MAX_PLUNGER_LAUNCHER_RANGE.get())),
     }
 }
 
@@ -468,7 +466,7 @@ impl mod_api::ItemPart for Launcher {
 
     fn item_bar(&self, host: &dyn ClientHost, e: &mut mod_api::ItemBarEvent<'_>) {
         let vanilla = *e.bar;
-        *e.bar = crate::backtank::tool_bar(host, e.stack, SHOTS, vanilla);
+        *e.bar = crate::backtank::tool_bar(host, e.stack, crate::cfg::SIM_MAX_PLUNGER_LAUNCHER_SHOTS.get(), vanilla);
     }
 }
 

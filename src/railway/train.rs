@@ -20,6 +20,7 @@ pub(crate) mod controls;
 pub(crate) mod cells;
 pub(crate) mod hud;
 pub(crate) mod horn;
+pub(crate) mod noise;
 pub(crate) mod crash;
 pub(crate) mod doors;
 pub(crate) mod journal;
@@ -1683,11 +1684,11 @@ mod tests {
             move_train("propeller", &mut t, &g, dv, 0, Traversal::Signalled, |_| true).unwrap();
             assert!((t.cars[0].axles[0].contact.x - x - dv).abs() < 1e-8);
             scene.finish_rail_tick();
-            assert_eq!(rail_delta(&scene, &t), 0.);
+            assert!(rail_delta(&scene, &t).abs() < 1e-4);
         }
         scene.rail_velocity(id, DVec3::X * 6.4, DVec3::ZERO);
         node.reversed = true;
-        assert_eq!(crate::kinetics::thrust(&node, 64., scene.point_velocity(id, DVec3::ZERO).x), 0.);
+        assert!(crate::kinetics::thrust(&node, 64., scene.point_velocity(id, DVec3::ZERO).x).abs() < 1e-4);
     }
 
     #[test]

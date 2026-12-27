@@ -24,6 +24,8 @@ const USAGES: &[(&str, u8)] = &[
 ];
 
 pub(crate) fn register(out: &mut Vec<mod_api::Command>) {
+    // `SimCommand`; its `lock` needs the selectors of Sable and is left out.
+    out.push(mod_api::Command::op("simulated glue <from:block_pos> <to:block_pos>", 2));
     for root in ["create", "c"] {
         for (usage, level) in USAGES {
             out.push(mod_api::Command::op(&format!("{root} {usage}"), *level));
@@ -153,6 +155,17 @@ type Reply = Result<Vec<String>, String>;
 /// True: it was ours.
 pub(crate) fn run(host: &mut dyn ServerHost, event: &RunModCommandEvent<'_>) -> bool {
     let lits: Vec<&str> = event.command.literals.iter().map(String::as_str).collect();
+    if lits == ["simulated", "glue"] {
+        let at = |name: &str| match event.command.arguments.iter().find(|a| a.name == name).map(|a| &a.value) {
+            Some(Value::BlockPos(p)) => Some(IVec3::from_array(*p)),
+            _ => None,
+        };
+        // `SimCommand.glueArea`: honey glue over the whole area.
+        if let (Some(dim), Some(from), Some(to)) = (event.command.dimension.id(&*host), at("from"), at("to")) {
+            create::add_glue(host, &dim, GlueBox { honey: true, ..GlueBox::new(from, to) });
+        }
+        return true;
+    }
     let Some(("create" | "c", rest)) = lits.split_first().map(|(a, b)| (*a, b)) else { return false };
     // Those are `railway::train::commands`.
     if matches!(rest.first(), Some(&("train" | "trains"))) {

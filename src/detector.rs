@@ -223,7 +223,7 @@ fn measure(host: &mut dyn ServerHost, l: LevelRef, dim: &str, p: IVec3, filter: 
         return Reading { kind: Kind::Pulley, min, count: y, max: p.y };
     }
     if b == crate::rope::WINCH {
-        return Reading { kind: Kind::Rope, min: 0, count: crate::rope::length_at(dim, p) as i32, max: crate::rope::MAX_RANGE as i32 };
+        return Reading { kind: Kind::Rope, min: 0, count: crate::rope::length_at(dim, p) as i32, max: crate::rope::max_range() as i32 };
     }
     let mut kind = Kind::Unsupported;
     let (mut count, mut max) = (0u32, 0u32);

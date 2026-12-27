@@ -2,13 +2,12 @@
 
 use super::*;
 use crate::api::filters::{self, Place, Slot};
-use crate::api::values::Amount;
+use crate::api::values::{self, Amount};
 
 pub(super) const OPACITY: &str = "Opacity";
 /// Distance of the last hit and the block that passed the filter.
 const DISTANCE: &str = "PbDistance";
 const FOUND: &str = "PbFound";
-const RANGE: i32 = 15;
 
 /// `getDirection`: where it looks.
 fn target(s: &State<'_>) -> Direction {
@@ -20,7 +19,7 @@ fn target(s: &State<'_>) -> Direction {
 }
 
 fn length(data: &Compound) -> f64 {
-    f64::from(int(data, VALUE, RANGE).clamp(1, RANGE)) + 0.5
+    f64::from(int(data, VALUE, i32::MAX).clamp(1, crate::cfg::SIM_OPTICAL_SENSOR_RANGE.get().max(1))) + 0.5
 }
 
 /// `tryApplyDye`: grey dyes, by the brightness of their text colour squared.
@@ -279,9 +278,9 @@ pub(super) fn register() {
         above: None,
         format: "%s",
         min: 1,
-        max: RANGE,
+        max: values::Limit::Set(crate::cfg::SIM_OPTICAL_SENSOR_RANGE),
         step: 1,
-        default: RANGE,
+        default: i32::MAX,
         clipboard: "Settings",
         slot: |s, face, _| {
             let f = IVec3::from_array(face);

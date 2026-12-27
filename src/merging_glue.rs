@@ -13,7 +13,6 @@ pub(crate) const ID: &str = "simulated:merging_glue";
 /// Тег `simulated:merging_glue` — `#c:slime_balls`.
 const ITEM: &str = "minecraft:slime_ball";
 /// `SimAssembly.mergingGlueRange`
-const RANGE: f64 = 4.0;
 /// `DURATION`, `WAIT_ASSEMBLE`
 const DURATION: f64 = 10.0;
 const WAIT: u32 = 2;
@@ -130,8 +129,10 @@ fn step(host: &mut dyn ServerHost, b: &mut crate::api::bodies::Bodies<'_>, p: &m
     if b.at(p.own.to_array()).is_some() || b.at(p.other.to_array()).is_some() {
         return p.age < GIVE_UP;
     }
-    // Лёгкое тело становится частью тяжёлого.
-    if b.mass(other) < b.mass(own) {
+    // Лёгкое тело становится частью тяжёлого; но то, что держит поворотный подшипник, остаётся на нём.
+    let held = |id: u64| b.world.subs.get(&id).is_some_and(crate::transport::is_contraption);
+    let own_stays = if held(own) == held(other) { b.mass(other) < b.mass(own) } else { held(own) };
+    if own_stays {
         b.merge(host, other, own, at, to, p.turn.to_array());
     } else {
         b.merge(host, own, other, to, at, p.turn.inverse().to_array());
@@ -154,10 +155,20 @@ pub(crate) fn from_player(host: &mut dyn ServerHost, world: &LevelWorld, level: 
     let (a, b) = (m.pos() + near, m.other() + far);
     let body = |q: IVec3| bearing::parent_of(world, q, 0).map(|(id, _)| id);
     let (Some(own), Some(other)) = (body(m.pos()), body(m.other())) else { return };
+    // Постройка механизма Create — не физическое тело; плита поворотного подшипника — тело.
+    let mechanism = |id: u64| {
+        world.subs.get(&id).is_some_and(|s| {
+            crate::transport::is_contraption(s) && s.bearing.is_none_or(|(at, _)| kinetics::block_of(&crate::transport::state_at(&*host, level, at)) != crate::swivel::ID)
+        })
+    };
+    let swung = |id: u64| world.subs.get(&id).is_some_and(|s| s.bearing.is_some());
+    if mechanism(own) || mechanism(other) || swung(own) && swung(other) {
+        return;
+    }
     let (Some(from), Some(to)) = (seen(world, m.pos()), seen(world, m.other())) else { return };
     let reach = living.attribute_value(&*host, "minecraft:block_interaction_range").unwrap_or(4.5) + 4.0;
     let fits = if near.y != 0 { far == -near } else { far.y == 0 };
-    if own == other || a == b || !fits || to.distance(eye) > reach + 1.0 || from.distance_squared(to) > RANGE * RANGE {
+    if own == other || a == b || !fits || to.distance(eye) > reach + 1.0 || from.distance_squared(to) > crate::cfg::SIM_MERGING_GLUE_RANGE.wide() * crate::cfg::SIM_MERGING_GLUE_RANGE.wide() {
         return;
     }
     let free = |q: IVec3| level.block_state(&*host, q.to_array()).is_some_and(|s| host.block_states().replaceable(s) == Some(true));
@@ -308,7 +319,7 @@ pub(crate) mod client {
             return Some("only_between_sub_levels");
         }
         let level = host.local_player()?.entity().level(host)?;
-        if first.is_some_and(|f| apart(f, s) > RANGE * RANGE) {
+        if first.is_some_and(|f| apart(f, s) > crate::cfg::SIM_MERGING_GLUE_RANGE.wide() * crate::cfg::SIM_MERGING_GLUE_RANGE.wide()) {
             return Some("out_of_range");
         }
         if first.is_some_and(|f| f.real + f.face == s.real + s.face) {
@@ -330,9 +341,9 @@ pub(crate) mod client {
         }
         // `canSupportGlue`: касается ли форма блока этой грани.
         let axis = kinetics::axis_sign(s.face).0;
-        let touches = crate::block_boxes(host, level, s.real).iter().any(|b| if s.face[axis] > 0 { b[axis + 3] > 0.999 } else { b[axis] < 0.001 })
-            // Клетки участка на клиенте коллизий не отдают: там решает сама игра.
-            || level.block_face_sturdy(host, s.real.to_array(), block_face(s.face), mod_api::SupportType::Center) != Some(false);
+        // Форму даёт само состояние: клетки участка у клиента коллизий не отдают.
+        let boxes = level.block_state(host, s.real.to_array()).and_then(|b| level.block_shape(host, b, s.real.to_array(), mod_api::BlockShapeKind::Collision));
+        let touches = boxes.is_none_or(|all| all.iter().any(|b| if s.face[axis] > 0 { b[axis + 3] > 0.999 } else { b[axis] < 0.001 }));
         (!touches).then_some("not_enough_support")
     }
 

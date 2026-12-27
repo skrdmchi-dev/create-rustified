@@ -25,9 +25,10 @@ pub(crate) const WINCH: &str = "simulated:rope_winch";
 pub(crate) const CONNECTOR: &str = "simulated:rope_connector";
 pub(crate) const COUPLING: &str = "simulated:rope_coupling";
 /// `max_rope_range`.
-pub(crate) const MAX_RANGE: f64 = 40.0;
+pub(crate) fn max_range() -> f64 {
+    crate::cfg::SIM_MAX_ROPE_RANGE.wide()
+}
 /// `max_rope_winch_stretch_allowed` (доля).
-const STRETCH: f64 = 0.25;
 /// Предел скорости лебёдки, блоков за тик (`RopeWinchBlockEntity.getMovementSpeed`).
 const MAX_SPEED: f64 = 0.49;
 /// Короче лебёдка не выбирает (последний отрезок верёвки).
@@ -354,7 +355,7 @@ fn link_ends(host: &mut dyn ServerHost, world: &LevelWorld, dim: &str, level: Le
     let ea = end_of(world, l.first, &sa, false)?;
     let eb = end_of(world, l.second, &sb, false)?;
     let d = ea.world.distance(eb.world);
-    if d >= MAX_RANGE {
+    if d >= max_range() {
         return None;
     }
     // Хозяин — лебёдка, если она одна, иначе первый конец.
@@ -429,7 +430,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
         if kinetics::block_of(&so) == WINCH {
             let speed = speeds.get(&owner).copied().unwrap_or(0.0);
             let dl = (speed / 512.0).clamp(-MAX_SPEED, MAX_SPEED);
-            let stretched = dist > r.length * (1.0 + STRETCH);
+            let stretched = dist > r.length * (1.0 + crate::cfg::SIM_MAX_ROPE_STRETCH_ALLOWED.wide() / 100.0);
             if stretched && !r.stretched {
                 r.next_sound = tick;
             }
@@ -438,9 +439,9 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
                 play(host, level, "simulated:block.rope_winch.stretch", ea.world, 0.1, 0.8 + 0.2 * fx::rand() as f32);
                 r.next_sound = tick + 100 + (fx::rand() * 200.0) as u64;
             }
-            let can = if dl < 0.0 { !stretched } else { r.length < MAX_RANGE };
+            let can = if dl < 0.0 { !stretched } else { r.length < max_range() };
             if can && dl != 0.0 {
-                r.length = (r.length + dl).clamp(MIN_LEN.min(before), MAX_RANGE.max(before));
+                r.length = (r.length + dl).clamp(MIN_LEN.min(before), max_range().max(before));
             }
         }
         // Физика: цепочка звеньев между концами (тела, мир).

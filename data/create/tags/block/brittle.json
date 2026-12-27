@@ -168,6 +168,8 @@
     "simulated:modulating_linked_receiver",
     "#simulated:handles",
     "simulated:rope_connector",
-    "simulated:spring"
+    "simulated:spring",
+    "createaddition:chocolate_cake",
+    "createaddition:honey_cake"
   ]
 }

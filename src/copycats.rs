@@ -550,7 +550,7 @@ thread_local! {static HARVEST: Cell<Option<(LevelRef,[i32;3],mod_api::BlockKey,B
 pub(crate) fn material_state(h: &dyn Host, l: LevelRef, pos: [i32; 3]) -> Option<BlockState> {
     h.block_state_id(&at(h, l, pos).unwrap_or_else(|| BASE.to_owned()))
 }
-fn level_of_event(h: &dyn Host, dim: mod_api::LevelDimension) -> Option<LevelRef> {
+pub(crate) fn level_of_event(h: &dyn Host, dim: mod_api::LevelDimension) -> Option<LevelRef> {
     h.level(dim.key().id())
 }
 

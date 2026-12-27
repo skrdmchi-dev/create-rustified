@@ -305,7 +305,7 @@ impl BlockPart for Engine {
     }
 }
 
-fn preferred(shaft: &impl Fn(IVec3) -> bool) -> Option<IVec3> {
+pub(crate) fn preferred(shaft: &impl Fn(IVec3) -> bool) -> Option<IVec3> {
     let mut found: Option<IVec3> = None;
     for d in [IVec3::NEG_Z, IVec3::X, IVec3::Z, IVec3::NEG_X] {
         if shaft(d) {

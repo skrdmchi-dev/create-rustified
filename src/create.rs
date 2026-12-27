@@ -139,6 +139,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::auger::register(r);
     crate::borehead::register(r);
     crate::portable::register(r);
+    crate::addons::register(r);
     crate::crafter::register(r);
     crate::roller::register(r);
     let kinetic = r.block_entity_type("create:kinetic").blocks(&KINETIC_BLOCKS).build();
@@ -757,7 +758,7 @@ impl BlockEntityPart for Kinetic {
                     &*host, level, e.pos, &mut e.entity.nbt, mech::speed_at(dim, pos),
                 )),
                 crate::processing::MIXER => Some(crate::processing::mixer_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt)),
-                crate::processing::MILLSTONE => Some(crate::processing::mill_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt)),
+                crate::processing::MILLSTONE => Some(crate::processing::mill_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt, false)),
                 crate::ejector::EJECTOR => Some(crate::ejector::be_tick(host, &dim.to_owned(), level, pos, &s, &mut e.entity.nbt)),
                 crate::arm::ARM => Some(crate::arm::be_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt)),
                 crate::rope::WINCH => Some(crate::rope::be_tick(dim, pos, &mut e.entity.nbt)),
@@ -1284,6 +1285,12 @@ impl BlockEntityPart for Kinetic {
                         draw_model(draw, "create:block/rope_pulley/rope", &[], None);
                         draw.pop();
                         y += 1.0;
+                    }
+                } else {
+                    // `offset == 0`: the magnet is half inside; let down, it is a block of its own.
+                    let below = host.local_player().and_then(|p| p.entity().level(host)).map(|l| crate::transport::state_at(host, l, pos - IVec3::Y));
+                    if !below.is_some_and(|b| matches!(kinetics::block_of(&b), crate::bearing::ROPE | crate::bearing::MAGNET)) {
+                        draw_model(draw, "create:block/rope_pulley/rope_half_magnet", &[], None);
                     }
                 }
             }

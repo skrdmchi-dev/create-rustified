@@ -19,11 +19,7 @@ const GYRO: &str = "aeronautics:gyroscopic_propeller_bearing";
 const SMART: &str = "aeronautics:smart_propeller";
 
 /// `AeroPhysics`: thrust and airflow of each kind, `AeroStress`: impact of a sail.
-const BEARING_THRUST: f64 = 0.2;
-const BEARING_AIRFLOW: f64 = 0.05;
-const SMART_THRUST: f64 = 1.0;
-const SMART_AIRFLOW: f64 = 0.1;
-const SAIL_IMPACT: f64 = 2.0;
+const SAIL_IMPACT: [crate::cfg::Stress; 2] = [crate::cfg::Stress::impact("propeller_bearing"), crate::cfg::Stress::impact("gyroscopic_propeller_bearing")];
 const SMART_IMPACT: f64 = 4.0;
 /// How far a gyroscopic bearing leans, and how much of that per tick.
 const LEAN: f64 = 12.0;
@@ -306,7 +302,7 @@ fn rings(sails: &[[i32; 3]], normal: DVec3) -> Vec<Layer> {
 fn bearing_output(power: f64, felt: f64, state: &str) -> (f64, f64) {
     let n = normal_of(state);
     let speed = (n.x + n.y + n.z) * felt / 0.3 * handed(state);
-    (power.powf(1.5) * speed * BEARING_THRUST, power.sqrt() * speed * BEARING_AIRFLOW)
+    (power.powf(1.5) * speed * crate::cfg::AERO_PROPELLER_BEARING_THRUST.wide(), power.sqrt() * speed * crate::cfg::AERO_PROPELLER_BEARING_AIRFLOW_MULT.wide())
 }
 
 fn blow(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodies<'_>, pos: [i32; 3], dir: DVec3, thrust: f64, flow: f64, layers: &[Layer]) {
@@ -360,7 +356,7 @@ fn server_tick(host: &mut dyn ServerHost, bodies: &mut crate::api::bodies::Bodie
         let rotation = bodies.at(pos).and_then(|b| bodies.rotation(b)).map(DQuat::from_array);
         let dir = smart_dir(hinge(rotation, x, ceiling), x);
         let speed = s.rpm * way;
-        blow(host, bodies, pos, dir, speed * SMART_THRUST, speed * SMART_AIRFLOW, &[SMART_RING]);
+        blow(host, bodies, pos, dir, speed * crate::cfg::AERO_SMART_PROPELLER_THRUST.wide(), speed * crate::cfg::AERO_SMART_PROPELLER_AIRFLOW.wide(), &[SMART_RING]);
     }
 }
 
@@ -427,7 +423,7 @@ impl BlockEntityPart for Machine {
                     s.powered = powered;
                     let flat: Vec<f64> = s.sails.iter().flatten().map(|v| f64::from(*v)).collect();
                     // `calculateStressApplied`: at least two sails, nothing while it stops.
-                    let impact = if s.slow.is_some() { 0.0 } else { s.sails.len().max(2) as f64 * SAIL_IMPACT };
+                    let impact = if s.slow.is_some() { 0.0 } else { s.sails.len().max(2) as f64 * SAIL_IMPACT[usize::from(block_of(&state) == GYRO)].get() };
                     ([(s.felt * 100.0).round() / 100.0, 1.0], flat, impact)
                 }
                 None if !met.spun && now - met.first < BACK && saved.len() == 2 => ([saved[0], saved[1]], numbers(nbt, SAILS), 0.0),
@@ -477,7 +473,7 @@ impl BlockEntityPart for Machine {
             }
             let (x, ceiling, way) = smart_shape(&state);
             let dir = smart_dir(hinge(shown_rotation(e.pos), x, ceiling), x).to_array();
-            let flow = Flow { pos: e.pos, direction: dir, airflow: rpm * way * SMART_AIRFLOW, layers: &[SMART_RING] };
+            let flow = Flow { pos: e.pos, direction: dir, airflow: rpm * way * crate::cfg::AERO_SMART_PROPELLER_AIRFLOW.wide(), layers: &[SMART_RING] };
             airflow::show(host, &flow, Look { amount: 1.0, smoothing: 0.0, max: 1 }, &mut || airflow::ring(&SMART_RING, dir));
             return;
         }
@@ -650,7 +646,7 @@ fn tooltip(host: &dyn ClientHost, target: &goggles::Target<'_>, tip: &mut goggle
     let block = target.state.id();
     let (thrust, flow) = if block == SMART {
         let rpm = blades(|m| m.get(&pos).map_or(0.0, |b| b.rpm)) * smart_shape(state).2;
-        (rpm * SMART_THRUST, rpm * SMART_AIRFLOW)
+        (rpm * crate::cfg::AERO_SMART_PROPELLER_THRUST.wide(), rpm * crate::cfg::AERO_SMART_PROPELLER_AIRFLOW.wide())
     } else {
         let Some(nbt) = target.data(host) else { return };
         bearing_output((numbers(&nbt, SAILS).len() / 3) as f64, numbers(&nbt, RATE).first().copied().unwrap_or(0.0), state)
@@ -826,7 +822,7 @@ mod tests {
         let sails: Vec<[i32; 3]> = [[1, 0, 0], [2, 0, 0], [-1, 0, 0], [-2, 0, 0], [0, 0, 1], [0, 0, 2], [0, 0, -1], [0, 0, -2]].into();
         assert_eq!(rings(&sails, DVec3::Y), [Layer { offset: 1.0, inner: 0.5, outer: 2.5 }]);
         let (t, a) = bearing_output(8.0, 64.0 * 0.3, "aeronautics:propeller_bearing[facing=up,thrust=pull_when_clockwise]");
-        assert!((t - 8f64.powf(1.5) * 64.0 * 0.2).abs() < 1e-9 && (a - 8f64.sqrt() * 3.2).abs() < 1e-9);
+        assert!((t - 8f64.powf(1.5) * 64.0 * 0.2).abs() < 1e-4 && (a - 8f64.sqrt() * 3.2).abs() < 1e-4);
         assert!(bearing_output(8.0, 1.0, "aeronautics:propeller_bearing[facing=down,thrust=pull_when_clockwise]").0 < 0.0);
         for n in [DVec3::X, DVec3::NEG_X, DVec3::Y, DVec3::NEG_Y, DVec3::Z, DVec3::NEG_Z] {
             assert!((orientation(n) * DVec3::Y - n).length() < 1e-9, "{n}");

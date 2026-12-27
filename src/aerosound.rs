@@ -7,7 +7,7 @@ use mod_api::{SoundPlay, SoundRef, SoundSource, SoundState};
 use std::collections::BTreeMap;
 
 /// One loop: which sound, and whose it is (all burners share one).
-type Key = (&'static str, [i32; 3]);
+pub(crate) type Key = (&'static str, [i32; 3]);
 
 struct Loop {
     sound: SoundRef,
@@ -37,6 +37,11 @@ pub(crate) fn clear_client(host: &dyn ClientHost) {
 
 /// Call every tick: the sound goes on, moved and turned up or down.
 pub(crate) fn keep(host: &dyn ClientHost, key: Key, at: DVec3, volume: f64, pitch: f64) {
+    keep_as(host, SoundSource::Ambient, key, at, volume, pitch);
+}
+
+/// `keep` on another volume slider.
+pub(crate) fn keep_as(host: &dyn ClientHost, source: SoundSource, key: Key, at: DVec3, volume: f64, pitch: f64) {
     // The game takes silence for the end of a sound.
     let (volume, pitch) = (volume.max(0.001) as f32, pitch.clamp(0.5, 2.0) as f32);
     all(|a| {
@@ -47,7 +52,7 @@ pub(crate) fn keep(host: &dyn ClientHost, key: Key, at: DVec3, volume: f64, pitc
             l.sound.set_position(host, at.to_array());
             return;
         }
-        let mut play = SoundPlay::at(key.0, SoundSource::Ambient, at.to_array()).with_volume(volume).with_pitch(pitch);
+        let mut play = SoundPlay::at(key.0, source, at.to_array()).with_volume(volume).with_pitch(pitch);
         play.looping = true;
         if let Some(sound) = host.play_local_sound(&play, 0) {
             a.loops.insert(key, Loop { sound, kept: true });

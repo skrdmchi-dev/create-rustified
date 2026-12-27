@@ -6,7 +6,6 @@ use mod_api::PlayerRef;
 
 pub(super) const HOLDERS: &str = "PbHolders";
 /// `handleMaxForce`, `CONSTRAINT_STIFFNESS`, `CONSTRAINT_DAMPING` and the angular damping.
-const FORCE: f64 = 120.0;
 const STIFFNESS: f64 = 240.0;
 const DAMPING: f64 = 30.0;
 const TWIST: f64 = 4.5;
@@ -146,14 +145,14 @@ pub(super) fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
         let change = soft(away, v, dt);
         if change.length_squared() > 1e-12 {
             let weight = b.inverse_mass(body, at, change.to_array()).max(1e-9);
-            let push = (change / weight).clamp_length_max(FORCE * dt);
+            let push = (change / weight).clamp_length_max(crate::cfg::SIM_HANDLE_MAX_FORCE.wide() * dt);
             b.push(body, push.to_array(), at);
         }
         let w = DVec3::from_array(b.angular_velocity(body));
         if w.length_squared() > 1e-12 {
             let weight = b.inverse_inertia(body, w.to_array()).max(1e-9);
             let slow = w * (1.0 / (1.0 + TWIST * dt) - 1.0);
-            b.twist(body, (slow / weight).clamp_length_max(FORCE * dt).to_array());
+            b.twist(body, (slow / weight).clamp_length_max(crate::cfg::SIM_HANDLE_MAX_FORCE.wide() * dt).to_array());
         }
     }
 }

@@ -1695,6 +1695,11 @@ pub fn soften(body: u64, fast: bool) {
     });
 }
 
+/// The body whose seat the player sits on.
+pub(crate) fn seated_on() -> Option<u64> {
+    with(|st| st.seat.and_then(|s| u64::try_from(s.body).ok()))
+}
+
 /// `sable$getTrackingSubLevel`: is the player on any contraption.
 pub fn riding_any() -> bool {
     with(|st| !st.riding.is_empty())

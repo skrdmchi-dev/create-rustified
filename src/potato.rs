@@ -105,6 +105,8 @@ const TYPES: &[PType] = &[
     PType { items: &["minecraft:baked_potato"], damage: 5, knockback: 0.5, pre: Some(EntityHit::SetOnFire(60)), reload: 15, render: Render::Tumble, velocity: 1.25, ..BASE },
     PType { items: &["minecraft:beetroot"], damage: 2, knockback: 0.1, reload: 5, render: TOWARD2, pitch: 1.6, velocity: 1.6, ..BASE },
     PType { items: &["create:blaze_cake"], damage: 15, knockback: 0.3, pre: Some(EntityHit::SetOnFire(240)), reload: 20, render: Render::Tumble, sticky: true, velocity: 1.1, ..BASE },
+    PType { items: &["createaddition:chocolate_cake"], damage: 8, knockback: 0.1, reload: 15, render: Render::Tumble, sticky: true, pitch: 0.8, velocity: 1.1, ..BASE },
+    PType { items: &["createaddition:honey_cake"], damage: 8, knockback: 0.1, reload: 15, render: Render::Tumble, sticky: true, pitch: 0.8, ..BASE },
     PType { items: &["minecraft:cake"], damage: 8, knockback: 0.1, reload: 15, render: Render::Tumble, sticky: true, velocity: 1.1, ..BASE },
     PType { items: &["minecraft:carrot"], damage: 4, knockback: 0.3, on_block: Some(BlockHit::PlantCrop), reload: 12, render: TOWARD1, pitch: 1.5, velocity: 1.45, ..BASE },
     PType { items: &["create:chocolate_glazed_berries"], damage: 4, knockback: 0.2, render: Render::Tumble, pitch: 1.25, split: 3, velocity: 1.05, ..BASE },
@@ -206,7 +208,7 @@ const TYPES: &[PType] = &[
 ];
 
 /// Пустой тип (`AllPotatoProjectileTypes.FALLBACK`).
-const FALLBACK: usize = 9;
+const FALLBACK: usize = 11;
 
 /// `PotatoCannonProjectileType.getTypeForItem`.
 fn type_for(id: &str) -> Option<usize> {
@@ -1089,7 +1091,7 @@ pub struct HitMsg {
 pub(crate) static SHOT_TO_CLIENT: OnceLock<mod_api::ToClient<ShotMsg>> = OnceLock::new();
 pub(crate) static HIT_TO_CLIENT: OnceLock<mod_api::ToClient<HitMsg>> = OnceLock::new();
 
-fn near_players(host: &mut dyn ServerHost, dim: &str, at: DVec3, range: f64) -> Vec<PlayerRef> {
+pub(crate) fn near_players(host: &mut dyn ServerHost, dim: &str, at: DVec3, range: f64) -> Vec<PlayerRef> {
     host.players()
         .server_players()
         .into_iter()
@@ -1518,6 +1520,29 @@ pub(crate) fn render_hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEven
     let (anim_now, dont) = client(|c| if right { (c.right, c.dont_right) } else { (c.left, c.dont_left) });
     let equip = if anim_now > 0.01 || dont { 0.0 } else { render.equip };
     let flip: f32 = if right { 1.0 } else { -1.0 };
+    // `PotatoCannonRenderHandler.transformHand`.
+    let arm = |draw: &mut dyn BlockEntityDrawContext| {
+        draw.translate([flip * -0.09, -0.275, -0.25]);
+        draw.rotate_about(Z, flip * -10.0, [0.0; 3]);
+    };
+    gadget_hand(e, right, recoil, equip, &arm, &|draw| {
+        // `transformTool`.
+        draw.translate([flip * -0.1, 0.0, 0.14]);
+        draw.scale([0.75; 3]);
+        draw.rotate_about(X, recoil * 80.0, [0.0; 3]);
+        let speed = animation(right, pt);
+        let angle = ((draw.animation_time() as f32) * -2.5 + 360.0 * (speed * 5.0).clamp(0.0, 1.0)) % 360.0;
+        draw_cannon(draw, right, angle);
+    });
+    Flow::Cancel
+}
+
+type Pen<'a> = &'a dyn Fn(&mut dyn BlockEntityDrawContext);
+
+/// `onRenderPlayerHand`: the arm and the gadget; `arm` and `tool` are what each handler changes.
+pub(crate) fn gadget_hand(e: &mut mod_api::RenderHandEvent<'_, '_>, right: bool, recoil: f32, equip: f32, arm: Pen<'_>, tool: Pen<'_>) {
+    let render = &*e.render;
+    let flip: f32 = if right { 1.0 } else { -1.0 };
     let swing = render.swing;
     let pi = std::f32::consts::PI;
     let f1 = swing.sqrt();
@@ -1540,9 +1565,7 @@ pub(crate) fn render_hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEven
     draw.rotate_about(Y, flip * -135.0, [0.0; 3]);
     draw.translate([flip * 5.6, 0.0, 0.0]);
     draw.rotate_about(Y, flip * 40.0, [0.0; 3]);
-    // `PotatoCannonRenderHandler.transformHand`.
-    draw.translate([flip * -0.09, -0.275, -0.25]);
-    draw.rotate_about(Z, flip * -10.0, [0.0; 3]);
+    arm(&mut *draw);
     crate::extendo::draw_arm(draw, render.player, right);
     draw.pop();
 
@@ -1551,15 +1574,8 @@ pub(crate) fn render_hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEven
     draw.translate([flip * (f2 + 0.64 - 0.1), f3 - 0.4 + equip * -0.6, f4 - 0.72 - 0.1 + recoil]);
     draw.rotate_about(Y, flip * f6 * 70.0, [0.0; 3]);
     draw.rotate_about(Z, flip * f5 * -20.0, [0.0; 3]);
-    // `transformTool`.
-    draw.translate([flip * -0.1, 0.0, 0.14]);
-    draw.scale([0.75; 3]);
-    draw.rotate_about(X, recoil * 80.0, [0.0; 3]);
-    let speed = animation(right, pt);
-    let angle = ((draw.animation_time() as f32) * -2.5 + 360.0 * (speed * 5.0).clamp(0.0, 1.0)) % 360.0;
-    draw_cannon(draw, right, angle);
+    tool(&mut *draw);
     draw.pop();
-    Flow::Cancel
 }
 
 /// `getArmPose`: держит как заряженный арбалет.
@@ -1673,7 +1689,7 @@ mod tests {
 
     #[test]
     fn types_like_create() {
-        assert_eq!(type_for("minecraft:potato"), Some(19));
+        assert_eq!(type_for("minecraft:potato"), Some(21));
         assert_eq!(TYPES[type_for("minecraft:cod").unwrap()].render, TOWARD1);
         assert!(TYPES[FALLBACK].items.is_empty());
         assert_eq!(type_for("minecraft:stone"), None);

@@ -314,7 +314,6 @@ fn immovable_block(id: &str) -> bool {
 }
 
 /// Предел физического сборщика (`SimAssembly.maxBlocksMoved`).
-pub(crate) const MAX_BLOCKS_ASSEMBLED: usize = 128_000;
 
 /// Соседи, через которые собирает физический сборщик: грани, потом рёбра.
 fn loose_offsets() -> impl Iterator<Item = IVec3> {
@@ -439,7 +438,7 @@ impl Search<'_> {
         // Медовый клей: области, уже вошедшие в постройку (`honeyCache`), — в начале списка.
         let honey: Vec<GlueBox> = self.glue.iter().filter(|g| self.loose && g.honey).copied().collect();
         let mut used: Vec<GlueBox> = honey.iter().filter(|g| seeds.iter().any(|s| g.contains(*s))).copied().collect();
-        let limit = if self.loose { MAX_BLOCKS_ASSEMBLED } else { cfg::MAX_BLOCKS_MOVED.get() as usize };
+        let limit = if self.loose { cfg::SIM_MAX_BLOCKS_MOVED.get() as usize } else { cfg::MAX_BLOCKS_MOVED.get() as usize };
         let min_y = self.level.dimension_shape(self.host).map_or(-64, |s| s.min_y);
         let max_y = self.level.dimension_shape(self.host).map_or(320, |s| s.min_y + s.height);
         let push = |frontier: &mut VecDeque<IVec3>, queued: &mut HashSet<IVec3>, seen: &HashSet<IVec3>, p: IVec3| {

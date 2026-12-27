@@ -11,11 +11,6 @@ pub(crate) const ID: &str = "simulated:docking_connector";
 pub(crate) const PAIRED: &str = "simulated:paired_docking_connector";
 const PARTS: &str = "simulated:block/docking_connector/";
 /// `SimPhysics`: сила, пределы ускорений, допуски стыковки.
-const STRENGTH: f64 = 1000.0;
-const MAX_PUSH: f64 = 500.0;
-const MAX_TURN: f64 = 50.0;
-const ANGLE: f64 = 20.0;
-const DISTANCE: f64 = 0.5;
 /// `getDampingRatio`
 const DAMPING: f64 = 0.8;
 /// `DockingConnectorTank`: мБ
@@ -204,7 +199,7 @@ impl Seat {
 
     /// `setMagneticMoment`
     fn moment(&self) -> DVec3 {
-        self.turn * self.facing.as_dvec3() * STRENGTH.sqrt()
+        self.turn * self.facing.as_dvec3() * crate::cfg::SIM_DOCKING_CONNECTOR_STRENGTH.wide().sqrt()
     }
 }
 
@@ -266,8 +261,8 @@ fn attraction(a: &Seat, b: &Seat, near: f64, r: &Answer<'_>) -> Option<Force> {
     let (mut first, mut second) = (swing + straighten, -swing - straighten);
     let mut both = first - second;
     let limit = |v: DVec3, max: f64| if v.length() > max { max / v.length() } else { 1.0 };
-    let by_push = limit(push * (r.mass)(push), MAX_PUSH);
-    let by_turn = limit(both * (r.inertia)(both), MAX_TURN);
+    let by_push = limit(push * (r.mass)(push), crate::cfg::SIM_DOCKING_CONNECTOR_LINEAR_ACCELERATION_CLAMPING.wide());
+    let by_turn = limit(both * (r.inertia)(both), crate::cfg::SIM_DOCKING_CONNECTOR_ANGULAR_ACCELERATION_CLAMPING.wide());
     let mixed = by_push.min(by_turn);
     push *= mixed;
     first *= mixed;
@@ -415,7 +410,7 @@ fn pair_up(host: &mut dyn ServerHost, world: &mut LevelWorld, level: LevelRef, d
     if !force && near < 1e6 && apart.length_squared() > near * near * 2.0 {
         return;
     }
-    let fits = rest.length() < ANGLE.to_radians() && apart.length() < DISTANCE;
+    let fits = rest.length() < crate::cfg::SIM_DOCKING_CONNECTOR_ANGLE_TOLERANCE.wide().to_radians() && apart.length() < crate::cfg::SIM_DOCKING_CONNECTOR_DISTANCE_TOLERANCE.wide();
     if !force && !fits {
         if x.phase == Phase::Locking && y.phase == Phase::Locking {
             undock(world, dim, p);
@@ -1062,7 +1057,7 @@ mod tests {
         let (a, b) = facing_pair(IVec3::X, 1.0);
         let f = attraction(&a, &b, f64::MAX, &r).unwrap();
         assert!(f.push.x > 1.0 && f.push.y.abs() < 1e-9, "{f:?}");
-        assert!(f.push.length() <= MAX_PUSH + 1e-6);
+        assert!(f.push.length() <= crate::cfg::SIM_DOCKING_CONNECTOR_LINEAR_ACCELERATION_CLAMPING.wide() + 1e-6);
         let mut back = b;
         back.facing = IVec3::X;
         assert!(attraction(&a, &back, f64::MAX, &r).is_none());
