@@ -31,6 +31,7 @@ pub(crate) mod nameplate;
 pub(crate) mod names;
 mod optical;
 pub(crate) mod plunger;
+pub(crate) mod staff;
 mod pointer;
 mod receivers;
 pub(crate) mod sensors;
@@ -363,6 +364,7 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
     ui::tick(host);
     diagram::client_tick(host);
     plunger::client_tick(host);
+    staff::client_tick(host);
 }
 
 pub(crate) fn client_clear() {
@@ -373,6 +375,7 @@ pub(crate) fn client_clear() {
     typewriter::clear();
     diagram::clear();
     plunger::clear();
+    staff::clear();
 }
 
 pub(crate) fn clear_server() {
@@ -388,12 +391,14 @@ pub(crate) fn clear_server() {
     plunger::clear_server();
     bouncy::clear();
     names::clear_server();
+    staff::clear_server();
 }
 
 /// `submit_custom_geometry`: the beams of the optical sensors.
 pub(crate) fn draw_world(host: &dyn ClientHost, draw: &mut dyn mod_api::WorldDrawContext, partial: f32) {
     optical::draw_world(draw, partial);
     plunger::draw_world(host, draw, partial);
+    staff::draw_world(host, draw, partial);
 }
 
 /// `Quaternion` of `Direction.getRotation` as turns about the middle of the block: a model made facing
@@ -858,6 +863,8 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     typewriter::register(r);
     diagram::register(r);
     plunger::register(r);
+    staff::register(r);
+    weights();
 }
 
 #[cfg(test)]
@@ -895,5 +902,18 @@ mod tests {
         for (i, d) in SIDES.into_iter().enumerate() {
             assert_eq!(d as usize, i);
         }
+    }
+}
+
+/// `sable/tags/block` and `physics_block_properties` of Simulated and Offroad, where the names of
+/// the blocks do not tell the weight.
+fn weights() {
+    use crate::api::materials::{Material, set};
+    set(crate::wheel::MOUNT, Material::weight(2.0));
+    set("offroad:rockcutting_wheel", Material::weight(4.0));
+    set("simulated:rope_connector", Material::weight(0.25));
+    set("simulated:paired_docking_connector", Material::weight(0.5).volume(0.5));
+    for id in ["simulated:directional_linked_receiver", "simulated:modulating_linked_receiver"] {
+        set(id, Material::weight(0.25).volume(0.25));
     }
 }

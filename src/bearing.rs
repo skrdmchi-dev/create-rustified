@@ -1246,6 +1246,18 @@ pub(crate) fn hold(world: &mut LevelWorld, dim: &str, pos: IVec3, f: IVec3, pare
     }
 }
 
+/// Угол, который держит запертый следящий подшипник, градусы.
+pub(crate) fn goal(dim: &str, pos: IVec3) -> Option<f64> {
+    with(|b| b.target.get(&(dim.to_owned(), pos)).copied())
+}
+
+/// Угол из сохранения (`TargetAngle`): действует, пока подшипник не выбрал другой.
+pub(crate) fn set_goal(dim: &str, pos: IVec3, angle: f64) {
+    with(|b| {
+        b.target.entry((dim.to_owned(), pos)).or_insert(angle);
+    });
+}
+
 /// Подшипник `pos` больше ничего не держит.
 pub(crate) fn forget(dim: &str, pos: IVec3) {
     reset_state(dim, pos);

@@ -39,6 +39,7 @@
     "#simulated:nameplate_blocks",
     "simulated:laser_pointer",
     "simulated:navigation_table",
-    "simulated:linked_typewriter"
+    "simulated:linked_typewriter",
+    "offroad:wheel_mount"
   ]
 }

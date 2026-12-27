@@ -1551,7 +1551,7 @@ pub(crate) fn model_ref(name: &str) -> Option<ModelRef> {
 /// Найти отдельные модели после загрузки ресурсов (и после каждой перезагрузки).
 pub(crate) fn resolve_models(host: &dyn ClientHost) {
     let mut out = HashMap::new();
-    for name in kinetics::EXTRA_MODELS.iter().copied().chain(crate::simulated::plunger::MODELS).chain(crate::cart::visual::MODELS).chain(crate::wheelwood::models()).chain(crate::ponder::water::models()).chain(crate::ponder::bigwater::MODELS).chain(crate::api::kinetics::models()) {
+    for name in kinetics::EXTRA_MODELS.iter().copied().chain(crate::simulated::plunger::MODELS).chain(crate::simulated::staff::MODELS).chain(crate::cart::visual::MODELS).chain(crate::wheelwood::models()).chain(crate::ponder::water::models()).chain(crate::ponder::bigwater::MODELS).chain(crate::api::kinetics::models()) {
         let Ok(id) = mod_api::Identifier::parse(name) else { continue };
         match host.render_assets().model(&id) {
             Ok(m) => {

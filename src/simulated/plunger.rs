@@ -616,7 +616,7 @@ pub(super) fn client_tick(host: &mut dyn ClientHost) {
 }
 
 /// The camera's right, up and back.
-fn axes(yaw: f32, pitch: f32) -> DMat3 {
+pub(super) fn axes(yaw: f32, pitch: f32) -> DMat3 {
     let back = -crate::package::look_angle(yaw, pitch);
     let (s, c) = f64::from(yaw).to_radians().sin_cos();
     let right = DVec3::new(-c, 0.0, -s);
@@ -625,8 +625,11 @@ fn axes(yaw: f32, pitch: f32) -> DMat3 {
 
 /// `getFirstPersonFocusPos`: a point of the hand's view, with its own field of view, in the world.
 fn first_person(host: &dyn ClientHost) -> Option<DVec3> {
+    first_person_at(host, client(|c| c.focus))
+}
+
+pub(super) fn first_person_at(host: &dyn ClientHost, p: DVec3) -> Option<DVec3> {
     let cam = host.camera()?;
-    let p = client(|c| c.focus);
     let fov = f64::from(cam.fov_degrees);
     let wider = (fov / 2.0).to_radians().tan() / 35f64.to_radians().tan();
     let p = DVec3::new(p.x * wider, p.y * wider, p.z) * (100.0 / fov);
@@ -884,25 +887,28 @@ pub(crate) fn register_renderer(e: &mut mod_api::RegisterSpecialModelRendererEve
 }
 
 /// Draws and keeps where it is.
-struct Pen<'a> {
-    draw: &'a mut dyn BlockEntityDrawContext,
-    at: DAffine3,
+pub(super) struct Pen<'a> {
+    pub(super) draw: &'a mut dyn BlockEntityDrawContext,
+    pub(super) at: DAffine3,
 }
 
-impl Pen<'_> {
-    fn go(&mut self, v: DVec3) {
+impl<'a> Pen<'a> {
+    pub(super) fn new(draw: &'a mut dyn BlockEntityDrawContext) -> Self {
+        Pen { draw, at: DAffine3::IDENTITY }
+    }
+    pub(super) fn go(&mut self, v: DVec3) {
         self.draw.translate(v.as_vec3().to_array());
         self.at *= DAffine3::from_translation(v);
     }
-    fn turn(&mut self, axis: DVec3, degrees: f32) {
+    pub(super) fn turn(&mut self, axis: DVec3, degrees: f32) {
         self.draw.rotate_about(axis.as_vec3().to_array(), degrees, [0.0; 3]);
         self.at *= DAffine3::from_quat(DQuat::from_axis_angle(axis, f64::from(degrees).to_radians()));
     }
-    fn scale(&mut self, k: f64) {
+    pub(super) fn scale(&mut self, k: f64) {
         self.draw.scale([k as f32; 3]);
         self.at *= DAffine3::from_scale(DVec3::splat(k));
     }
-    fn model(&mut self, name: &str, at: DVec3) {
+    pub(super) fn model(&mut self, name: &str, at: DVec3) {
         self.draw.push();
         self.draw.translate(at.as_vec3().to_array());
         if let Some(m) = crate::create::model_ref(name) {

@@ -2736,6 +2736,7 @@ pub(crate) const TAB_ITEMS: &[(&str, u16)] = &[
     ("simulated:brown_portable_engine", 1024),
     ("simulated:contraption_diagram", 1024),
     ("simulated:copper_handle", 1024),
+    ("simulated:creative_physics_staff", 1024),
     ("simulated:cyan_handle", 1024),
     ("simulated:cyan_nameplate", 1024),
     ("simulated:cyan_portable_engine", 1024),
