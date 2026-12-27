@@ -444,7 +444,7 @@ fn push(b: &Balloon, bodies: &mut crate::api::bodies::Bodies<'_>) {
     let local = DVec3::new(axes[0].dot(gradient), axes[1].dot(gradient), axes[2].dot(gradient));
     let shift = b.shape.spread * local / (b.shape.capacity.max(1.0) * pressure);
     let Some(at) = bodies.to_world(body, (b.shape.center + shift).to_array()) else { return };
-    bodies.push(body, [0.0, gravity.abs() * lift * pressure * crate::api::bodies::TICK, 0.0], at);
+    bodies.push_named(crate::physics::ForceGroup::BalloonLift, body, [0.0, gravity.abs() * lift * pressure * crate::api::bodies::TICK, 0.0], at);
 }
 
 // ───────────────────────── burner and vent ─────────────────────────

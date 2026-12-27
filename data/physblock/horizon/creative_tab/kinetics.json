@@ -780,6 +780,8 @@
     "simulated:auger_shaft",
     "simulated:auger_cog",
     "offroad:borehead_bearing",
-    "offroad:rockcutting_wheel"
+    "offroad:rockcutting_wheel",
+    "simulated:contraption_diagram",
+    "simulated:plunger_launcher"
   ]
 }

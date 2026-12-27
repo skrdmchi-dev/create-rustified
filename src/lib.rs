@@ -2735,6 +2735,33 @@ fn register_payloads(r: &mut dyn Registrar) {
     let _=blueprint::SERVER.set(bp_action);
     let bp_open=view.play_to_client_typed::<blueprint::Open>(PayloadId("physblock:crafting_blueprint_open".into()), |a,_| {blueprint::open(a);Ok(())});
     let _=blueprint::CLIENT.set(bp_open);
+    let diagram_act = view.play_to_server_typed::<simulated::diagram::Act>(PayloadId("physblock:contraption_diagram_action".into()), |a, c| {
+        let p = c.player().map_err(|e| format!("{e:?}"))?;
+        simulated::diagram::queue(p.uuid(), a);
+        Ok(())
+    });
+    let _ = simulated::diagram::SERVER.set(diagram_act);
+    let diagram_sheet = view.play_to_client_typed::<simulated::diagram::Sheet>(PayloadId("physblock:contraption_diagram".into()), |s, _| {
+        simulated::diagram::receive(s);
+        Ok(())
+    });
+    let _ = simulated::diagram::CLIENT.set(diagram_sheet);
+    let hit = view.play_to_server_typed::<simulated::plunger::Hit>(PayloadId("physblock:plunger_hit".into()), |h, c| {
+        let p = c.player().map_err(|e| format!("{e:?}"))?;
+        simulated::plunger::queue_hit(p.uuid(), h);
+        Ok(())
+    });
+    let _ = simulated::plunger::HIT.set(hit);
+    let all = view.play_to_client_typed::<simulated::plunger::Plungers>(PayloadId("physblock:plungers".into()), |m, _| {
+        simulated::plunger::heard(m);
+        Ok(())
+    });
+    let _ = simulated::plunger::TO_CLIENT.set(all);
+    let shot = view.play_to_client_typed::<simulated::plunger::Shot>(PayloadId("physblock:plunger_shot".into()), |m, _| {
+        simulated::plunger::shot(m);
+        Ok(())
+    });
+    let _ = simulated::plunger::SHOT.set(shot);
 
     let leff = view.play_to_client_typed::<stocklink::LinkEffect>(PayloadId("physblock:link_effect".into()), |msg, _| {
         stocklink::on_effect(msg);
@@ -3431,6 +3458,8 @@ fn client_interaction(host: &mut dyn ClientHost, event: &mut InteractionKeyMappi
     // Луч от глаз по взгляду; ванильная цель дальше тела — значит, клик по телу.
     // (С миксином прицела ванильная цель за телом уже отброшена; без него считаем здесь.)
     update_aim_at(host, REACH);
+    if simulated::plunger::client_input(host, event) { return Flow::Cancel; }
+    if simulated::diagram::client_input(host, event) { return Flow::Cancel; }
     if client::aimed().is_none() && railway::curve_break::interaction(host, event) { return Flow::Cancel; }
     if client::aimed().is_none() && arm::client_deselect(host,event) { return Flow::Cancel; }
     if client::aimed().is_none() && ejector::client_attack(host, event) { return Flow::Cancel; }
@@ -3593,8 +3622,13 @@ impl Hooks for Mod {
         materials::legacy::tint(host, event);
     }
 
+    fn modify_baking_result(&self, _cx: &RegistrationContext, event: &mut mod_api::ModifyBakingResultEvent<'_, '_>) {
+        simulated::diagram_draw::bake(event.models);
+    }
+
     fn standalone_models(&self, _cx: &RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {
         event.models.extend(kinetics::EXTRA_MODELS.iter().map(|m| m.to_string()));
+        event.models.extend(simulated::plunger::MODELS.iter().map(|m| m.to_string()));
         event.models.extend(cart::visual::MODELS.iter().map(|m| m.to_string()));
         event.models.extend(wheelwood::models().map(str::to_owned));
         // Resolve only in the private Water package; lookup alone does not
@@ -3662,6 +3696,9 @@ impl Hooks for Mod {
             return Flow::Cancel;
         }
         if potato::render_hand(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
+        if simulated::plunger::render_hand(host, event) == Flow::Cancel {
             return Flow::Cancel;
         }
         if extendo::render_hand(host, event) == Flow::Cancel {
@@ -3842,7 +3879,7 @@ impl Hooks for Mod {
         worldshaper::draw_preview(e.draw);
         symmetry::draw_world(host, &mut *e.draw, e.view.game_time, e.view.partial_tick);
         schematic_ui::preview(e.draw);
-        simulated::draw_world(&mut *e.draw, e.view.partial_tick);
+        simulated::draw_world(host, &mut *e.draw, e.view.partial_tick);
         potato::frame(host);
     }
 
@@ -3889,7 +3926,7 @@ impl Hooks for Mod {
         if factory_ui::mouse(host, e.screen.mouse, e.button, true) || displaylink::mouse(host, e.screen.mouse, e.button, true) {
             return Flow::Cancel;
         }
-        if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,true) || railway::station::ui::mouse(host,e.screen.mouse,e.button,true) || elevator_ui::mouse(host,e.screen.mouse,e.button,true) || clipboard_ui::mouse(host, e.screen.mouse, e.button, true) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, true) || symmetry_ui::mouse(host, e.screen.mouse, e.button, true) || sequencer_ui::mouse(host, e.screen.mouse, e.button, true) || simulated::ui::mouse(host, e.screen.mouse, e.button, false) || threshold_ui::mouse(host, e.screen.mouse, e.button, true) || filterui::mouse_button(host, e.button, true, e.screen.mouse) {
+        if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,true) || railway::station::ui::mouse(host,e.screen.mouse,e.button,true) || elevator_ui::mouse(host,e.screen.mouse,e.button,true) || clipboard_ui::mouse(host, e.screen.mouse, e.button, true) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, true) || symmetry_ui::mouse(host, e.screen.mouse, e.button, true) || sequencer_ui::mouse(host, e.screen.mouse, e.button, true) || simulated::ui::mouse(host, e.screen.mouse, e.button, true) || threshold_ui::mouse(host, e.screen.mouse, e.button, true) || filterui::mouse_button(host, e.button, true, e.screen.mouse) {
             return Flow::Cancel;
         }
         if createui::screen_button(host, e.button, true) { Flow::Cancel } else { Flow::Continue }
@@ -3910,7 +3947,7 @@ impl Hooks for Mod {
         if factory_ui::mouse(host, e.screen.mouse, e.button, false) || displaylink::mouse(host, e.screen.mouse, e.button, false) {
             return Flow::Cancel;
         }
-        if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,false) || railway::station::ui::mouse(host,e.screen.mouse,e.button,false) || elevator_ui::mouse(host,e.screen.mouse,e.button,false) || clipboard_ui::mouse(host, e.screen.mouse, e.button, false) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, false) || symmetry_ui::mouse(host, e.screen.mouse, e.button, false) || sequencer_ui::mouse(host, e.screen.mouse, e.button, false) || simulated::ui::mouse(host, e.screen.mouse, e.button, true) || threshold_ui::mouse(host, e.screen.mouse, e.button, false) || filterui::mouse_button(host, e.button, false, e.screen.mouse) {
+        if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,false) || railway::station::ui::mouse(host,e.screen.mouse,e.button,false) || elevator_ui::mouse(host,e.screen.mouse,e.button,false) || clipboard_ui::mouse(host, e.screen.mouse, e.button, false) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, false) || symmetry_ui::mouse(host, e.screen.mouse, e.button, false) || sequencer_ui::mouse(host, e.screen.mouse, e.button, false) || simulated::ui::mouse(host, e.screen.mouse, e.button, false) || threshold_ui::mouse(host, e.screen.mouse, e.button, false) || filterui::mouse_button(host, e.button, false, e.screen.mouse) {
             return Flow::Cancel;
         }
         if createui::screen_button(host, e.button, false) { Flow::Cancel } else { Flow::Continue }
@@ -4112,6 +4149,9 @@ impl Hooks for Mod {
 
     fn get_arm_pose(&self, _host: &dyn ClientHost, e: &mut mod_api::GetArmPoseEvent<'_>) -> Option<mod_api::ArmPose> {
         if let Some(p) = potato::arm_pose(_host, e) {
+            return Some(p);
+        }
+        if let Some(p) = simulated::plunger::arm_pose(_host, e) {
             return Some(p);
         }
         chainconv::arm_pose(e)
@@ -4654,6 +4694,7 @@ impl Hooks for Mod {
         extendo::register_renderer(event);
         symmetry::register_renderer(event);
         potato::register_renderer(event);
+        simulated::plunger::register_renderer(event);
     }
 
     fn level_tick_pre(&self, host: HostSide, event: &mut LevelTickPreEvent) {
@@ -4841,6 +4882,10 @@ impl Hooks for Mod {
     }
 
     fn entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPostEvent<'_>) {
+        if event.kind == simulated::diagram::ID {
+            if let Some(e) = host.entity(event.entity) { simulated::diagram::entity_tick(host, e); }
+            return;
+        }
         if event.kind==blueprint::ID{if let Some(e)=host.entity(event.entity){blueprint::entity_tick(host,e);}return;}
         if event.kind == "minecraft:item" {
             if let Some(e) = host.entity(event.entity) {
@@ -4907,6 +4952,7 @@ impl Hooks for Mod {
         pkgentity::register_renderers(event);
         potato::register_renderers(event);
         blueprint::renderer(event);
+        simulated::diagram::renderer(event);
     }
 
     fn right_click_block(&self, mut host: HostSide, event: &mut RightClickBlockEvent<'_>) -> Flow {

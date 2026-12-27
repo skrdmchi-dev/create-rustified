@@ -106,7 +106,7 @@ pub(super) fn bodies_tick(b: &mut Bodies<'_>) {
             }
             for (m, f, t) in [(one, force * k, t1 * k), (two, force * -k, t2 * k)] {
                 if let Some(id) = m.body {
-                    b.push(id, f.to_array(), m.at.to_array());
+                    b.push_named(crate::physics::ForceGroup::Magnetic, id, f.to_array(), m.at.to_array());
                     b.twist(id, t.to_array());
                 }
             }

@@ -674,7 +674,7 @@ fn sag_point(a: DVec3, b: DVec3, len: f64, t: f64) -> DVec3 {
     a.lerp(b, t) - DVec3::Y * (4.0 * sag * t * (1.0 - t))
 }
 
-fn light_at(host: &dyn ClientHost, p: DVec3) -> mod_api::LightCoords {
+pub(crate) fn light_at(host: &dyn ClientHost, p: DVec3) -> mod_api::LightCoords {
     let Some(level) = host.local_player().and_then(|pl| pl.entity().level(host)) else { return mod_api::LightCoords::FULL_BRIGHT };
     let q = p.floor().as_ivec3().to_array();
     let block = level.brightness(host, mod_api::LightLayer::Block, q).unwrap_or(15).clamp(0, 15) as u8;

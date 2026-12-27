@@ -570,7 +570,7 @@ fn never_launched(id: &str) -> bool {
         "minecraft:item" | "create:package" | "minecraft:area_effect_cloud" | "minecraft:marker" | "minecraft:interaction" | "minecraft:ominous_item_spawner"
             | "minecraft:block_display" | "minecraft:item_display" | "minecraft:text_display"
             // Не ходят сами (`Entity.move`) и на плиту не падают.
-            | "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" | "minecraft:leash_knot" | "minecraft:lightning_bolt" | "create:crafting_blueprint"
+            | "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" | "minecraft:leash_knot" | "minecraft:lightning_bolt" | "create:crafting_blueprint" | crate::simulated::diagram::ID
     )
 }
 
