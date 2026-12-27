@@ -135,6 +135,17 @@ impl Bodies<'_> {
         self.world.scene.apply_angular_impulse(body, DVec3::from_array(impulse) * SABLE_MASS);
     }
 
+    /// Moves the body whose middle is within two blocks of `near` straight down, middle to height `y`.
+    pub(crate) fn lower_to(&mut self, near: DVec3, y: f64) -> bool {
+        let scene = &mut self.world.scene;
+        for id in scene.body_ids() {
+            if let Some(p) = scene.pose(id).filter(|p| (p.com_world() - near).abs().max_element() < 2.0) {
+                return scene.set_pose(id, p.origin + DVec3::Y * (y - p.com_world().y), p.rotation);
+            }
+        }
+        false
+    }
+
     /// The body right under someone's feet.
     pub(crate) fn standing(&self, feet: [f64; 3]) -> Option<u64> {
         self.world.scene.body_at(DVec3::from_array(feet) - DVec3::Y * 0.2)

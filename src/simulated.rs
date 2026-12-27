@@ -872,6 +872,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     plunger::register(r);
     staff::register(r);
     endsea::register(r);
+    presets::register(r);
     weights();
 }
 

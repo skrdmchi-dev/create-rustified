@@ -4,6 +4,7 @@
 use super::*;
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Preset {
@@ -37,10 +38,31 @@ struct Joining {
     waited: u32,
 }
 
+/// How far the platform of a new End sea is.
+static PLATFORM: AtomicU8 = AtomicU8::new(WAITING);
+const WAITING: u8 = 0;
+const LAID: u8 = 1;
+const AFLOAT: u8 = 2;
+
+/// Puts the platform that was laid at y 100 where the sea carries it.
+fn bodies_tick(_: &mut dyn ServerHost, b: &mut Bodies<'_>) {
+    if PLATFORM.load(Relaxed) != LAID || b.dimension != "minecraft:the_end" {
+        return;
+    }
+    if b.lower_to(DVec3::new(0.0, 100.5, 0.0), -41.0) {
+        PLATFORM.store(AFLOAT, Relaxed);
+    }
+}
+
+pub(super) fn register(_r: &mut dyn Registrar) {
+    bodies::on_tick(bodies_tick);
+}
+
 static JOINING: Mutex<Option<Joining>> = Mutex::new(None);
 
 pub(super) fn clear_server() {
     *JOINING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    PLATFORM.store(WAITING, Relaxed);
 }
 
 /// `onPlayerJoin`.
@@ -73,16 +95,25 @@ pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef) {
                 }
                 true
             }
-            // `onChunkLoad`: ten by ten blocks of stone, afloat.
-            Preset::EndSea => {
-                run("execute in minecraft:the_end run forceload add -16 -16 15 15");
-                let made = run("execute in minecraft:the_end run fill -5 -41 -5 4 -41 4 minecraft:stone")
-                    && run("execute in minecraft:the_end run physblock assemble -5 -41 -5 4 -41 4");
-                if made {
-                    run("execute in minecraft:the_end run forceload remove -16 -16 15 15");
+            // `onChunkLoad`: ten by ten blocks of stone, afloat. The End has no blocks as low as that, so
+            // they are laid higher up and the contraption is put in its place.
+            Preset::EndSea => match PLATFORM.load(Relaxed) {
+                WAITING => {
+                    run("execute in minecraft:the_end run forceload add -16 -16 15 15");
+                    if run("execute in minecraft:the_end run fill -5 100 -5 4 100 4 minecraft:stone")
+                        && run("execute in minecraft:the_end run physblock assemble -5 100 -5 4 100 4")
+                    {
+                        PLATFORM.store(LAID, Relaxed);
+                    }
+                    false
                 }
-                made
-            }
+                LAID => false,
+                _ => {
+                    run("execute in minecraft:the_end run forceload remove -16 -16 15 15");
+                    PLATFORM.store(WAITING, Relaxed);
+                    true
+                }
+            },
         };
         let tired = JOINING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_none_or(|j| j.waited > 1200);
         if !ready && !tired {
@@ -99,8 +130,12 @@ pub(crate) fn tick(host: &mut dyn ServerHost, level: LevelRef) {
             let there = p.level(&*host).and_then(|l| l.dimension().id(&*host)).is_some_and(|d| d.as_str() == "minecraft:the_end");
             if !there {
                 let who = crate::create::uuid_text(p.uuid());
-                let _ = host.commands().run_command(&format!("execute in minecraft:the_end run spawnpoint {who} 0 -30 0"));
-                let _ = host.commands().run_command(&format!("execute in minecraft:the_end run tp {who} 0 -30 0"));
+                for c in ["tp", "spawnpoint"] {
+                    let r = host.commands().run_command_with_output(&format!("execute in minecraft:the_end run {c} {who} 0 -30 0"));
+                    if !r.success {
+                        eprintln!("physblock: End sea world: {c}: {}", r.feedback.join(" "));
+                    }
+                }
             }
         }
     }
