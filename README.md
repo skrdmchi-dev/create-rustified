@@ -4,7 +4,8 @@ A port of **[Create](https://github.com/Creators-of-Create/Create) 6.0.10** to
 [Horizon](https://github.com/horizon-rust/horizon), Minecraft rewritten in Rust, with block physics on top: a build can
 leave the world and become a rigid body with mass, friction and buoyancy.
 
-Create Rustified continues [physblock](https://github.com/peshkapeshka/physblock) 0.1.4 by the physblock contributors (MIT).
+> **Built on [physblock](https://github.com/peshkapeshka/physblock).** Create Rustified continues physblock 0.1.4 by the
+> physblock contributors (MIT). Its kinetics, machines, trains and block physics are the ground this mod stands on. Thank you!
 
 ![Train](docs/images/train.png)
 
@@ -48,10 +49,16 @@ An addon is a native Horizon mod that depends on this one; its internal id is st
 
 ## Credits and licences
 
-The code is [GPL-3.0](LICENSE), most of it from MIT code by the physblock contributors. It ports code from Create, Ponder/Catnip, Create Simulated, Aeronautics and Offroad
-(MIT, by The Simulated Team / The Creators of Aeronautics). The port is written with AI (Claude).
-Some of the physics come from [Sable](https://github.com/ryanhcode/sable) (RyanHCode); they run on
-[Rapier](https://rapier.rs) (Apache-2.0). Details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+| Project | What it gave this mod | Licence |
+|---|---|---|
+| **[physblock](https://github.com/peshkapeshka/physblock)** by the physblock contributors | The base of this mod, and most of its code | MIT |
+| **[Create](https://github.com/Creators-of-Create/Create)** and Ponder/Catnip | The original mod: machines, contraptions, trains, scenes | MIT (code) |
+| **Create Simulated, Aeronautics and Offroad** by The Simulated Team / The Creators of Aeronautics | Flying and driving: the original blocks and their behaviour | MIT (code) |
+| **[Sable](https://github.com/ryanhcode/sable)** by RyanHCode | Parts of the block physics | MIT with attribution |
+| **[Rapier](https://rapier.rs)** | The physics engine | Apache-2.0 |
+
+Create Rustified is [GPL-3.0](LICENSE). The port is written with AI (Claude). Details are in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **The assets of Create and its addons belong to their authors (All Rights Reserved)** and are not included.
 Not affiliated with Mojang or Microsoft.
