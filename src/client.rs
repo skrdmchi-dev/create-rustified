@@ -15,7 +15,7 @@ use crate::shape::{BodyShape, CellShape};
 use crate::walk;
 use mod_api::PayloadCodec;
 use rapier3d_f64::glamx::{DQuat, DVec3, IVec3};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -396,6 +396,8 @@ struct ClientState {
     state_ids: HashMap<Arc<str>, u32>,
     /// Тела, на которых игрок стоял в начале этого тика (их поза уже учтена переносом).
     riding: Vec<u64>,
+    /// Propellers turning fast: their blades push a player softly.
+    soft: HashSet<u64>,
     /// Предсказанные правки блоков тел (как ванильное предсказание установки и ломания):
     /// клиент показывает их сразу, не дожидаясь сервера.
     predicted: HashMap<(u64, IVec3), Prediction>,
@@ -1233,9 +1235,14 @@ fn collide_bodies_push(pos: [f64; 3], m: [f64; 3], max_step: f64, on_ground: boo
                 hit = hit.or(h);
                 continue;
             };
-            let (r, h) = collide_substeps(&b.shape, &from, pose, feet, m, max_step, on_ground);
+            let (mut r, h) = collide_substeps(&b.shape, &from, pose, feet, m, max_step, on_ground);
+            let soft = st.soft.contains(id);
             if h.horizontal {
-                push = pushed(r - m, crate::shape::carry_point(&from, pose, feet) - feet).unwrap_or(push);
+                let wall = pushed(r - m, crate::shape::carry_point(&from, pose, feet) - feet);
+                push = wall.map(|w| if soft { w * 0.25 } else { w }).unwrap_or(push);
+            }
+            if soft {
+                r = m + (r - m) * 0.2;
             }
             m = r;
             hit = hit.or(h);
@@ -1675,6 +1682,17 @@ fn seated_frame_in(st: &ClientState, anchor: u32, offset: f64, partial: f64) -> 
 
 pub fn seated_render_feet(anchor: u32, offset: f64, world_alpha: f64) -> Option<[f64; 3]> {
     with(|st| seated_frame_in(st, anchor, offset, world_alpha))
+}
+
+/// `ContraptionColliderMixin` of Aeronautics: a propeller faster than 32 RPM pushes softly.
+pub fn soften(body: u64, fast: bool) {
+    with(|st| {
+        if fast {
+            st.soft.insert(body);
+        } else {
+            st.soft.remove(&body);
+        }
+    });
 }
 
 /// `sable$getTrackingSubLevel`: is the player on any contraption.

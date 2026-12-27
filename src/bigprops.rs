@@ -483,6 +483,10 @@ impl BlockEntityPart for Machine {
         }
         let felt = numbers(&e.entity.nbt, RATE).first().copied().unwrap_or(0.0);
         let sails = sails_of(&e.entity.nbt);
+        let (body, cell) = crate::kinetics::client_key(IVec3::from_array(e.pos));
+        if let Some(blades) = crate::kinetics::bearing_child(body, cell) {
+            crate::client::soften(blades, felt.abs() > 32.0);
+        }
         if felt.abs() <= STILL || sails.is_empty() {
             return;
         }
