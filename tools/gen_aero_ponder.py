@@ -130,7 +130,7 @@ class Aero(Compiler):
         if t == 'SceneScheduler': return Obj(kind='scheduler', seqs=[], syncs={})
         if t == 'ScrollingSceneRecord': return Obj(kind='scroll', v=a)
         if t == 'PonderLineRecord': return Obj(kind='line', a=a[0], b=a[1])
-        if t == 'Vector3d': return Vec(map(float, a))
+        if t == 'Vector3d': return Vec(map(float, a or (0, 0, 0)))
         if t.endswith('Instruction') and t != 'CreateParrotInstruction' or t in ('SetParticles', 'AddSection', 'SetRotationRate', 'StopParticles', 'StopRotation', 'Linear', 'Radial'):
             o = Obj(kind='do', t=t, a=a)
             if t == 'ShowInputInstruction': a[0]['op'] = s.x_showControls(a[0]['at'], a[0]['side'], a[1])

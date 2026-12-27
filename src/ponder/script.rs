@@ -504,6 +504,7 @@ fn op(kind: &str, a: &mut Args) -> R<Op> {
         "wait" => Op::Wait(a.ticks(None)?),
         "finish" => Op::Finish,
         "next_up" => Op::NextUp(a.flag("on", true)?),
+        "camera" if !a.0.contains_key("turn") && !a.0.contains_key("tilt") => return Err("missing turn".into()),
         "camera" => Op::Camera { turn: a.num("turn", Some(0.0))?, tilt: a.num("tilt", Some(0.0))? },
         "zoom" => Op::Zoom { to: a.num("to", None)?, ticks: a.ticks(Some(1))? },
         "lift" => Op::Lift { to: a.num("to", None)?, ticks: a.ticks(Some(0))?, ease: a.ease()? },

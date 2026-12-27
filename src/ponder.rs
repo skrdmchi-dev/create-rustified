@@ -2407,7 +2407,7 @@ mod tests {
         }
         let ordered: Vec<_>=buttons(Page::Tag(Topic(1)),size).into_iter()
             .filter_map(|(_,a,on)| if let (Activate::Subject(item),true)=(a,on) {Some(item)} else {None}).collect();
-        assert_eq!(ordered, ["create:hand_crank","create:copper_valve_handle",water::SUBJECT,bigwater::SUBJECT,"create:windmill_bearing","create:steam_engine","create:creative_motor"]);
+        assert_eq!(ordered, ["create:hand_crank","create:copper_valve_handle",water::SUBJECT,bigwater::SUBJECT,"create:windmill_bearing","create:steam_engine","create:creative_motor","simulated:steering_wheel","simulated:red_portable_engine"]);
         assert!(!buttons(Page::Tag(Topic(0)),size).iter().any(|(_,a,_)| *a==Activate::Subject(water::SUBJECT)));
         assert!(current(Page::Story(water::SUBJECT,1)).is_none());
     }
@@ -2542,7 +2542,7 @@ mod tests {
             ..Ui::default()
         };
         activate(&mut u, action);
-        assert_eq!(u.pending, Some(Page::Story("create:adjustable_chain_gearshift", 0)));
+        assert_eq!(u.pending, Some(Page::Story("aeronautics:adjustable_burner", 0)));
     }
 
     #[test]

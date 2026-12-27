@@ -392,8 +392,36 @@ pub(crate) const TABS: &[(&str, &str)] = &[
 
 /// Предмет → маска вкладок `TABS`, по возрастанию id.
 pub(crate) const TAB_ITEMS: &[(&str, u16)] = &[
+    ("aeronautics:adjustable_burner", 1024),
     ("aeronautics:andesite_propeller", 1024),
+    ("aeronautics:aviators_goggles", 1024),
+    ("aeronautics:black_envelope", 1024),
+    ("aeronautics:blue_envelope", 1024),
+    ("aeronautics:brown_envelope", 1024),
+    ("aeronautics:cyan_envelope", 1024),
+    ("aeronautics:end_stone_powder", 1024),
+    ("aeronautics:gray_envelope", 1024),
+    ("aeronautics:green_envelope", 1024),
+    ("aeronautics:gyroscopic_propeller_bearing", 1024),
+    ("aeronautics:levitite", 1024),
+    ("aeronautics:levitite_blend_bucket", 1024),
+    ("aeronautics:light_blue_envelope", 1024),
+    ("aeronautics:light_gray_envelope", 1024),
+    ("aeronautics:lime_envelope", 1024),
+    ("aeronautics:magenta_envelope", 1024),
+    ("aeronautics:mounted_potato_cannon", 1024),
+    ("aeronautics:music_disc_cloud_skipper", 1024),
+    ("aeronautics:orange_envelope", 1024),
+    ("aeronautics:pearlescent_levitite", 1024),
+    ("aeronautics:pink_envelope", 1024),
+    ("aeronautics:propeller_bearing", 1024),
+    ("aeronautics:purple_envelope", 1024),
+    ("aeronautics:red_envelope", 1024),
+    ("aeronautics:smart_propeller", 1024),
+    ("aeronautics:steam_vent", 1024),
+    ("aeronautics:white_envelope", 1024),
     ("aeronautics:wooden_propeller", 1024),
+    ("aeronautics:yellow_envelope", 1024),
     ("create:acacia_window", 1024),
     ("create:acacia_window_pane", 1024),
     ("create:adjustable_chain_gearshift", 1024),
@@ -2721,6 +2749,7 @@ pub(crate) const TAB_ITEMS: &[(&str, u16)] = &[
     ("simulated:green_handle", 1024),
     ("simulated:green_nameplate", 1024),
     ("simulated:green_portable_engine", 1024),
+    ("simulated:gyroscopic_mechanism", 1024),
     ("simulated:honey_glue", 1024),
     ("simulated:iron_handle", 1024),
     ("simulated:laser_pointer", 1024),
@@ -2769,6 +2798,7 @@ pub(crate) const TAB_ITEMS: &[(&str, u16)] = &[
     ("simulated:white_handle", 1024),
     ("simulated:white_nameplate", 1024),
     ("simulated:white_portable_engine", 1024),
+    ("simulated:white_symmetric_sail", 1024),
     ("simulated:yellow_handle", 1024),
     ("simulated:yellow_nameplate", 1024),
     ("simulated:yellow_portable_engine", 1024),
@@ -2829,7 +2859,7 @@ mod tests {
     fn tab_items_are_sorted_and_know_every_addon_block() {
         assert!(TAB_ITEMS.windows(2).all(|w| w[0].0 < w[1].0));
         let tab = include_str!("../data/physblock/horizon/creative_tab/kinetics.json");
-        for id in tab.split('"').filter(|s| s.starts_with("simulated:") || s.starts_with("offroad:")) {
+        for id in tab.split('"').filter(|s| s.starts_with("simulated:") || s.starts_with("offroad:") || s.starts_with("aeronautics:")) {
             assert!(TAB_ITEMS.binary_search_by(|(i, _)| (*i).cmp(id)).is_ok(), "{id}");
         }
     }

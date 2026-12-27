@@ -416,7 +416,7 @@ class Compiler:
         if t in ('ArrayList<>', 'LinkedList<>'): return []
         if t == 'MutableObject<>': return Obj(value=a[0] if a else None)
         if t == 'Vec3': return Vec(map(float, a))
-        if t == 'BlockPos': return Pos(a)
+        if t == 'BlockPos': return Pos(a[0] if len(a) == 1 else a)
         if t == 'Vec3i': return Pos(a)
         if t == 'WiFiParticle.Data': return {'type': 'create:wifi'}
         if t == 'BlockParticleOption': return {'type': 'minecraft:block', 'state': a[1].json()}

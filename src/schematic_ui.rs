@@ -806,7 +806,7 @@ pub fn scroll(h: &dyn ClientHost, e: &mod_api::MouseScrollingEvent) -> bool {
         }
         if h.is_down(crate::createui::MOD_ID, TOOLMENU) {
             let n = if p.is_creative(h) == Some(true) { 6 } else { 5 };
-            u.tool = (u.tool as i32 + sign).rem_euclid(n) as usize;
+            u.tool = (u.tool as i32 - sign).rem_euclid(n) as usize; // ToolSelectionScreen.cycle: down is the next one
             u.focused = true;
             return true;
         }

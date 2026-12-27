@@ -176,17 +176,27 @@ mod tests {
     #[test]
     fn every_flying_scene_has_a_file_and_a_subject() {
         let mut l = Library::default();
+        l.add(OWN, OWN_INDEX).unwrap();
+        let old = l.scenes.len();
         l.add(OWN, FLYING_INDEX).unwrap();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/physblock/ponder/scenes");
         let files = std::fs::read_dir(root.join("flying")).unwrap().count();
-        assert_eq!((l.scenes.len(), files), (56, 56));
-        for s in &l.scenes {
+        assert_eq!((l.scenes.len() - old, files), (56, 56));
+        let mut bad = vec![];
+        for s in &l.scenes[old..] {
             let name = s.strip_prefix("physblock:").unwrap();
             let text = std::fs::read_to_string(root.join(format!("{name}.json"))).unwrap();
-            let script = Script::parse(&text, OWN).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let script = match Script::parse(&text, OWN) {
+                Ok(s) => s,
+                Err(e) => {
+                    bad.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
             assert!(script.total > 40, "{name}");
             assert!(["simulated", "aeronautics", "offroad"].contains(&script.lang.as_str()), "{name}: {}", script.lang);
         }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
     #[test]
     fn an_addon_adds_its_scene_and_extends_a_create_tag() {
