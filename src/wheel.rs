@@ -210,7 +210,7 @@ pub(crate) fn be_tick(dim: &str, pos: IVec3, nbt: &mut Compound) -> bool {
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3) {
     let pitch = 0.8 + fx::rand() as f32 * 0.4;
-    let _ = level.play_sound(host, sound, at.to_array(), mod_api::SoundSource::Players, 0.75, pitch);
+    crate::sounds::play(host, level, sound, at.to_array(), mod_api::SoundSource::Players, 0.75, pitch);
 }
 
 /// Берёт ли крепление клик: передняя или нижняя грань, в руке шина или ничего

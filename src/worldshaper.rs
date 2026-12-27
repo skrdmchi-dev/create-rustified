@@ -249,14 +249,7 @@ pub fn select(h: &mut dyn ServerHost) -> bool {
     crate::package::set_component(&mut stack, COMPONENTS[6], None);
     let _ = living.set_hand_item(h, Hand::Main, Some(stack));
     let at = p.entity().position(h).unwrap_or(hit.location);
-    let _ = l.play_sound(
-        h,
-        "create:confirm",
-        at,
-        mod_api::SoundSource::Players,
-        1.,
-        1.,
-    );
+    crate::sounds::play(h, l, "create:confirm", at, mod_api::SoundSource::Players, 1., 1.);
     true
 }
 
@@ -602,14 +595,7 @@ impl mod_api::ItemPart for Part {
                     };
                     let _ = p.action_bar(h, mod_api::Text::translate(key, vec![]));
                     if let Some(at) = p.entity().position(h) {
-                        let _ = l.play_sound(
-                            h,
-                            "create:deny",
-                            at,
-                            mod_api::SoundSource::Players,
-                            1.,
-                            1.,
-                        );
+                        crate::sounds::play(h, l, "create:deny", at, mod_api::SoundSource::Players, 1., 1.);
                     }
                     return Some(InteractionResult::Fail);
                 }

@@ -1,7 +1,7 @@
 //! `NameplateBlock`: plates of one colour in a row are one sign with one line.
 //!
 //! The leftmost plate (seen from the front) is the controller: it has `Width`, the others a copy of its
-//! text. physblock's contraptions have no names, so a plate does not name the one it stands on.
+//! text. On a contraption it says the contraption's name (`names`), unless it is waxed.
 
 use super::*;
 use mod_api::{Text, text::TextStyle};
@@ -140,12 +140,23 @@ fn write(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, data: Compound)
 }
 
 /// `NameplateChangeNamePacket`.
-pub(super) fn rename(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, name: &str) {
+pub(super) fn rename(host: &mut dyn ServerHost, level: LevelRef, player: mod_api::PlayerRef, pos: IVec3, name: &str) {
     let Some(first) = target(&*host, level, pos) else { return };
     let name: String = name.chars().filter(|c| !c.is_control() && *c != '§').take(128).collect();
+    if crate::plot::in_area(first.x, first.z) && said(&*host, level, first) != name {
+        awards::award(host, player, "i_declare_thee");
+    }
+    say(host, level, first, &name);
+}
+
+pub(super) fn said(host: &dyn Host, level: LevelRef, pos: IVec3) -> String {
+    host.block_entity(level, pos.to_array()).and_then(|b| b.data(host)).map(|d| text(&d)).unwrap_or_default()
+}
+
+pub(super) fn say(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, name: &str) {
     let mut data = Compound::new();
-    data.insert(NAME.into(), Tag::String(name.as_str().into()));
-    write(host, level, first, data);
+    data.insert(NAME.into(), Tag::String(name.into()));
+    write(host, level, pos, data);
 }
 
 /// `SignApplicator`s: what the item does to the text, and its sound; none if it does nothing.
@@ -209,7 +220,7 @@ pub(super) fn click(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &
         let data = host.block_entity(level, first.to_array()).and_then(|b| b.data(&*host)).unwrap_or_default();
         if let Some((change, sound)) = apply(held, &data) {
             write(host, level, first, change);
-            let _ = level.play_sound(host, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
+            crate::sounds::play(host, level, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
         }
     }
     true
@@ -284,6 +295,7 @@ pub(super) fn sent(out: &mut Compound) {
 pub(super) const KEYS: &[&str] = &[NAME, COLOR, GLOW, WAXED, WIDTH];
 
 pub(super) fn register() {
+    crate::api::bodies::on_tick(names::bodies_tick);
     for b in blocks() {
         crate::api::clipboard::settings(&b, NAME, &[NAME, COLOR]);
         crate::api::display::target(

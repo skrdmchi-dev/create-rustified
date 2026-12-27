@@ -205,7 +205,7 @@ fn state_at(host: &dyn Host, level: LevelRef, p: IVec3) -> Option<String> {
 }
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// Можно ли поставить на это место каркас (`BlockState.canBeReplaced`).
@@ -581,11 +581,8 @@ pub(crate) fn prepare(host: &mut dyn ServerHost, dim: &str, level: LevelRef, nod
         create::set_state_pub(host, dim, p.to_array(), &state);
     }
     for (p, in_use) in sounds {
-        // `CRANKING`: two sounds, each with its own share of the volume and pitch.
         let (volume, pitch) = (in_use as f32 / 2.5, 0.65 + (10 - in_use) as f32 / 10.0);
-        for (sound, share) in [("create:cranking", 0.075), ("create:cranking_compounded_1", 0.025)] {
-            play(host, level, sound, wpoint(bodies, p, DVec3::splat(0.5)), volume * share, pitch * 0.5);
-        }
+        play(host, level, "create:cranking", wpoint(bodies, p, DVec3::splat(0.5)), volume, pitch);
     }
 }
 

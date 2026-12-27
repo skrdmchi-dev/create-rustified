@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 
 pub(crate) mod awards;
 mod block_states;
+pub(crate) mod bouncy;
 pub(crate) mod diagram;
 pub(crate) mod diagram_draw;
 mod diagram_ui;
@@ -27,6 +28,7 @@ mod handles;
 mod magnet;
 mod nav;
 pub(crate) mod nameplate;
+pub(crate) mod names;
 mod optical;
 pub(crate) mod plunger;
 pub(crate) mod staff;
@@ -390,6 +392,8 @@ pub(crate) fn clear_server() {
     typewriter::clear_server();
     diagram::clear_server();
     plunger::clear_server();
+    bouncy::clear();
+    names::clear_server();
     staff::clear_server();
     presets::clear_server();
 }
@@ -799,7 +803,7 @@ pub(crate) fn configure(host: &mut dyn ServerHost, level: LevelRef, player: mod_
         MODULATING => receivers::configure(host, level, pos, m.a, m.b),
         THROTTLE => throttle::set(host, level, pos, &s, m.a),
         b if handles::is_handle(b) => handles::update(host, level, player, pos, &s, m),
-        b if nameplate::is_plate(b) => nameplate::rename(host, level, pos, &m.state),
+        b if nameplate::is_plate(b) => nameplate::rename(host, level, player, pos, &m.state),
         _ => {}
     }
 }

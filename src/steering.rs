@@ -396,10 +396,7 @@ impl BlockEntityPart for Wheel {
         });
         if let Some((volume, pitch)) = sound {
             let at = bodies::shown(e.pos.map(|v| f64::from(v) + 0.5));
-            // `CRANKING`: доски и кнопка, каждая со своей громкостью.
-            for (id, loud) in [("create:cranking", 0.075), ("create:cranking_compounded_1", 0.025)] {
-                createui::play(&*host, id, DVec3::from_array(at), volume * loud, pitch * 0.5);
-            }
+            createui::play(&*host, "create:cranking", DVec3::from_array(at), volume, pitch);
         }
     }
 

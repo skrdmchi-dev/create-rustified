@@ -270,7 +270,7 @@ pub(crate) fn destroyed(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, bl
         let _ = level.send_particles(host, &o, Some(state), at, [0.25; 3], 0.05, 64);
     }
     if let Some(s) = host.block_states().sound(state) {
-        let _ = level.play_sound(host, &s.break_sound, at, mod_api::SoundSource::Blocks, (s.volume + 1.0) / 2.0, s.pitch * 0.8);
+        crate::sounds::play(host, level, &s.break_sound, at, mod_api::SoundSource::Blocks, (s.volume + 1.0) / 2.0, s.pitch * 0.8);
     }
 }
 

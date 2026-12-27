@@ -727,7 +727,7 @@ pub(crate) fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) 
         if let Some(ent) = host.entity(click.player_entity_id as u32) {
             let _ = mod_api::LivingRef::new(ent).set_hand_item(host, click.hand, None);
         }
-        let _ = level.play_sound(host, "create:depot_slide", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
+        crate::sounds::play(host, level, "create:depot_slide", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
     }
     Some(InteractionResult::Success)
 }

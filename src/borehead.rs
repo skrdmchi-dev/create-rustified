@@ -525,7 +525,7 @@ fn crumbs(host: &mut dyn ServerHost, level: LevelRef, c: IVec3, count: usize, so
         && let Some(s) = level.block_state(&*host, c.to_array()).and_then(|b| host.block_states().sound(b))
     {
         *sounds += 1;
-        let _ = level.play_sound(host, &s.hit, (c.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.4, 0.1);
+        crate::sounds::play(host, level, &s.hit, (c.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.4, 0.1);
     }
 }
 
