@@ -2792,6 +2792,11 @@ fn register_payloads(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = simulated::staff::TO_CLIENT.set(told);
+    let seas = view.play_to_client_typed::<simulated::endsea::Seas>(PayloadId("physblock:end_sea".into()), |t, _| {
+        simulated::endsea::heard(t);
+        Ok(())
+    });
+    let _ = simulated::endsea::TO_CLIENT.set(seas);
 
     let leff = view.play_to_client_typed::<stocklink::LinkEffect>(PayloadId("physblock:link_effect".into()), |msg, _| {
         stocklink::on_effect(msg);
@@ -4479,6 +4484,7 @@ impl Hooks for Mod {
     }
 
     fn datapack_sync(&self, _host: &mut dyn ServerHost, event: &mut mod_api::DatapackSyncEvent<'_>) {
+        simulated::endsea::load(_host);
         materials::assembly::invalidate(false);
         event.recipe_types.push(materials::SEQUENCED_ASSEMBLY.into());
         // Both sides match the authoritative right-click recipe for casings,

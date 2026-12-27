@@ -4,25 +4,116 @@
 //! a grid over each contraption.
 
 use super::*;
-use mod_api::PipelineQuad;
+use mod_api::{PayloadCodec, PipelineQuad, ToClient};
 
-/// `data/simulated/end_sea`: the dimension and `start_y`; `depth_gradient` and `drag` are 1 in both.
-const SEAS: [(&str, f64); 2] = [("minecraft:the_end", -40.0), ("aether:the_aether", 1.0)];
+/// `EndSeaPhysics`: a file `data/<namespace>/end_sea/<name>.json`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Sea {
+    dimension: String,
+    priority: Option<i64>,
+    pub start: f64,
+    /// Below zero the sea lies above `start`.
+    pub gradient: f64,
+    pub drag: f64,
+}
 
-pub(crate) fn start(dim: &str) -> Option<f64> {
-    SEAS.iter().find(|s| s.0 == dim).map(|s| s.1)
+impl Sea {
+    fn read(text: &str) -> Option<Self> {
+        let v: mod_api::serde_json::Value = mod_api::serde_json::from_str(text).ok()?;
+        let number = |key: &str| match v.get(key) {
+            None => Some(1.0),
+            Some(n) => n.as_f64(),
+        };
+        let dimension = v.get("dimension")?.as_str()?;
+        Some(Self {
+            dimension: if dimension.contains(':') { dimension.to_owned() } else { format!("minecraft:{dimension}") },
+            priority: v.get("priority").and_then(|p| p.as_i64()),
+            start: v.get("start_y")?.as_f64()?,
+            gradient: number("depth_gradient")?,
+            drag: number("drag")?,
+        })
+    }
+
+    /// `(startY - y) * depthGradient`, if `y` is in the sea.
+    pub fn depth(&self, y: f64) -> Option<f64> {
+        Some((self.start - y) * self.gradient).filter(|d| *d >= 0.0)
+    }
+}
+
+/// `addKeyWithPriority`.
+fn add(all: &mut Vec<Sea>, new: Sea) {
+    match all.iter_mut().find(|s| s.dimension == new.dimension) {
+        None => all.push(new),
+        Some(old) => {
+            if old.priority.is_none() || new.priority > old.priority {
+                *old = new;
+            }
+        }
+    }
+}
+
+/// `None` until the data packs were read (on a client: until the server told).
+static SEAS: Mutex<Option<Vec<Sea>>> = Mutex::new(None);
+
+fn seas() -> std::sync::MutexGuard<'static, Option<Vec<Sea>>> {
+    SEAS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(super) fn clear_server() {
+    *seas() = None;
+}
+
+pub(crate) fn sea(dim: &str) -> Option<Sea> {
+    seas().as_ref()?.iter().find(|s| s.dimension == dim).cloned()
+}
+
+/// `ClientboundEndSeaPacket`: one line of JSON for each sea.
+#[derive(Clone, Debug, PartialEq, PayloadCodec)]
+pub struct Seas {
+    pub text: String,
+}
+
+pub(crate) static TO_CLIENT: OnceLock<ToClient<Seas>> = OnceLock::new();
+
+pub fn heard(m: Seas) {
+    let mut all = Vec::new();
+    m.text.lines().filter_map(Sea::read).for_each(|s| add(&mut all, s));
+    *seas() = Some(all);
+}
+
+/// `ReloadListener.apply`, after every reload and before anybody joins; then everybody is told.
+pub(crate) fn load(host: &mut dyn ServerHost) {
+    let mut lines = String::new();
+    for id in host.list_resources(mod_api::PackType::ServerData, "end_sea", ".json") {
+        let text = host.resource(mod_api::PackType::ServerData, &id).and_then(|b| String::from_utf8(b.to_vec()).ok()).unwrap_or_default();
+        if Sea::read(&text).is_some() {
+            lines += &(text.split_whitespace().collect::<Vec<_>>().join(" ") + "\n");
+        } else {
+            eprintln!("physblock: end sea {id:?} cannot be read");
+        }
+    }
+    let m = Seas { text: lines };
+    heard(m.clone());
+    if let Some(t) = TO_CLIENT.get() {
+        for p in host.players().server_players() {
+            let _ = t.send(host, p, &m);
+        }
+    }
 }
 
 /// `EndSeaPhysics.physicsTick`, in every part of a tick.
 pub(crate) fn physics_substep(scene: &mut crate::physics::Scene, dim: &str, dt: f64) {
-    let Some(start) = start(dim) else { return };
+    let Some(sea) = sea(dim) else { return };
     for id in scene.body_ids() {
-        scene.end_sea(id, dt, start);
+        scene.end_sea(id, dt, &sea);
     }
 }
 
 fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
-    let Some(start) = start(b.dimension) else { return };
+    if seas().is_none() {
+        load(host);
+    }
+    let Some(sea) = sea(b.dimension) else { return };
     let on: Vec<_> = host
         .players()
         .server_players()
@@ -31,7 +122,7 @@ fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
         .filter(|p| {
             let Some(feet) = p.entity().position(&*host) else { return false };
             let body = b.standing(feet);
-            body.and_then(|id| b.center_of_mass(id)).is_some_and(|c| c[1] <= start)
+            body.and_then(|id| b.center_of_mass(id)).is_some_and(|c| sea.depth(c[1]).is_some())
         })
         .collect();
     for p in on {
@@ -145,7 +236,8 @@ pub(super) fn draw_world(host: &dyn ClientHost, draw: &mut dyn mod_api::WorldDra
         .local_player()
         .and_then(|p| p.entity().level(host))
         .and_then(|l| l.dimension().id(host))
-        .and_then(|d| start(d.as_str()))
+        .and_then(|d| sea(d.as_str()))
+        .map(|s| s.start)
     else {
         return;
     };
@@ -207,6 +299,20 @@ mod tests {
         assert!((2..6).all(|x| side(x) > side(x + 1)) && side(2) > 0.8 && side(6) > 0.0 && side(6) < 0.2, "{} {}", side(2), side(6));
         assert!(!grid.contains_key(&(7, 0)));
         assert!(strips(&grid).len() < grid.len());
+    }
+
+    #[test]
+    fn a_data_pack_can_change_the_sea() {
+        let read = |t: &str| Sea::read(t).unwrap();
+        let own = read(r#"{"dimension":"minecraft:the_end","priority":1,"start_y":-40}"#);
+        assert_eq!((own.gradient, own.drag, own.depth(-41.0), own.depth(-39.0)), (1.0, 1.0, Some(1.0), None));
+        let mut all = vec![];
+        add(&mut all, own.clone());
+        add(&mut all, read(r#"{"dimension":"the_end","start_y":5}"#));
+        assert_eq!(all, [own.clone()]);
+        add(&mut all, read(r#"{"dimension":"the_end","priority":2,"start_y":5,"depth_gradient":0.5}"#));
+        assert_eq!((all.len(), all[0].depth(3.0)), (1, Some(1.0)));
+        assert!(Sea::read(r#"{"dimension":"the_end"}"#).is_none());
     }
 
     #[test]
