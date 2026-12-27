@@ -6,22 +6,28 @@ use crate::create_outlines::{Prism, draw_prisms, opacity};
 use mod_api::{ClientHost, Identifier, LivingRef, PipelineBlend, PipelineQuad, PipelineTexture, RenderPipeline, RenderPipelineRef, WorldDepth, WorldDrawContext};
 
 /// Текстуры граней рамок (`AllSpecialTextures`): имя конвейера и спрайт.
-const TEXTURES: [(&str, &str); 3] = [
+const TEXTURES: [(&str, &str); 5] = [
     ("physblock:chassis_range", "create:special/highlighted_checkerboard"),
     ("physblock:glue_faces", "create:special/glue"),
     ("physblock:honey_faces", "simulated:special/honey_glue"),
+    ("physblock:staff_faces", "create:special/checkerboard"),
+    ("physblock:staff_lock", "simulated:gui/lock"),
 ];
 pub(crate) const CHECKER: usize = 0;
 pub(crate) const GLUE: usize = 1;
 pub(crate) const HONEY: usize = 2;
+pub(crate) const PLAIN_CHECKER: usize = 3;
+const LOCK: usize = 4;
 const DISPLAY_TIME: i32 = 200;
-static PIPELINES: Mutex<[Option<RenderPipelineRef>; 3]> = Mutex::new([None; 3]);
+static PIPELINES: Mutex<[Option<RenderPipelineRef>; 5]> = Mutex::new([None; 5]);
 
 pub(crate) fn register(event: &mut mod_api::RegisterRenderPipelinesEvent<'_>) {
-    for (id, texture) in TEXTURES {
+    for (i, (id, texture)) in TEXTURES.into_iter().enumerate() {
+        // The lock shows through everything.
+        let depth = if i == LOCK { WorldDepth::ThroughWalls } else { WorldDepth::Tested };
         let id = Identifier::parse(id).unwrap();
         event.pipelines.push(
-            RenderPipeline::new(id.clone(), id, PipelineBlend::Translucent, WorldDepth::Tested)
+            RenderPipeline::new(id.clone(), id, PipelineBlend::Translucent, depth)
                 .textured(PipelineTexture::Sprite(Identifier::parse(texture).unwrap()))
                 .optional(),
         );
@@ -31,6 +37,16 @@ pub(crate) fn register(event: &mut mod_api::RegisterRenderPipelinesEvent<'_>) {
 pub(crate) fn resolve(host: &dyn ClientHost) {
     *PIPELINES.lock().unwrap_or_else(|e| e.into_inner()) =
         TEXTURES.map(|(id, _)| host.render_assets().render_pipeline(&Identifier::parse(id).unwrap()).ok());
+}
+
+/// `renderAllLocks`: the sign of a lock, a block wide, facing the camera.
+pub(crate) fn locks(draw: &mut dyn WorldDrawContext, at: &[DVec3], right: DVec3, up: DVec3) {
+    let Some(pipeline) = PIPELINES.lock().unwrap_or_else(|e| e.into_inner())[LOCK] else { return };
+    let corner = |p: DVec3, x: f64, y: f64| (p + right * x + up * y).to_array();
+    let list: Vec<_> = at.iter().map(|&p| PipelineQuad::spanning([corner(p, -0.5, 0.5), corner(p, -0.5, -0.5), corner(p, 0.5, -0.5), corner(p, 0.5, 0.5)], 0xFFFF_FFFF)).collect();
+    if !list.is_empty() {
+        let _ = draw.pipeline_quads(pipeline, &list);
+    }
 }
 
 /// Грани клеток, у которых соседа нет (`shown`), одной текстурой; `inside` — вид изнутри рамки.

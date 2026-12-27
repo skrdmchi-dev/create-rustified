@@ -729,6 +729,14 @@
           "height": 32
         }
       ]
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "simulated:gui/lock"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:special/checkerboard"
     }
   ]
 }

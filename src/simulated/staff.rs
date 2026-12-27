@@ -589,7 +589,13 @@ pub(super) fn draw_world(host: &dyn ClientHost, draw: &mut dyn mod_api::WorldDra
                     }
                 }
             }
+            let lo = cell.as_dvec3();
+            crate::chassisrange::box_faces(draw, eye, crate::chassisrange::PLAIN_CHECKER, 0xBF_BFBF, [lo, lo + 1.0], IVec3::ZERO, Some(&pose));
         }
+        let locks = client(|c| c.told.locks.clone());
+        let at: Vec<DVec3> = locks.iter().filter_map(|id| Some(crate::client::frame_pose(*id as u64, f64::from(partial))?.com_world())).collect();
+        let view = axes(cam.yaw, cam.pitch);
+        crate::chassisrange::locks(draw, &at, view.col(0), view.col(1));
     }
     if !quads.is_empty() {
         let _ = draw.quads(&quads);

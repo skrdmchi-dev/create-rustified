@@ -232,6 +232,7 @@
     "simulated:green_portable_engine",
     "simulated:red_portable_engine",
     "simulated:black_portable_engine",
-    "simulated:steering_wheel"
+    "simulated:steering_wheel",
+    "offroad:wheel_mount"
   ]
 }
