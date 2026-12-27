@@ -38,6 +38,9 @@ pub(super) fn tick(t: &mut Ticked<'_>) {
     if s.is("powered") != (best > 0) {
         let new = s.with("powered", if best > 0 { "true" } else { "false" });
         set_state(t.host, t.level, t.pos, &new, BlockUpdateFlags::CLIENTS);
+        if best > 0 {
+            awards::nearby(t.host, t.level, t.pos, "opposite_attract", 10.0);
+        }
     }
     let key = (t.dim.to_owned(), t.pos);
     if best > 0 {

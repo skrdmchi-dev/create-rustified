@@ -172,6 +172,9 @@ pub(super) fn tick(t: &mut Ticked<'_>) {
     // Without a body the pose is known at once.
     let got = probe(t.dim, t.pos, Want::Pose).unwrap_or(Got { at: center(t.pos), axes: DMat3::IDENTITY, ..Got::default() });
     let goal = item.as_ref().and_then(|i| target(t, i, got.at));
+    if goal.is_some_and(|g| g.distance(got.at) >= 5000.0) && t.level.game_time(&*t.host).is_some_and(|n| n % 40 == 0) {
+        awards::nearby(t.host, t.level, t.pos, "far_from_home", 10.0);
+    }
     let way = goal.map(|g| got.axes.transpose() * (g - got.at));
     let turned = way.map_or(0.0, |w| angle(facing, w));
     if (float(t.data, ANGLE, 0.0) - turned).abs() > 0.02 {

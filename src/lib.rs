@@ -162,6 +162,7 @@ mod threshold_ui;
 mod sequencer;
 mod sequencer_ui;
 mod simulated;
+mod sounds;
 mod fluids;
 mod pipes;
 mod hose;
@@ -573,6 +574,23 @@ fn quat_f32(q: DQuat) -> [f32; 4] {
 
 fn block_id(host: &dyn Host, state: BlockState) -> String {
     state.block().id(host)
+}
+
+/// The block a player is breaking and its data: the game has already removed it when the drops are rolled.
+static BROKEN: Mutex<Option<(String, [i32; 3], mod_api::Compound)>> = Mutex::new(None);
+
+fn remember_broken(host: &dyn ServerHost, pos: [i32; 3]) {
+    let dim = host.dimension().to_owned();
+    let data = level_of(host, &dim).and_then(|l| host.block_entity(l, pos)).and_then(|b| b.data(host));
+    *BROKEN.lock().unwrap_or_else(|e| e.into_inner()) = data.map(|d| (dim, pos, d));
+}
+
+/// The data of the block whose drops are rolled (`LootContextParams.BLOCK_ENTITY`).
+pub(crate) fn dropped_data(host: &dyn Host, dim: &str, pos: [i32; 3]) -> Option<mod_api::Compound> {
+    if let Some(d) = level_of(host, dim).and_then(|l| host.block_entity(l, pos)).and_then(|b| b.data(host)) {
+        return Some(d);
+    }
+    BROKEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(d, p, _)| d == dim && *p == pos).map(|(_, _, c)| c.clone())
 }
 
 pub(crate) fn level_of(host: &dyn Host, dim: &str) -> Option<LevelRef> {
@@ -4619,6 +4637,7 @@ impl Hooks for Mod {
 
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> Flow {
         if railway::train::journal::guarded(host.dimension(),IVec3::from_array(event.pos)){return Flow::Cancel}
+        remember_broken(&*host, event.pos);
         extendo::block_broken(host);
         symmetry::broken(host, event);
         Flow::Continue

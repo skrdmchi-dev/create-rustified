@@ -209,6 +209,9 @@ pub(crate) fn save(host: &mut dyn ServerHost, player: PlayerRef, dim: &str, pos:
     let mut keys = read_keys(&*host, &sent);
     keys.truncate(128);
     write(host, level, pos, &keys);
+    if keys.len() >= 26 {
+        awards::award(host, player, "i_paid_for_the_whole_typewriter");
+    }
 }
 
 fn write(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, keys: &[Entry]) {
@@ -374,7 +377,7 @@ pub(crate) fn loot(host: &mut dyn ServerHost, e: &mut mod_api::LootDropsEvent<'_
     if host.block_state_string(state).is_none_or(|s| kinetics::block_of(&s) != ID) {
         return;
     }
-    let Some(data) = level_of(&*host, e.context.dimension).and_then(|l| host.block_entity(l, at)).and_then(|b| b.data(&*host)) else { return };
+    let Some(data) = crate::dropped_data(&*host, e.context.dimension, at) else { return };
     for stack in e.drops.iter_mut() {
         if stack.item().id(&*host) == ID {
             keep(stack, &data);

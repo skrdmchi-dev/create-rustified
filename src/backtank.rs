@@ -594,8 +594,7 @@ pub(crate) fn loot(host: &mut dyn ServerHost, e: &mut mod_api::LootDropsEvent<'_
     if !is_tank(kinetics::block_of(&s)) {
         return;
     }
-    let Some(level) = level_of(&*host, e.context.dimension) else { return };
-    let Some(data) = host.block_entity(level, at).and_then(|b| b.data(&*host)) else { return };
+    let Some(data) = crate::dropped_data(&*host, e.context.dimension, at) else { return };
     let Some(t) = saved_tank(&data) else { return };
     for item in e.drops.iter_mut() {
         if !is_tank_item(&item.item().id(&*host)) {

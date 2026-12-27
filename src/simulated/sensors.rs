@@ -137,6 +137,14 @@ pub(super) fn altitude(t: &mut Ticked<'_>) {
     }
 }
 
+/// `AltitudeSensorBlockEntity.onObserved`: a player reads it through goggles.
+pub(super) fn observed(host: &mut dyn ServerHost, level: LevelRef, player: mod_api::PlayerRef, pos: IVec3) {
+    let (min, height) = level.height(&*host).unwrap_or((-64, 384));
+    if bodies::air_pressure(crate::plot::seen_center(pos).y, f64::from(min + height)) <= 0.0 {
+        awards::award(host, player, "can_we_get_much_higher");
+    }
+}
+
 /// `ConfigureAltitudeSensorPacket`.
 pub(super) fn configure(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, text: &str) {
     let mut v = text.split(' ').filter_map(|v| v.parse::<f32>().ok()).filter(|v| (0.0..=1.0).contains(v));
@@ -295,6 +303,14 @@ pub(super) fn register() {
         let level = host.local_player().and_then(|p| p.entity().level(host));
         let (min, height) = level.and_then(|l| l.height(host)).unwrap_or((-64, 384));
         let pressure = bodies::air_pressure(y, f64::from(min + height)) * 100.0;
+        // `sendObserved`, though once a look, and only when it counts.
+        static TOLD: Mutex<Option<[i32; 3]>> = Mutex::new(None);
+        let told = std::mem::replace(&mut *TOLD.lock().unwrap_or_else(|e| e.into_inner()), (pressure <= 0.0).then_some(pos));
+        if pressure <= 0.0 && told != Some(pos) {
+            let mut m = crate::createui::UiMsg::at(crate::createui::UI_SIM, IVec3::from_array(pos));
+            m.c = 1;
+            ui::send(m);
+        }
         tip.title(host.translate("block.simulated.altitude_sensor").unwrap_or_default());
         tip.spans(1, line(host, "simulated.altitude_sensor.height", format!("{y:.2}"), goggles::AQUA));
         tip.spans(1, line(host, "simulated.altitude_sensor.air_pressure", format!("{pressure:.2}%"), goggles::AQUA));
