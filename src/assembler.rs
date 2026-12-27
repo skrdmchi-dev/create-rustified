@@ -76,6 +76,7 @@ pub(crate) fn from_player(host: &mut dyn ServerHost, level: LevelRef, dim: &str,
     let reach = mod_api::LivingRef::new(ent).attribute_value(&*host, "minecraft:block_interaction_range").unwrap_or(4.5) + 4.0;
     if is_assembler(&*host, level, pos).is_some() && ent.eye_position(&*host).is_some_and(|e| v3(e).distance(center) < reach) {
         request(dim, pos);
+        crate::simulated::awards::stat(host, p, "interact_with_assembler");
     }
 }
 

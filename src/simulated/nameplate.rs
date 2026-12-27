@@ -144,6 +144,7 @@ pub(super) fn rename(host: &mut dyn ServerHost, level: LevelRef, player: mod_api
     let Some(first) = target(&*host, level, pos) else { return };
     let name: String = name.chars().filter(|c| !c.is_control() && *c != '§').take(128).collect();
     if crate::plot::in_area(first.x, first.z) && said(&*host, level, first) != name {
+        awards::stat(host, player, "simulated_contraptions_named");
         awards::award(host, player, "i_declare_thee");
     }
     say(host, level, first, &name);
@@ -195,9 +196,14 @@ fn applicator(held: &str) -> bool {
 
 /// `PlacementHelper`: the next plate goes to the free side nearer to where the row was clicked.
 fn extend(host: &dyn Host, level: LevelRef, pos: IVec3, s: &State<'_>, at: DVec3) -> Option<IVec3> {
+    beside(pos, s, at, |p| state_at(host, level, p).is_some_and(|b| crate::api::replaceable(kinetics::block_of(&b))))
+}
+
+/// `PlacementHelper.getOffset`: where the next plate goes.
+pub(crate) fn beside(pos: IVec3, s: &State<'_>, at: DVec3, free: impl Fn(IVec3) -> bool) -> Option<IVec3> {
     let side = left(s);
     let first = if (at - (pos.as_dvec3() + 0.5)).dot(side.as_dvec3()) >= 0.0 { side } else { -side };
-    [first, -first].into_iter().map(|d| pos + d).find(|p| state_at(host, level, *p).is_some_and(|b| crate::api::replaceable(kinetics::block_of(&b))))
+    [first, -first].into_iter().map(|d| pos + d).find(|p| free(*p))
 }
 
 pub(super) fn click(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &str, held: &str, click: &mod_api::BlockClick<'_>) -> bool {

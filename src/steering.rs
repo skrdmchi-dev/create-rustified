@@ -228,6 +228,7 @@ pub(crate) fn from_player(host: &mut dyn ServerHost, level: LevelRef, p: mod_api
     }
     steer.held = m.a == 0;
     if steer.held {
+        crate::simulated::awards::stat(host, p, "interact_with_steering_wheel");
         crate::simulated::awards::award(host, p, "unpowered_steering");
     }
     let mut c = Compound::new();

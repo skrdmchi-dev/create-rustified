@@ -9,13 +9,13 @@ use kinetics::{block_of, prop};
 use mod_api::{BlockPart, Direction, InteractionResult, LevelRef, SoundSource};
 use std::collections::HashSet;
 
-const WHITE: &str = "simulated:white_symmetric_sail";
+pub(crate) const WHITE: &str = "simulated:white_symmetric_sail";
 
-fn is_ours(block: &str) -> bool {
+pub(crate) fn is_ours(block: &str) -> bool {
     block.strip_prefix("simulated:").and_then(|b| b.strip_suffix("_symmetric_sail")).is_some_and(|c| COLORS.contains(&c))
 }
 
-fn axis_of(state: &str) -> Option<usize> {
+pub(crate) fn axis_of(state: &str) -> Option<usize> {
     ["x", "y", "z"].iter().position(|a| prop(state, "axis") == Some(a))
 }
 

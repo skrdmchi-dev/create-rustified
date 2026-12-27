@@ -14,9 +14,11 @@ const AERONAUTICS_MODELS: &[&str] = &[
     "andesite_propeller/block", "andesite_propeller/propeller", "andesite_propeller/propeller_reversed",
 ];
 
-fn model_keys() -> impl Iterator<Item = (&'static str, &'static str)> {
-    CREATE_MODELS.iter().map(|&path| ("create", path))
-        .chain(AERONAUTICS_MODELS.iter().map(|&path| ("aeronautics", path)))
+fn model_keys() -> impl Iterator<Item = (&'static str, String)> {
+    CREATE_MODELS.iter().map(|path| ("create", (*path).to_owned()))
+        .chain(AERONAUTICS_MODELS.iter().map(|path| ("aeronautics", (*path).to_owned())))
+        .chain([("simulated", "symmetric_sail/block".to_owned())])
+        .chain(crate::portable::COLORS.iter().map(|c| ("simulated", format!("{c}_nameplate_single"))))
 }
 
 const SPRITES: &[&str] = &[
@@ -26,6 +28,23 @@ const SPRITES: &[&str] = &[
     "create:block/pole_end", "create:block/gantry_shaft", "create:block/roller_casing",
     "create:block/sail/canvas_white", "create:block/sail/frame",
     "aeronautics:block/propeller_wood", "aeronautics:block/propeller",
+    "simulated:block/symmetric_sail/side_white",
+    "simulated:block/nameplate/white_nameplate",
+    "simulated:block/nameplate/orange_nameplate",
+    "simulated:block/nameplate/magenta_nameplate",
+    "simulated:block/nameplate/light_blue_nameplate",
+    "simulated:block/nameplate/yellow_nameplate",
+    "simulated:block/nameplate/lime_nameplate",
+    "simulated:block/nameplate/pink_nameplate",
+    "simulated:block/nameplate/gray_nameplate",
+    "simulated:block/nameplate/light_gray_nameplate",
+    "simulated:block/nameplate/cyan_nameplate",
+    "simulated:block/nameplate/purple_nameplate",
+    "simulated:block/nameplate/blue_nameplate",
+    "simulated:block/nameplate/brown_nameplate",
+    "simulated:block/nameplate/green_nameplate",
+    "simulated:block/nameplate/red_nameplate",
+    "simulated:block/nameplate/black_nameplate",
 ];
 fn pipeline(i: usize) -> Identifier {
     Identifier::parse(&format!("physblock:placement_preview_{i}")).unwrap()
@@ -50,9 +69,19 @@ struct Resources {
 }
 static CACHE: Mutex<Option<Resources>> = Mutex::new(None);
 
-fn parse(bytes: &[u8]) -> Option<Vec<Face>> {
+fn read(bytes: &[u8]) -> Option<Value> {
     if bytes.len()>131072 { return None; }
-    let model: Value = mod_api::serde_json::from_slice(bytes).ok()?;
+    mod_api::serde_json::from_slice(bytes).ok()
+}
+
+/// A model that only gives its parent other textures.
+fn inherit(mut model: Value, parent: impl Fn(&str) -> Option<Value>) -> Option<Value> {
+    if model.get("elements").is_some() { return Some(model); }
+    model["elements"] = parent(model["parent"].as_str()?)?["elements"].take();
+    Some(model)
+}
+
+fn parse(model: &Value) -> Option<Vec<Face>> {
     let elems = model["elements"].as_array()?;
     if elems.is_empty() || elems.len() > 96 { return None; }
     let mut faces = vec![];
@@ -88,8 +117,13 @@ fn parse(bytes: &[u8]) -> Option<Vec<Face>> {
 pub(crate) fn resolve(h:&dyn ClientHost) {
     let pipes = (0..SPRITES.len()).map(|i|h.render_assets().render_pipeline(&pipeline(i)).ok()).collect();
     let models = model_keys().filter_map(|(ns, name)| {
-        let id = Identifier::parse(&format!("{ns}:models/block/{name}.json")).ok()?;
-        Some((format!("{ns}:block/{name}"),parse(&h.resource(PackType::ClientResources,&id)?)?))
+        let load = |key: &str| {
+            let (ns, path) = key.split_once(':')?;
+            read(&h.resource(PackType::ClientResources, &Identifier::parse(&format!("{ns}:models/{path}.json")).ok()?)?)
+        };
+        let key = format!("{ns}:block/{name}");
+        let faces = parse(&inherit(load(&key)?, load)?)?;
+        Some((key, faces))
     }).collect();
     *CACHE.lock().unwrap_or_else(|e|e.into_inner()) = Some(Resources { models,pipes });
 }
@@ -151,7 +185,7 @@ fn placement_preview_resolves_original_faces() {
     for name in CREATE_MODELS {
         let path=root.join(format!("models/block/{name}.json"));
         if !path.exists() { continue; }
-        let mesh=parse(&std::fs::read(path).unwrap()).unwrap_or_else(||panic!("preview {name}"));
+        let mesh=read(&std::fs::read(path).unwrap()).and_then(|m| parse(&m)).unwrap_or_else(||panic!("preview {name}"));
         assert!(mesh.iter().all(|f|f.corners.iter().flatten().all(|n|n.is_finite())));
     }
 }

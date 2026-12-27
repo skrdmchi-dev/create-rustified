@@ -225,7 +225,12 @@ fn write(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, keys: &[Entry])
 pub(super) fn message(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRef, pos: IVec3, m: &UiMsg) {
     let Some(dim) = level.dimension().id(&*host).map(|d| d.as_str().to_owned()) else { return };
     match m.c {
-        OP_KEY if mine(&dim, pos, player.uuid()) => press(host, level, &dim, pos, m.a, m.b == 1),
+        OP_KEY if mine(&dim, pos, player.uuid()) => {
+            if m.b == 1 {
+                awards::stat(host, player, "typewriter_key_presses");
+            }
+            press(host, level, &dim, pos, m.a, m.b == 1);
+        }
         OP_LEAVE if mine(&dim, pos, player.uuid()) => leave(host, level, &dim, pos),
         OP_COPY => copy(host, level, player, pos, &m.state),
         _ => {}

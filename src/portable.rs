@@ -15,6 +15,10 @@ const SUFFIX: &str = "_portable_engine";
 const INFINITE: i32 = 51_840_000;
 const RPM: f32 = 32.0;
 const CAKE: &str = "create:creative_blaze_cake";
+/// The cake in front is being bitten: a tick long.
+const EATING: &str = "EatingCake";
+/// `CakeBlock.MAX_BITES`.
+const BITES: u32 = 6;
 const PARTS: &str = "simulated:block/portable_engine/";
 const BRIGHT: u32 = 15_728_880;
 
@@ -202,6 +206,39 @@ fn sound(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, id: &str, sourc
 
 struct Engine;
 
+fn eating(c: &Compound) -> bool {
+    matches!(c.get(&EATING.into()), Some(Tag::Byte(b)) if *b != 0)
+}
+
+/// The cake after one more bite; None when that was the last.
+fn bitten(cake: &str) -> Option<String> {
+    let bites = net::prop(cake, "bites").and_then(|b| b.parse::<u32>().ok()).unwrap_or(0);
+    (bites < BITES).then(|| format!("minecraft:cake[bites={}]", bites + 1))
+}
+
+/// Every three seconds the engine takes a bite of the cake in front of it.
+fn bite(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, view: &State<'_>) -> bool {
+    if level.game_time(&*host).is_none_or(|t| t % 60 != 0) {
+        return false;
+    }
+    let Some(front) = view.facing().map(|f| pos - vec_of(f)) else { return false };
+    let cake = transport::state_at(&*host, level, front);
+    if net::block_of(&cake) != "minecraft:cake" {
+        return false;
+    }
+    let next = bitten(&cake);
+    let Some(id) = host.block_state_id(next.as_deref().unwrap_or("minecraft:air")) else { return false };
+    let flags = if next.is_some() { BlockUpdateFlags::CLIENTS } else { BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS };
+    let _ = level.set_block(host, front.to_array(), id, flags);
+    if next.is_none() {
+        for p in crate::simulated::awards::close(&*host, level, pos, 8.0) {
+            crate::simulated::awards::stat(host, p, "portable_engines_fed");
+        }
+    }
+    sound(host, level, pos, "minecraft:entity.generic.eat", mod_api::SoundSource::Blocks, 1.0, 1.0);
+    true
+}
+
 #[mod_api::horizon_part]
 impl BlockPart for Engine {
     /// `HorizontalKineticBlock.getPreferredHorizontalFacing`, как у горизонтальных машин Create.
@@ -314,6 +351,9 @@ fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<I
         (Some(held), None) => {
             if put(host, Some(held)) {
                 let _ = living.set_hand_item(host, click.hand, None);
+                if fire.burn <= 0 {
+                    crate::simulated::awards::stat(host, player, "portable_engines_fed");
+                }
             }
         }
         (Some(held), Some(slot)) if held.same_item(&slot) && held.same_components(&slot) => {
@@ -429,12 +469,20 @@ impl BlockEntityPart for Engine {
                 None => _ = e.entity.nbt.remove(&"Shown".into()),
             }
         }
-        if fire == old && !took && !changed {
+        let was_eating = eating(&e.entity.nbt);
+        let eats = bite(host, level, pos, &view);
+        if eats {
+            fire.burn = fire.burn.saturating_add(100);
+        }
+        if eats != was_eating {
+            e.entity.nbt.insert(EATING.into(), Tag::Byte(eats as i8));
+        }
+        if fire == old && !took && !changed && eats == was_eating {
             return;
         }
         fire.write(&mut e.entity.nbt);
         *e.reply = mod_api::BlockEntityTickReply::Changed;
-        if changed || took || fire.hot != old.hot || fire.speed != old.speed || (fire.burn > 0) != burning || (!fire.endless() && fire.burn % 40 == 0) {
+        if changed || took || eats != was_eating || fire.hot != old.hot || fire.speed != old.speed || (fire.burn > 0) != burning || (!fire.endless() && fire.burn % 40 == 0) {
             host.block_entity_sync(e.pos);
         }
     }
@@ -442,6 +490,7 @@ impl BlockEntityPart for Engine {
     fn block_entity_update_tag(&self, e: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         let mut c = Compound::new();
         Fire::read(&e.entity.nbt).write(&mut c);
+        c.insert(EATING.into(), Tag::Byte(eating(&e.entity.nbt) as i8));
         // Клиент сливает данные со старыми: пустая ячейка — тоже данные.
         c.insert("Shown".into(), e.entity.nbt.get(&"Shown".into()).cloned().unwrap_or_else(|| Tag::Compound(Compound::new())));
         Some(c)
@@ -453,7 +502,7 @@ impl BlockEntityPart for Engine {
 
     fn block_entity_client_tick(&self, host: &mut dyn mod_api::ClientHost, e: &mut mod_api::BlockEntityClientTickEvent<'_>) {
         let Some(s) = host.block_state_string(e.state) else { return };
-        client_tick(host, IVec3::from_array(e.pos), &State::new(&s), Fire::read(&e.entity.nbt));
+        client_tick(host, IVec3::from_array(e.pos), &State::new(&s), Fire::read(&e.entity.nbt), eating(&e.entity.nbt));
     }
 
     fn block_entity_submit(&self, host: &dyn mod_api::ClientHost, e: &mut mod_api::BlockEntitySubmitEvent<'_>) {
@@ -509,7 +558,7 @@ fn across(radius: f64, dir: DVec3) -> DVec3 {
 
 impl Look {
     /// Клиентская часть `tick`; громкость хлопка — прошёл ли вал очередную четверть.
-    fn step(&mut self, target: f32, burning: bool, open: bool) -> bool {
+    fn step(&mut self, target: f32, burning: bool, open: bool, eating: bool) -> bool {
         self.speed += (target - self.speed) * 0.125;
         let goal = if burning { 1.0 } else { 0.0 };
         let rate = if self.strength.1 > goal { 0.1 } else { 0.02 };
@@ -521,12 +570,13 @@ impl Look {
         let by = self.speed * 0.3;
         let past = (self.angle % 90.0).abs() - 45.0;
         self.angle = (self.angle + by) % 360.0;
-        self.hatch = (self.hatch.1, (self.hatch.1 + if open { 1.35 } else { -1.35 }).clamp(0.0, 10.0));
+        let way = if open { 1.35 } else { -1.35 } * if eating { -5.0 } else { 1.0 };
+        self.hatch = (self.hatch.1, (self.hatch.1 + way).clamp(0.0, 10.0));
         past > 0.0 && past < by.abs()
     }
 }
 
-fn client_tick(host: &mut dyn mod_api::ClientHost, pos: IVec3, view: &State<'_>, fire: Fire) {
+fn client_tick(host: &mut dyn mod_api::ClientHost, pos: IVec3, view: &State<'_>, fire: Fire, eating: bool) {
     let Some(facing) = view.facing().map(vec_of) else { return };
     let burning = fire.burn > 0;
     let center = pos.as_dvec3() + 0.5;
@@ -538,7 +588,7 @@ fn client_tick(host: &mut dyn mod_api::ClientHost, pos: IVec3, view: &State<'_>,
     });
     let mut look = LOOKS.lock().unwrap_or_else(|e| e.into_inner()).get(&pos).copied().unwrap_or(Look { lit: view.is("lit"), ..Look::default() });
     let target = fire.speed * direction(view) * if fire.hot { 2.0 } else { 1.0 };
-    let puff = look.step(target, burning, open);
+    let puff = look.step(target, burning, open, eating);
     let lights = view.is("lit") && !look.lit;
     look.lit = view.is("lit");
     LOOKS.lock().unwrap_or_else(|e| e.into_inner()).insert(pos, look);
@@ -716,6 +766,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_cake_lasts_seven_bites() {
+        assert_eq!(bitten("minecraft:cake[bites=0]").as_deref(), Some("minecraft:cake[bites=1]"));
+        assert_eq!(bitten("minecraft:cake[bites=6]"), None);
+    }
+
+    #[test]
     fn fuel_burns_down_and_the_next_item_follows() {
         let mut f = Fire::default();
         assert!(!f.step(None) && f.burn == 0);
@@ -758,7 +814,7 @@ mod tests {
     #[test]
     fn engine_puffs_four_times_a_turn() {
         let mut l = Look { speed: 32.0, ..Look::default() };
-        let puffs = (0..375).filter(|_| l.step(32.0, true, true)).count();
+        let puffs = (0..375).filter(|_| l.step(32.0, true, true, false)).count();
         assert_eq!(puffs, 40);
         assert!(l.strength.1 > 0.99 && l.hatch.1 == 10.0);
         assert_eq!(swell(3.0, 0.0), [1.0, 1.0]);

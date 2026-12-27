@@ -451,6 +451,7 @@ fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
                 if let Some(t) = CLIENT.get() {
                     let _ = t.send(host, p, &Sheet { entity: act.entity, open: vec![config], name: names::of(b, body.unwrap_or(0)), mass: b.mass(body.unwrap_or(0)), forces: Vec::new() });
                 }
+                awards::stat(host, p, "interact_with_contraption_diagram");
                 awards::award(host, p, "measure_once_build_twice");
             }
             USE if far < 8.0 => {
