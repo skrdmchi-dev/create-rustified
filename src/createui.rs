@@ -598,6 +598,17 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             there.is_some_and(|s| replaceable(kinetics::block_of(&s)))
         };
         let at = DVec3::from_array(a.point);
+        if held == crate::addons::crafts::rotor::STATOR {
+            let there = |q: IVec3| {
+                if a.body != 0 {
+                    return kinetics::client_block(a.body, q);
+                }
+                entity.level(&*host).and_then(|l| l.block_state(&*host, q.to_array())).and_then(|s| host.block_state_string(s))
+            };
+            let (q, state) = crate::addons::crafts::rotor::next_stator(&there, a.pos, IVec3::from_array(a.face), &free)?;
+            let (model, x, y) = crate::addons::crafts::rotor::ghost(&state)?;
+            return Some((a.body, q, model, x, y));
+        }
         if held == crate::symsail::WHITE && crate::symsail::is_ours(target) {
             let axis = crate::symsail::axis_of(&a.state)?;
             let (x, y) = [(90, 90), (0, 0), (90, 180)][axis];
@@ -1299,7 +1310,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
         None if let Some((set, t)) = v.amount.zip(v.time()) => {
             Content::Text(set.short(t, v.rpm).unwrap_or_else(|| zero_word(host, t, state)))
         }
-        None if let Some(a) = v.amount => Content::Text(format!("{}{}", v.rpm.abs(), if a.format.ends_with('°') { "°" } else { "" })),
+        None if let Some(a) = v.amount => Content::Text(format!("{}{}", v.rpm.abs(), ["°", "%"].into_iter().find(|u| a.format.ends_with(u) && a.format != "%s").unwrap_or(""))),
         None if v.diode => Content::Text(crate::redstone::format_interval(v.rpm)),
         None if v.handle => Content::Text(format!("{}°", v.rpm.abs())),
         None if v.batch && v.rpm == 0 => Content::Text("*".into()),
@@ -1668,7 +1679,9 @@ impl Board {
             });
         }
         if let Some(a) = self.amount {
-            return tr(host, a.format).replace("%s", &a.value((row, c)).abs().to_string());
+            // `ScrollValueBehaviour.withFormatter` is for the block; its board shows the bare number.
+            let format = if a.format == "%s%" { "%s" } else { a.format };
+            return tr(host, format).replace("%s", &a.value((row, c)).abs().to_string());
         }
         if let Some(set) = self.opts {
             return if set.icons.is_empty() { (c + 1).to_string() } else { set.values.get(c as usize).map(|v| tr(host, v.1)).unwrap_or_default() };

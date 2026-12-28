@@ -81,6 +81,15 @@ pub(crate) fn is_goggles(item: &str) -> bool {
     item == crate::createui::GOGGLES || WORN.get(item).is_some()
 }
 
+type Su = dyn Fn(&Compound) -> f64 + Send + Sync;
+pub(crate) static STRESS: Table<Box<Su>> = Table::new();
+
+/// The impact or capacity per rpm of a block that sets it with `set_stress_impact` or `set_stress_capacity`,
+/// from the data of its block entity.
+pub fn stress(block: &str, su: impl Fn(&Compound) -> f64 + Send + Sync + 'static) {
+    STRESS.set(block, Box::new(su));
+}
+
 static GOGGLES: Table<Provider> = Table::new();
 static AFTER: Table<Provider> = Table::new();
 static HOVER: Table<Provider> = Table::new();

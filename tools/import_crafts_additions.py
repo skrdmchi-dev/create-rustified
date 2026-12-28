@@ -2,7 +2,7 @@
 game version. Only for what is listed in BLOCKS and ITEMS below: a recipe that needs anything else is left
 out until that block exists here.
 Usage: python tools/import_crafts_additions.py ../Crafts-and-Additions-source"""
-import glob, json, os, re, shutil, sys
+import cmath, glob, json, math, os, re, shutil, sys
 from collections import defaultdict
 from itertools import product
 
@@ -75,6 +75,44 @@ def blaze_burner():
     return {k: v for k, v in j.items() if k != "components"} | {"default_state": {"blaze": "none", "facing": "north"}}
 
 
+def pillar(*boxes):
+    """Boxes (in pixels, with the axis up) for every `axis`."""
+    turn = {"x": lambda x, y, z: (y, x, z), "y": lambda x, y, z: (x, y, z), "z": lambda x, y, z: (x, z, y)}
+    return {"properties": ["axis"], "values": {a: [[v / 16 for v in (*t(*b[:3]), *t(*b[3:]))] for b in boxes] for a, t in turn.items()}}
+
+
+def stator():
+    """`StatorBlock.computeShape`"""
+    world = {"x": lambda x, y, z: (-z, y, x), "y": lambda x, y, z: (x, z, -y), "z": lambda x, y, z: (x, y, z)}
+    boxes = {"side": [(0, 0, 16, 6)], "corner": [(0, 0, 4, 8), (4, 0, 8, 12), (8, 4, 12, 16), (12, 8, 16, 16)]}
+    out = {}
+    for (a, t), roll, (kind, all) in product(world.items(), range(4), boxes.items()):
+        def turned(x, y, z):
+            x, y, z = x - 8, y - 8, z - 8
+            for _ in range(roll): x, y = -y, x
+            return [v + 8 for v in t(x, y, z)]
+        out[f"{a},{roll},{kind}"] = [[v / 16 for v in (*map(min, p, q), *map(max, p, q))] for p, q in ((turned(*b[:2], 0), turned(*b[2:], 16)) for b in all)]
+    return {"properties": ["axis", "roll", "type"], "values": out}
+
+
+def rolled(j, roll):
+    """`transform` is a word of NeoForge: `roll` quarter turns around z, put into the rotation of each part."""
+    middle, q = 8 + 8j, 1j ** roll
+    for e in j["elements"]:
+        r = e.get("rotation") or {"angle": 0, "axis": "z", "origin": [8, 8, 8]}
+        if r["axis"] != "z" and r["angle"]: raise SystemExit("a part turned around " + r["axis"])
+        own = r["angle"] if r["axis"] == "z" else 0
+        o, w = complex(*r["origin"][:2]), cmath.exp(1j * math.radians(own))
+        p = (middle + q * (o - w * o - middle)) / (1 - q * w)
+        e["rotation"] = {"origin": [round(p.real, 5), round(p.imag, 5), 8], "axis": "z", "angle": (own + 90 * roll + 180) % 360 - 180}
+        for f in e["faces"].values():
+            ring = ["down", "east", "up", "west"]
+            if f.get("cullface") in ring: f["cullface"] = ring[(ring.index(f["cullface"]) + roll) % 4]
+    return j
+
+
+AXIS = {"type": "enum", "values": ["x", "y", "z"]}
+
 BLOCKS = {
     "electric_motor": block("minecraft:stone", METAL, {"facing": FACING6, "powered": BOOL}, {"facing": "north", "powered": "false"},
                             shapes=six([0, 5, 0, 16, 11, 16], [3, 0, 3, 13, 14, 13])),
@@ -103,6 +141,10 @@ BLOCKS = {
     "honey_cake": block("minecraft:cake"),
     "barbed_wire": block("minecraft:cobweb", {"hardness": 4.0, "explosion_resistance": 4.0, "requires_tool": True},
                          {"facing": FACING4, "vertical": BOOL, "waterlogged": BOOL}, {"facing": "north", "vertical": "false", "waterlogged": "false"}),
+    "rotor": block("minecraft:stone", STONE, {"axis": AXIS, "waterlogged": BOOL}, {"axis": "y", "waterlogged": "false"}, shapes=pillar([5, 0, 5, 11, 16, 11], [2, 2, 2, 14, 14, 14])),
+    "stator": block("minecraft:stone", METAL, {"axis": AXIS, "roll": number(0, 3), "type": {"type": "enum", "values": ["side", "corner"]}}, {"axis": "z", "roll": "0", "type": "side"}, shapes=stator()),
+    "motor_terminal": block("minecraft:stone", METAL, {"axis": AXIS}, {"axis": "y"}, shapes=pillar([1, 1, 1, 15, 15, 15], [6, 0, 6, 10, 16, 10])),
+    "generator_terminal": block("minecraft:stone", METAL, {"axis": AXIS}, {"axis": "y"}, shapes=pillar([1, 1, 1, 15, 15, 15], [6, 0, 6, 10, 16, 10])),
     "rolling_mill": block("minecraft:heavy_core", {"hardness": 1.5, "explosion_resistance": 6.0, "occludes": False, "requires_tool": False, "sounds": "minecraft:stone"},
                           {"facing": FACING4}, {"facing": "north"}, [[0, 0, 0, 16, 5, 16], [2, 0, 2, 14, 16, 14]]),
 }
@@ -110,7 +152,7 @@ BLOCKS = {
 HIDDEN = {"liquid_blaze_burner"}
 FUEL = {"biomass_pellet": 6400}
 STACKS = {"capacitor": 16, "biomass": 16, "straw": 16, "electrum_amulet": 1}
-ITEMS = ["capacitor", "diamond_grit", "diamond_grit_sandpaper", "biomass", "biomass_pellet", "electrum_ingot", "electrum_nugget", "electrum_sheet", "zinc_sheet",
+ITEMS = ["capacitor", "diamond_grit", "diamond_grit_sandpaper", "biomass", "biomass_pellet", "electrum_amulet", "electrum_ingot", "electrum_nugget", "electrum_sheet", "zinc_sheet",
          "copper_wire", "iron_wire", "gold_wire", "electrum_wire", "spool", "copper_spool", "gold_spool", "electrum_spool", "festive_spool",
          "copper_rod", "iron_rod", "gold_rod", "electrum_rod", "brass_rod", "cake_base", "cake_base_baked", "straw"]
 FLUIDS = ["seed_oil", "bioethanol"]
@@ -292,6 +334,12 @@ for rel, p in sorted(assets.items()):
         for e in j["elements"]:
             e["faces"] = {f: {**v, "texture": "#" + v["texture"]} for f, v in e["faces"].items() if v["texture"] != "#missing"}
         write(f"assets/{rel}", j)
+    if m := re.search(r"/stator/block_(side|corner)_r(\d+).json$", rel):
+        write(f"assets/{rel}", rolled(load(assets[f"{NS}/models/block/stator/block_{m[1]}.json"]), int(m[2]) // 90))
+    if rel.endswith("blockstates/rotor.json"):
+        # The block itself shows nothing: its shaft and its body turn.
+        write(f"assets/{rel}", {"variants": {"": {"model": f"{NS}:block/rotor/static"}}})
+        write(f"assets/{NS}/models/block/rotor/static.json", {"textures": {"particle": f"{NS}:block/rotor/block"}})
     # Models that hold a whole model of Create beside their own parts: that half comes from the player's Create.
     if rel.endswith(("electric_pump/block.json", "electric_pump/item.json")):
         j = load(p); j["elements"] = j["elements"][2:]

@@ -363,6 +363,15 @@ pub fn cannon(h: &dyn ClientHost, e: &mut mod_api::ScreenDrawEvent<'_>) {
         }
     }
 }
+/// `getExtraAreas`: the picture of the block beside the window, and the button on its edge.
+pub(crate) fn extra_areas(screen: &mod_api::ScreenView<'_>) -> Vec<[f32; 4]> {
+    let [x, y, _, _] = screen.rect;
+    match screen.menu {
+        Some(s::TABLE) => vec![[x + 214., y + 45., 48., 48.], [x + 206., y + 21., 18., 18.]],
+        Some(s::CANNON) => vec![[x + 213., y + 79., 84., 92.]],
+        _ => vec![],
+    }
+}
 pub fn click(h: &dyn ClientHost, e: &mod_api::ScreenMouseButtonPressedPreEvent<'_>) -> bool {
     if e.button > 1 {
         return false;

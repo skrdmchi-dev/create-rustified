@@ -1961,6 +1961,12 @@ pub(crate) fn key_pressed(screen: &mod_api::ScreenView<'_>, key: &str) -> bool {
     })
 }
 
+/// `PackagePortScreen.getExtraAreas`: the picture of the block beside the window.
+pub(crate) fn extra_areas(screen: &mod_api::ScreenView<'_>) -> Option<[f32; 4]> {
+    let [x, y, _, _] = screen.rect;
+    ours(screen).then_some([x + BG[2], y + BG[3] - 50.0, 70.0, 60.0])
+}
+
 /// Набранный знак — в поле адреса.
 pub(crate) fn char_typed(screen: &mod_api::ScreenView<'_>, ch: char) -> bool {
     if !ours(screen) {

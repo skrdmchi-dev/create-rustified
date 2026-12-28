@@ -19,6 +19,7 @@ fn model_keys() -> impl Iterator<Item = (&'static str, String)> {
         .chain(AERONAUTICS_MODELS.iter().map(|path| ("aeronautics", (*path).to_owned())))
         .chain([("simulated", "symmetric_sail/block".to_owned())])
         .chain(crate::portable::COLORS.iter().map(|c| ("simulated", format!("{c}_nameplate_single"))))
+        .chain(["side", "corner"].into_iter().flat_map(|t| ["", "_r90", "_r180", "_r270"].map(|r| ("createaddition", format!("stator/block_{t}{r}")))))
 }
 
 const SPRITES: &[&str] = &[
@@ -45,6 +46,7 @@ const SPRITES: &[&str] = &[
     "simulated:block/nameplate/green_nameplate",
     "simulated:block/nameplate/red_nameplate",
     "simulated:block/nameplate/black_nameplate",
+    "createaddition:block/stator/block",
 ];
 fn pipeline(i: usize) -> Identifier {
     Identifier::parse(&format!("physblock:placement_preview_{i}")).unwrap()

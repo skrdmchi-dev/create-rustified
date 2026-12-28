@@ -468,6 +468,32 @@ pub(crate) const CRAFTS_PUMP_CAPACITY: Int = Int(330);
 pub(crate) const CRAFTS_LIQUID_BURNER_TANK: Int = Int(333);
 /// `liquid_blaze_burner_max_heat_capacity` of Create Crafts & Additions.
 pub(crate) const CRAFTS_LIQUID_BURNER_HEAT: Int = Int(334);
+/// `rotor_assembly_max_rotors` of Create Crafts & Additions.
+pub(crate) const CRAFTS_ROTORS_MOST: Int = Int(336);
+/// `rotor_stress` of Create Crafts & Additions.
+pub(crate) const CRAFTS_ROTOR_STRESS: Int = Int(337);
+/// `motor_terminal_rpm_range` of Create Crafts & Additions.
+pub(crate) const CRAFTS_MOTOR_TERMINAL_RANGE: Int = Int(338);
+/// `motor_terminal_consumption_ratio` of Create Crafts & Additions.
+pub(crate) const CRAFTS_MOTOR_TERMINAL_RATIO: Float = Float(339);
+/// `motor_terminal_max_input` of Create Crafts & Additions.
+pub(crate) const CRAFTS_MOTOR_TERMINAL_IN: Int = Int(340);
+/// `motor_terminal_capacity` of Create Crafts & Additions.
+pub(crate) const CRAFTS_MOTOR_TERMINAL_CAPACITY: Int = Int(341);
+/// `generator_terminal_efficiency` of Create Crafts & Additions.
+pub(crate) const CRAFTS_GENERATOR_TERMINAL_EFFICIENCY: Float = Float(342);
+/// `generator_terminal_max_output` of Create Crafts & Additions.
+pub(crate) const CRAFTS_GENERATOR_TERMINAL_OUT: Int = Int(343);
+/// `generator_terminal_capacity` of Create Crafts & Additions.
+pub(crate) const CRAFTS_GENERATOR_TERMINAL_CAPACITY: Int = Int(344);
+/// `amulet_effect_enabled` of Create Crafts & Additions.
+pub(crate) const CRAFTS_AMULET_WORKS: Bool = Bool(345);
+/// `electrum_amulet_charge_rate` of Create Crafts & Additions.
+pub(crate) const CRAFTS_AMULET_RATE: Int = Int(346);
+/// `capacitor_capacity` of Create Crafts & Additions.
+pub(crate) const CRAFTS_CAPACITOR_CAPACITY: Int = Int(347);
+/// `capacitor_charge_rate` of Create Crafts & Additions.
+pub(crate) const CRAFTS_CAPACITOR_RATE: Int = Int(348);
 /// offroad.blocks.borehead_bearing_rotation_divisor
 pub(crate) const OFFROAD_BOREHEAD_BEARING_ROTATION_DIVISOR: Float = Float(235);
 /// fallingTrees.breakForceMultiplier
@@ -844,6 +870,19 @@ pub(crate) static SPECS: &[Spec] = &[
     Spec { kind: Kind::Common, path: &["createaddition", "liquid_blaze_burner", "liquid_blaze_burner_max_liquid_capacity"], ty: Type::Int(1000, 100, 2147483647), comment: &["Liquid Blaze Burner internal liquid storage capacity (in mB). A value less than 1000 prevents players from refilling with a bucket."] },
     Spec { kind: Kind::Common, path: &["createaddition", "liquid_blaze_burner", "liquid_blaze_burner_max_heat_capacity"], ty: Type::Int(10000, 0, 2147483647), comment: &["Liquid Blaze Burner internal heat capacity (in ticks)."] },
     Spec { kind: Kind::Common, path: &["addons", "jei"], ty: Type::Bool(true), comment: &["Just Enough Items, by mezz"] },
+    Spec { kind: Kind::Common, path: &["createaddition", "rotor_assembly", "rotor_assembly_max_rotors"], ty: Type::Int(16, 1, 256), comment: &["Maximum number of Rotors a Motor Terminal or Generator Terminal can use."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "rotor_assembly", "rotor_stress"], ty: Type::Int(16384, 0, 2147483647), comment: &["Stress (in SU at 256 RPM) provided/consumed per Rotor with all 8 Stators. Each Stator unlocks 1/8 of this.", "Energy is derived from this using fe_at_max_rpm / max_stress."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "rotor_assembly", "motor_terminal_rpm_range"], ty: Type::Int(256, 1, 2147483647), comment: &["Motor Terminal min/max RPM."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "rotor_assembly", "motor_terminal_consumption_ratio"], ty: Type::Float(0.9, 0.01, 100.0), comment: &["Motor Terminal energy consumption relative to base conversion rate."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "rotor_assembly", "motor_terminal_max_input"], ty: Type::Int(20000, 0, 2147483647), comment: &["Motor Terminal max input in FE (Energy transfer, not consumption)."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "rotor_assembly", "motor_terminal_capacity"], ty: Type::Int(40000, 0, 2147483647), comment: &["Motor Terminal internal capacity in FE."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "rotor_assembly", "generator_terminal_efficiency"], ty: Type::Float(0.9, 0.01, 1.0), comment: &["Generator Terminal efficiency relative to base conversion rate."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "rotor_assembly", "generator_terminal_max_output"], ty: Type::Int(20000, 0, 2147483647), comment: &["Generator Terminal max output in FE (Energy transfer, not generation)."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "rotor_assembly", "generator_terminal_capacity"], ty: Type::Int(40000, 0, 2147483647), comment: &["Generator Terminal internal capacity in FE."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "misc", "amulet_effect_enabled"], ty: Type::Bool(true), comment: &["If the effects of the amulets should be enabled or not."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "misc", "electrum_amulet_charge_rate"], ty: Type::Int(2, 0, 2147483647), comment: &["Passive charge rate of the Electrum Amulet in average FE/t when held in main or offhand."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "misc", "capacitor_capacity"], ty: Type::Int(5000, 1, 2147483647), comment: &["Maximum energy the Capacitor item can store in FE."] },
+    Spec { kind: Kind::Common, path: &["createaddition", "misc", "capacitor_charge_rate"], ty: Type::Int(500, 1, 2147483647), comment: &["Max FE per transfer operation for the Capacitor item."] },
 ];
 
 pub(crate) static GROUPS: &[Group] = &[
@@ -869,6 +908,8 @@ pub(crate) static GROUPS: &[Group] = &[
     Group { kind: Kind::Common, path: &["createaddition", "portable_energy_interface"], comment: &["Portable Energy Interface"] },
     Group { kind: Kind::Common, path: &["createaddition", "electric_pump"], comment: &["Electric Pump"] },
     Group { kind: Kind::Common, path: &["createaddition", "liquid_blaze_burner"], comment: &["Liquid Blaze Burner"] },
+    Group { kind: Kind::Common, path: &["createaddition", "rotor_assembly"], comment: &["Rotor Assembly (Motor Terminal / Generator Terminal)"] },
+    Group { kind: Kind::Common, path: &["createaddition", "misc"], comment: &["Misc"] },
     Group { kind: Kind::Server, path: &["infrastructure"], comment: &["The Backbone of Create"] },
     Group { kind: Kind::Server, path: &["recipes"], comment: &["Packmakers' control panel for internal recipe compat"] },
     Group { kind: Kind::Server, path: &["kinetics"], comment: &["Parameters and abilities of Create's kinetic mechanisms"] },

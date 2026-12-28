@@ -373,8 +373,14 @@ fn kinetic(host: &dyn ClientHost, t: &Target, tip: &mut Tip, width: &dyn Fn(&str
         }
         _ => {}
     }
-    let impact = kinetics::impact(n.kind) * speed.abs() as f64;
-    let has_impact = kinetics::impact(n.kind) != 0.0;
+    // A block that sets its stress itself: the client only knows what was described.
+    let own_su = |described: f64| {
+        let f = crate::api::goggles::STRESS.get(kinetics::block_of(&t.state)).filter(|_| described != 0.0);
+        f.map_or(described, |f| t.real.and_then(|p| nbt(host, p)).map_or(0.0, |c| f(&c)))
+    };
+    let per_rpm = own_su(kinetics::impact(n.kind));
+    let impact = per_rpm * speed.abs() as f64;
+    let has_impact = per_rpm != 0.0;
     if let Kind::Deployer { .. } = n.kind {
         let d = crate::deployer::client_info(&nbt(host, t.real?)?);
         tip.push(0, vec![(tr(host, "tooltip.deployer.header"), WHITE)]);
@@ -393,7 +399,7 @@ fn kinetic(host: &dyn ClientHost, t: &Target, tip: &mut Tip, width: &dyn Fn(&str
         tip.push(0, vec![(tr(host, "gui.goggles.kinetic_stats"), WHITE)]);
         stress_impact(host, tip, impact);
     }
-    let capacity = kinetics::capacity(n.kind);
+    let capacity = own_su(kinetics::capacity(n.kind));
     if capacity != 0.0 {
         // `getGeneratedSpeed`: если сеть крутит другой источник, считается своя скорость.
         let own = kinetics::fixed_speed(&n).filter(|s| *s != 0.0 && speed != 0.0).unwrap_or(speed as f64);

@@ -4320,6 +4320,9 @@ impl Hooks for Mod {
     }
 
     fn screen_exclusion_areas(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenExclusionAreasEvent<'_>) {
+        e.areas.extend(schematic_ui::extra_areas(e.screen));
+        e.areas.extend(toolbox::extra_areas(e.screen));
+        e.areas.extend(frogport::extra_areas(e.screen));
         viewer::screen_exclusion_areas(host, e);
     }
 

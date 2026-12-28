@@ -1,11 +1,13 @@
 //! Create Crafts & Additions 1.7.3 by MRH (MIT). Its data and pictures come from `tools/import_crafts_additions.py`.
 
 pub(crate) mod accumulator;
+mod charge;
 pub(crate) mod coil;
 mod network;
 mod power;
 pub(crate) mod pump;
 mod relay;
+pub(crate) mod rotor;
 pub(crate) mod servo;
 mod wires;
 
@@ -37,6 +39,8 @@ const CAKES: [&str; 2] = ["createaddition:chocolate_cake", "createaddition:honey
 
 pub(crate) fn register(r: &mut dyn Registrar) {
     power::register(r);
+    rotor::register(r);
+    charge::register(r);
     pump::register(r);
     servo::register(r);
     for f in ["seed_oil", "bioethanol"] {
@@ -145,6 +149,7 @@ pub(crate) fn clear_server() {
     servo::clear();
     coil::clear();
     accumulator::clear();
+    rotor::clear();
 }
 
 /// `Util.format`
@@ -174,6 +179,7 @@ fn commit(host: &mut dyn ServerHost, f: impl FnOnce(&mut dyn ServerHost, &Transa
 pub(crate) fn server_tick(host: &mut dyn ServerHost) {
     network::tick();
     accumulator::server_tick(host);
+    rotor::server_tick(host);
     let mut all = std::mem::take(&mut *PRICKED.lock().unwrap_or_else(|e| e.into_inner()));
     all.dedup();
     for id in all {

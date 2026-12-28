@@ -85,6 +85,8 @@ pub(super) fn clear() {
 pub(crate) enum Below {
     Pass,
     Hold,
+    /// It holds more energy now, and stays.
+    Charged(ItemStack),
     /// One of the stack is done.
     Done(ItemStack),
 }
@@ -103,6 +105,25 @@ pub(crate) fn below(host: &dyn ServerHost, dim: &str, level: LevelRef, p: IVec3,
         // Only a coil that hangs down stops what comes along.
         let s = level.block_state(host, p.to_array()).and_then(|b| host.block_state_string(b)).unwrap_or_default();
         return if State::new(&s).facing() == Some(mod_api::Direction::Up) { Below::Hold } else { Below::Pass };
+    }
+    // `chargeStack`
+    if super::charge::receive(host, stack, 1) == 1 {
+        let took = coils(|c| {
+            let c = c.entry((dim.to_owned(), p)).or_default();
+            if c.energy < stack.count() as i32 {
+                return 0;
+            }
+            let n = super::charge::receive(host, stack, cfg::CRAFTS_COIL_RATE.get().min(c.energy));
+            c.energy -= n;
+            c.spent += n;
+            c.lit = SHOWN;
+            n
+        });
+        if took > 0 {
+            let mut stack = stack.clone();
+            super::charge::add(&mut stack, took);
+            return Below::Charged(stack);
+        }
     }
     let kind = ItemResource::of(stack);
     let known = coils(|c| c.get(&(dim.to_owned(), p)).is_some_and(|c| c.item.as_ref() == Some(&kind)));

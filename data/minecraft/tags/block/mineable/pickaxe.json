@@ -791,6 +791,12 @@
     "loconautics:industrial_bolted_encased_cogwheel",
     "loconautics:industrial_bolted_encased_large_cogwheel",
     "loconautics:industrial_bolted_encased_fluid_pipe",
+    "createaddition:liquid_blaze_burner",
+    "createaddition:servo_motor",
+    "createaddition:rotor",
+    "createaddition:stator",
+    "createaddition:motor_terminal",
+    "createaddition:generator_terminal",
     "loconautics:transmission"
   ]
 }

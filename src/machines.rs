@@ -910,6 +910,11 @@ impl Processor<ItemStack> for BeltPress<'_> {
                 return match crate::addons::crafts::coil::below(self.host, self.dim, self.level, p, &it.data, true) {
                     crate::addons::crafts::coil::Below::Pass => Held::Pass,
                     crate::addons::crafts::coil::Below::Hold => Held::Hold,
+                    crate::addons::crafts::coil::Below::Charged(stack) => {
+                        let mut same = it.clone();
+                        (same.data, same.locked) = (stack, true);
+                        Held::Convert(vec![same])
+                    }
                     crate::addons::crafts::coil::Below::Done(result) => {
                         let mut v = after_spout(it, self.positive, result, it.data.clone().shrink(1));
                         v[0].angle = beltinv::angle_for(self.host, &v[0].data);
@@ -1007,6 +1012,7 @@ pub(crate) fn depot_press(host: &dyn ServerHost, dim: &str, level: LevelRef, dep
             return match crate::addons::crafts::coil::below(host, dim, level, p, stack, locked) {
                 crate::addons::crafts::coil::Below::Pass => DepotPress::Pass,
                 crate::addons::crafts::coil::Below::Hold => DepotPress::Hold,
+                crate::addons::crafts::coil::Below::Charged(stack) => DepotPress::Convert(vec![stack], None),
                 crate::addons::crafts::coil::Below::Done(result) => DepotPress::Convert(vec![result], stack.clone().shrink(1)),
             };
         }

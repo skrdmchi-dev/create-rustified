@@ -117,7 +117,7 @@ impl BlockPart for Motor {
 }
 
 /// `ElectricMotorBlockEntity.tick`: whether it runs, and the energy left.
-fn motor_step(active: bool, off: bool, energy: i32, needs: i32) -> (bool, i32) {
+pub(super) fn motor_step(active: bool, off: bool, energy: i32, needs: i32) -> (bool, i32) {
     if !active {
         return (energy > needs * 2 && !off, energy);
     }
@@ -168,9 +168,9 @@ pub(super) fn su() -> f64 {
     f64::from(cfg::CRAFTS_MAX_STRESS.get()) / 256.0
 }
 
-/// Offer up to `most` to each neighbour; `have` runs down (None: endless).
-fn share(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], most: i32, mut have: Option<i32>) -> Option<i32> {
-    for d in SIDES {
+/// Offer up to `most` to the neighbours at `sides`; `have` runs down (None: endless).
+pub(super) fn share(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], sides: impl IntoIterator<Item = Direction>, most: i32, mut have: Option<i32>) -> Option<i32> {
+    for d in sides {
         let Some(cap) = level.capability(host, &ENERGY, (IVec3::from_array(pos) + vec_of(d)).to_array(), Some(opposite(d))) else { continue };
         let n = have.map_or(most, |h| h.min(most)).max(0) as u32;
         let went = super::commit(host, |h, tx| cap.insert(h, tx, n));
@@ -197,7 +197,7 @@ impl BlockEntityPart for Alternator {
         let old = num(&e.entity.nbt, "energy").unwrap_or(0);
         let rpm = speed(&*host, e.pos).clamp(-max_speed(), max_speed());
         let energy = (old + if super::ADDON.on() { made(rpm) } else { 0 }).min(cfg::CRAFTS_ALTERNATOR_CAPACITY.get());
-        let left = share(host, level, e.pos, cfg::CRAFTS_ALTERNATOR_OUT.get(), Some(energy)).unwrap_or(0);
+        let left = share(host, level, e.pos, SIDES, cfg::CRAFTS_ALTERNATOR_OUT.get(), Some(energy)).unwrap_or(0);
         if left != old {
             e.entity.nbt.insert("energy".into(), Tag::Int(left));
             *e.reply = mod_api::BlockEntityTickReply::Changed;
@@ -221,7 +221,7 @@ impl BlockEntityPart for Creative {
         let dim = host.dimension().to_owned();
         let Some(level) = crate::level_of(&*host, &dim) else { return };
         if super::ADDON.on() {
-            share(host, level, e.pos, i32::MAX, None);
+            share(host, level, e.pos, SIDES, i32::MAX, None);
         }
     }
 }
