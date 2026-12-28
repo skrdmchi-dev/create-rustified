@@ -26,7 +26,7 @@ leave the world and become a rigid body with mass, friction and buoyancy.
 
 ## Install
 
-You need the Horizon launcher and the game version `nightly-2026-12-25-0342a42` (Minecraft 26.4.1). Native mods are tied to
+You need the Horizon launcher and the game version `nightly-2026-12-27-32847fd` (Minecraft 26.4.1). Native mods are tied to
 one exact build.
 
 Put `create.hmod` into the instance's `horizon-native-mods/` folder and turn the mod on in the launcher.
@@ -44,7 +44,7 @@ opens the settings; so does `/catnip config`. `/physblock` commands control the 
 
 ## Other mods inside
 
-Falling Trees and the first part of Create Crafts & Additions are built in. Each has its own switch in the settings, under `addons`.
+Falling Trees and the first parts of Create Crafts & Additions and Farmer's Delight are built in. Just Enough Items is built in too, with pages for Create and for these mods. Each has its own switch in the settings, under `addons`.
 
 ## Addons
 
@@ -59,6 +59,8 @@ An addon is a native Horizon mod that depends on this one; its internal id is st
 | **[Create](https://github.com/Creators-of-Create/Create)** and Ponder/Catnip | The original mod: machines, contraptions, trains, scenes | MIT (code) |
 | **Create Simulated, Aeronautics and Offroad** by The Simulated Team / The Creators of Aeronautics | Flying and driving: the original blocks and their behaviour | MIT (code) |
 | **[Create Crafts & Additions](https://github.com/mrh0/createaddition)** by MRH | Electricity: wires, motor, alternator, rolling mill (still growing), with its pictures and models | MIT |
+| **[Farmer's Delight](https://github.com/vectorwing/FarmersDelight)** by vectorwing | Farming and cooking: foods, crops, knives, cutting board, stove, cooking pot (still growing), with its pictures, models and sounds | MIT |
+| **[Just Enough Items](https://github.com/mezz/JustEnoughItems)** by mezz, ported to Horizon by ckris Gamer / Hark | The item list and the recipe pages | MIT |
 | **[Falling Trees](https://github.com/PhillXD/Falling-Trees)** by Phillip | Trees that fall when they are cut | MIT |
 | **[Sable](https://github.com/ryanhcode/sable)** by RyanHCode | Parts of the block physics | MIT with attribution |
 | **[Rapier](https://rapier.rs)** | The physics engine | Apache-2.0 |

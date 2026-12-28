@@ -15,7 +15,7 @@ pub(super) const ALTERNATOR: &str = "createaddition:alternator";
 pub(super) const CREATIVE: &str = "createaddition:creative_energy";
 const SPEED: &str = "ScrollValue";
 const ACTIVE: &str = "active";
-const SIDES: [Direction; 6] = [Direction::Down, Direction::Up, Direction::North, Direction::South, Direction::West, Direction::East];
+pub(super) const SIDES: [Direction; 6] = [Direction::Down, Direction::Up, Direction::North, Direction::South, Direction::West, Direction::East];
 
 /// `getEnergyConsumptionRate`: FE a tick for a motor at `rpm`.
 fn consumption(rpm: i32, at_most_speed: i32, least: i32) -> i32 {
@@ -27,7 +27,7 @@ fn production(rpm: f32, at_most_speed: i32, efficiency: f64) -> i32 {
     (f64::from(at_most_speed) * (f64::from((rpm as i32).abs()) / 256.0) * efficiency) as i32
 }
 
-fn motor_use(rpm: i32) -> i32 {
+pub(super) fn motor_use(rpm: i32) -> i32 {
     consumption(rpm, cfg::CRAFTS_FE_AT_MAX_RPM.get(), cfg::CRAFTS_MOTOR_LEAST.get())
 }
 
@@ -82,7 +82,7 @@ pub(super) fn register(r: &mut dyn Registrar) {
     r.block_capability(&ENERGY, &key, |_, _, _, _| super::ADDON.on().then(|| Box::new(Endless) as Box<dyn EnergyHandler>));
 }
 
-fn rate(host: &dyn ClientHost, tip: &mut Tooltip<'_>, what: &str, n: i32) {
+pub(super) fn rate(host: &dyn ClientHost, tip: &mut Tooltip<'_>, what: &str, n: i32) {
     use crate::api::goggles::GRAY;
     const DARK_GRAY: u32 = 0xFF55_5555;
     let tr = |k: &str| host.translate(k).unwrap_or_default();
@@ -90,7 +90,7 @@ fn rate(host: &dyn ClientHost, tip: &mut Tooltip<'_>, what: &str, n: i32) {
     tip.spans(0, vec![(format!(" {}⚡/t ", super::short(n)), AQUA), (tr("create.gui.goggles.at_current_speed"), DARK_GRAY)]);
 }
 
-fn num(c: &Compound, k: &str) -> Option<i32> {
+pub(super) fn num(c: &Compound, k: &str) -> Option<i32> {
     match c.get(&k.into()) {
         Some(Tag::Int(v)) => Some(*v),
         _ => None,
@@ -164,7 +164,7 @@ impl BlockEntityPart for Motor {
 }
 
 /// `max_stress / 256`: what one rpm of a motor gives and one of an alternator takes.
-fn su() -> f64 {
+pub(super) fn su() -> f64 {
     f64::from(cfg::CRAFTS_MAX_STRESS.get()) / 256.0
 }
 

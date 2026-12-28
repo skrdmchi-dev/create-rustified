@@ -67,7 +67,8 @@ pub(crate) fn is_keeper_present(host: &dyn Host, level: LevelRef, pos: IVec3) ->
 pub(crate) fn is_burner_keeper(host: &dyn Host, level: LevelRef, pos: IVec3) -> bool {
     // В Create newBlockEntity возвращает null у пустой клетки. Horizon даёт
     // один тип сущности всем состояниям, поэтому проверяем наличие всполоха.
-    crate::burner::heat_of(&state_of(host, level, pos)) != 0
+    let state = state_of(host, level, pos);
+    crate::kinetics::block_of(&state) == crate::burner::BURNER && crate::burner::heat_of(&state) != 0
 }
 
 pub(crate) fn burner_keeper_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Option<IVec3> {

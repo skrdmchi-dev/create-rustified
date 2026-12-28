@@ -46,6 +46,8 @@ enum Req {
     Toggle,
     /// Shift+ПКМ по ветряному: сменить сторону вращения.
     Reverse,
+    /// Аддон просит собрать; собранный так и стоит.
+    Start,
 }
 
 #[derive(Default)]
@@ -101,6 +103,13 @@ pub(crate) fn request(dim: &str, pos: IVec3, player: u128, reverse: bool) {
     let mut q = REQ.lock().unwrap_or_else(|e| e.into_inner());
     if q.len() < 64 {
         q.push((dim.to_owned(), pos, player, if reverse { Req::Reverse } else { Req::Toggle }));
+    }
+}
+
+pub(crate) fn start(dim: &str, pos: IVec3) {
+    let mut q = REQ.lock().unwrap_or_else(|e| e.into_inner());
+    if q.len() < 64 {
+        q.push((dim.to_owned(), pos, 0, Req::Start));
     }
 }
 
@@ -479,6 +488,11 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
                 with(|b| b.wind.remove(&key));
             }
             Req::Reverse => {}
+            Req::Start if assembled => {}
+            Req::Start => {
+                let r = assemble(host, st, dim, level, pos);
+                exception::record(host, level, pos, &r);
+            }
             // Шкив: ПКМ пустой рукой — собрать, если вал крутится (`assembleNextTick`).
             Req::Toggle if mach == Mach::Pulley && !assembled => {
                 let speed = speeds.get(&pos).copied().unwrap_or(0.0);
@@ -550,6 +564,9 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             continue;
         }
         let Some((f, mach)) = machine_at(&*host, level, p) else { continue };
+        if mach == Mach::Addon && crate::api::bearings::only_by_hand(&block_at(&*host, level, p)) {
+            continue;
+        }
         let r = match mach {
             Mach::Clock => assemble_clock(host, st, dim, level, p),
             Mach::Piston { .. } | Mach::Pulley => assemble_linear(host, st, dim, level, p, linear_speed(mach, f, speed) > 0.0),
@@ -980,6 +997,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         }
 
         let angle = world.scene.hinge_angle(hk).unwrap_or(0.0);
+        let mut at_once = mach != Mach::Addon;
         let released = if mach == Mach::Addon {
             let state = state_at(&*host, level, bp);
             let Some(def) = crate::api::bearings::of(kinetics::block_of(&state)) else { continue };
@@ -996,11 +1014,13 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
                 tilt: [0.0, 0.0, 0.0, 1.0],
                 release: false,
                 reset: false,
+                at_once: false,
                 body: child,
                 cells: &cells,
             };
             (def.tick)(&mut t);
             let (turn, tilt, release, reset) = (t.turn, DQuat::from_array(t.tilt), t.release, t.reset);
+            at_once = t.at_once;
             world.scene.tilt_hinge(hk, tilt);
             if !release {
                 let turn = if stalled || !turn.is_finite() { 0.0 } else { turn };
@@ -1041,7 +1061,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         let q = std::f64::consts::FRAC_PI_2;
         let target = if windmill { 0.0 } else { (angle / q).round() * q };
         let err = target - angle;
-        if mach == Mach::Addon {
+        if !at_once {
             world.scene.set_hinge_speed(hk, (err * 4.0).clamp(-1.5, 1.5));
             if err.abs() > 0.02 {
                 continue;

@@ -1,10 +1,16 @@
 //! Create Crafts & Additions 1.7.3 by MRH (MIT). Its data and pictures come from `tools/import_crafts_additions.py`.
 
+pub(crate) mod accumulator;
+pub(crate) mod coil;
 mod network;
 mod power;
+pub(crate) mod pump;
+mod relay;
+pub(crate) mod servo;
 mod wires;
 
 use super::Addon;
+use crate::api::fluids::Fluid;
 use crate::api::kinetics::{KineticBlock, Part, attach};
 use crate::api::vec_of;
 use crate::plotsrv::with_prop;
@@ -18,12 +24,29 @@ pub(crate) const ADDON: Addon = Addon { id: "createaddition", namespace: "create
 
 pub(crate) const ROLLING_MILL: &str = "createaddition:rolling_mill";
 pub(crate) const ROLLING: &str = "createaddition:rolling";
+pub(crate) const BURNING: &str = "createaddition:liquid_burning";
+pub(crate) const CHARGING: &str = "createaddition:charging";
+/// See `burner::liquid`.
+pub(crate) const LIQUID_BURNER: &str = "createaddition:liquid_blaze_burner";
+pub(crate) const LIQUID_HAT: &str = "createaddition:entity/liquid_hat";
+/// Its cans and straw; the hat itself is the train hat of Create with another picture.
+pub(crate) const LIQUID_HAT_CANS: &str = "createaddition:entity/liquid_hat_cans";
+pub(crate) const STRAW: &str = "createaddition:straw";
 const BARBED_WIRE: &str = "createaddition:barbed_wire";
 const CAKES: [&str; 2] = ["createaddition:chocolate_cake", "createaddition:honey_cake"];
 
 pub(crate) fn register(r: &mut dyn Registrar) {
     power::register(r);
+    pump::register(r);
+    servo::register(r);
+    for f in ["seed_oil", "bioethanol"] {
+        let fluid = Fluid::new(&format!("createaddition:fluid/{f}_still")).flow(&format!("createaddition:fluid/{f}_flow"));
+        crate::api::fluids::world(&format!("createaddition:{f}"), fluid);
+    }
     wires::register(r);
+    relay::register(r);
+    coil::register(r);
+    accumulator::register(r);
     // `RollingMillVisual`: a shaft through, and one a quarter block higher that turns the other way.
     KineticBlock::new(ROLLING_MILL)
         .stress_impact(8.0)
@@ -94,7 +117,7 @@ impl BlockPart for RollingMill {
 }
 
 /// `getHorizontalDirection`
-fn ahead(yaw: f32) -> IVec3 {
+pub(super) fn ahead(yaw: f32) -> IVec3 {
     let mut look = mech::look_vec(yaw, 0.0);
     look.y = 0.0;
     mech::nearest_dir(look)
@@ -118,10 +141,14 @@ static PRICKED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 pub(crate) fn clear_server() {
     network::clear();
+    pump::clear();
+    servo::clear();
+    coil::clear();
+    accumulator::clear();
 }
 
 /// `Util.format`
-fn short(n: i32) -> String {
+pub(crate) fn short(n: i32) -> String {
     match n {
         1_000_000_000.. => format!("{:.1}G", (f64::from(n) / 1e8).round() / 10.0),
         1_000_000.. => format!("{:.1}M", (f64::from(n) / 1e5).round() / 10.0),
@@ -146,6 +173,7 @@ fn commit(host: &mut dyn ServerHost, f: impl FnOnce(&mut dyn ServerHost, &Transa
 
 pub(crate) fn server_tick(host: &mut dyn ServerHost) {
     network::tick();
+    accumulator::server_tick(host);
     let mut all = std::mem::take(&mut *PRICKED.lock().unwrap_or_else(|e| e.into_inner()));
     all.dedup();
     for id in all {

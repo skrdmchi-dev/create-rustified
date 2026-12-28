@@ -443,7 +443,8 @@ impl BlockEntityPart for Machine {
     }
 
     fn block_entity_update_tag(&self, e: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        let mut c = Compound::new();
+        // `IDisplayAssemblyExceptions`: why it refused to assemble.
+        let mut c = crate::exception::update_tag(&e.entity.nbt).unwrap_or_default();
         for key in [RATE, SAILS] {
             if let Some(t) = e.entity.nbt.get(&key.into()) {
                 c.insert(key.into(), t.clone());

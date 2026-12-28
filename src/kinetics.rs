@@ -82,7 +82,8 @@ pub enum Kind {
     WheelMount { facing: u8 },
     /// Шестерня в корпусе (`EncasedCogwheelBlock`): малая или большая, андезитовая или
     /// латунная; валы наружу — по оси вверх (`top`, к плюсу) и вниз (`bottom`, к минусу).
-    EncasedCog { large: bool, brass: bool, top: bool, bottom: bool },
+    /// Чей корпус — см. [`casing`].
+    EncasedCog { large: bool, casing: u8, top: bool, bottom: bool },
     /// Регулятор скорости вращения: вал по горизонтальной оси, большая шестерня над ним
     /// крутится со скоростью `rpm` (`SpeedControllerBlockEntity`).
     SpeedController,
@@ -148,7 +149,7 @@ pub enum Kind {
 /// Вал в корпусе и его разновидности (`SplitShaftBlockEntity`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Split {
-    Encased { brass: bool },
+    Encased { casing: u8 },
     Gearshift,
     Sequenced,
     Clutch,
@@ -167,9 +168,9 @@ pub fn gauge_axis(facing_axis: usize, along: bool) -> usize {
 
 /// Множитель половины раздельного вала в сторону `d`, если ведущая сторона — `src`
 /// (`GearshiftBlockEntity`, `ClutchBlockEntity.getRotationSpeedModifier`).
-pub fn split_factor(n: &Node, src: Option<IVec3>, d: IVec3) -> f64 {
+pub fn split_factor(n: &Node, src: Option<IVec3>, d: IVec3, speed: f64) -> f64 {
     if let Kind::Addon(a) = n.kind {
-        return if src.is_none_or(|s| s == d) || port_factor(n, d) == 0.0 { 1.0 } else { a.far() };
+        return if src.is_none_or(|s| s == d) || port_factor(n, d) == 0.0 { 1.0 } else { a.far_at(speed) };
     }
     let Kind::Split(k) = n.kind else { return 1.0 };
     let Some(src) = src else { return 1.0 };
@@ -453,6 +454,33 @@ pub fn rpm_name(v: i32) -> String {
     if v < 0 { format!("n{}", -v) } else { format!("p{v}") }
 }
 
+/// Корпуса валов и шестерён: андезитовый, латунный, дальше — цветные Loconautics.
+const CREATE_CASINGS: [&str; 2] = ["create:andesite", "create:brass"];
+
+/// Чей корпус у блока `<корпус>_encased_<что>` и что в нём.
+pub(crate) fn casing(block: &str) -> Option<(u8, &str)> {
+    let (name, what) = block.split_once("_encased_")?;
+    let n = CREATE_CASINGS.iter().position(|c| *c == name).or_else(|| crate::addons::loconautics::bolted(name).map(|i| i + CREATE_CASINGS.len()))?;
+    Some((n as u8, what))
+}
+
+/// Начало имени корпуса и его блоков.
+pub(crate) fn casing_name(casing: u8) -> String {
+    let n = usize::from(casing);
+    CREATE_CASINGS.get(n).map_or_else(|| crate::addons::loconautics::bolted_name(n - CREATE_CASINGS.len()), |c| (*c).to_owned())
+}
+
+/// Каким корпусом станет предмет в руке.
+pub(crate) fn casing_of_item(item: &str) -> Option<u8> {
+    let name = item.strip_suffix("_casing")?;
+    casing(&format!("{name}_encased_shaft")).map(|(n, _)| n)
+}
+
+/// Звук постановки корпуса (`EncasableBlock.playEncaseSound`).
+pub(crate) fn casing_sound(casing: u8) -> &'static str {
+    if usize::from(casing) < CREATE_CASINGS.len() { "minecraft:block.wood.place" } else { "minecraft:block.netherite_block.place" }
+}
+
 fn axis_index(s: &str) -> Option<usize> {
     match s {
         "x" => Some(0),
@@ -524,8 +552,7 @@ pub fn parse(state: &str) -> Option<Node> {
         "create:deployer" => Kind::Deployer { facing: FACINGS.iter().position(|f| Some(*f) == prop(state, "facing"))? as u8 },
         "create:mechanical_saw" => Kind::Saw { facing: FACINGS.iter().position(|f| Some(*f) == prop(state, "facing"))? as u8 },
         "create:gantry_carriage" => Kind::Gantry { facing: FACINGS.iter().position(|f| Some(*f) == prop(state, "facing"))? as u8 },
-        "create:andesite_encased_shaft" => Kind::Split(Split::Encased { brass: false }),
-        "create:brass_encased_shaft" => Kind::Split(Split::Encased { brass: true }),
+        b if casing(b).is_some_and(|(_, what)| what == "shaft") => Kind::Split(Split::Encased { casing: casing(b)?.0 }),
         "create:sequenced_gearshift" => Kind::Split(Split::Sequenced),
         "create:gearshift" => Kind::Split(Split::Gearshift),
         "create:clutch" => Kind::Split(Split::Clutch),
@@ -536,9 +563,9 @@ pub fn parse(state: &str) -> Option<Node> {
             along: prop(state, "axis_along_first") == Some("true"),
             stress: block_of(state) == "create:stressometer",
         },
-        "create:andesite_encased_cogwheel" | "create:brass_encased_cogwheel" | "create:andesite_encased_large_cogwheel" | "create:brass_encased_large_cogwheel" => Kind::EncasedCog {
+        b if casing(b).is_some_and(|(_, what)| matches!(what, "cogwheel" | "large_cogwheel")) => Kind::EncasedCog {
             large: block_of(state).ends_with("large_cogwheel"),
-            brass: block_of(state).starts_with("create:brass"),
+            casing: casing(b)?.0,
             top: prop(state, "top_shaft") == Some("true"),
             bottom: prop(state, "bottom_shaft") == Some("true"),
         },
@@ -1038,8 +1065,8 @@ impl Propagator<'_> {
                 Some(t) => (t, true),
                 None => {
                     let r = link(p, a, q, b)?;
-                    let fa = split_factor(a, self.source_dir(p), d);
-                    let fb = split_factor(b, Some(self.source_dir(q).unwrap_or(-d)), -d);
+                    let fa = split_factor(a, self.source_dir(p), d, s);
+                    let fb = split_factor(b, Some(self.source_dir(q).unwrap_or(-d)), -d, self.speed.get(&q).copied().unwrap_or(0.0));
                     // Обход от выхода к входу делит скорость на множитель.
                     return (fa != 0.0 && fb != 0.0).then(|| (s * r * fa / fb, s * r * fa));
                 }
@@ -1610,7 +1637,7 @@ pub(crate) fn body_burners() -> Vec<(u64, IVec3)> {
 pub(crate) fn body_burner_extra(body: u64, cell: IVec3) -> Option<String> {
     with(|k| {
         let key = (body, cell);
-        (block_of(k.blocks.get(&key)?) == crate::burner::BURNER)
+        crate::burner::is_burner(block_of(k.blocks.get(&key)?))
             .then(|| k.extras.get(&key).cloned())
             .flatten()
     })
@@ -1895,14 +1922,14 @@ pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f
         }
         return Some(DisplaySpin { hide_base: false, whole: None, parts: vec![head] });
     }
-    if matches!(name,crate::transport::PSI|crate::pfi::PFI) {
+    if matches!(name,crate::transport::PSI|crate::pfi::PFI|crate::pfi::PEI) {
         // Интерфейс хранилища на теле: средняя часть и голова (втянуты).
         let (a, d) = facing_axis(&get("facing")?)?;
         let t = facing_turns_up(a, d);
         // Выдвигается навстречу неподвижному интерфейсу, пока они состыкованы.
-        let liquid=name==crate::pfi::PFI;
+        let liquid=name!=crate::transport::PSI;
         let ext=if liquid {crate::pfi::body_extension(p,clock(partial))} else {crate::transport::body_psi_extension(p)};
-        let (middle,lit,head)=if liquid {(crate::pfi::MIDDLE,crate::pfi::MIDDLE_POWERED,crate::pfi::TOP)}
+        let (middle,lit,head)=if liquid {crate::pfi::models(name).into()}
             else {(crate::transport::PSI_MIDDLE,crate::transport::PSI_MIDDLE_POWERED,crate::transport::PSI_TOP)};
         let fv = unit(a).as_vec3() * d as f32;
         let mut mid = part(if ext > 0.0 { lit } else { middle }, t, 0, 0.0);
@@ -2569,6 +2596,8 @@ pub const EXTRA_MODELS: &[&str] = &[
     "create:block/blaze_burner/goggles",
     "create:block/blaze_burner/goggles_small",
     crate::burner::TRAIN_HAT,
+    crate::addons::crafts::LIQUID_HAT,
+    crate::addons::crafts::LIQUID_HAT_CANS,
     "create:block/blaze_burner/flame",
     "create:block/blaze_burner/rods_small",
     "create:block/blaze_burner/rods_large",
@@ -2969,7 +2998,7 @@ pub fn state_string(n: &Node) -> String {
         Kind::Split(k) => {
             let powered = if n.reversed { "true" } else { "false" };
             match k {
-                Split::Encased { brass } => format!("create:{}_encased_shaft[axis={}]", if brass { "brass" } else { "andesite" }, axes[n.axis]),
+                Split::Encased { casing } => format!("{}_encased_shaft[axis={}]", casing_name(casing), axes[n.axis]),
                 Split::Gearshift => format!("create:gearshift[axis={},powered={powered}]", axes[n.axis]),
                 Split::Sequenced => format!("create:sequenced_gearshift[axis={},state=0,vertical={}]", if n.axis == 2 { "z" } else { "x" }, n.axis == 1),
                 Split::Clutch => format!("create:clutch[axis={},powered={powered}]", axes[n.axis]),
@@ -2982,9 +3011,9 @@ pub fn state_string(n: &Node) -> String {
         Kind::Gauge { facing, along, stress, .. } => {
             format!("create:{}[axis_along_first={along},facing={}]", if stress { "stressometer" } else { "speedometer" }, FACINGS[facing as usize])
         }
-        Kind::EncasedCog { large, brass, top, bottom } => format!(
-            "create:{}_encased_{}cogwheel[axis={},bottom_shaft={bottom},top_shaft={top}]",
-            if brass { "brass" } else { "andesite" },
+        Kind::EncasedCog { large, casing, top, bottom } => format!(
+            "{}_encased_{}cogwheel[axis={},bottom_shaft={bottom},top_shaft={top}]",
+            casing_name(casing),
             if large { "large_" } else { "" },
             axes[n.axis]
         ),

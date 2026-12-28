@@ -401,14 +401,20 @@ impl Search<'_> {
     /// разобранные клетки и первая клетка их группы.
     fn same_multiblock(&self, multi: &mut HashMap<IVec3, IVec3>, id: &str, a: IVec3, b: IVec3) -> bool {
         let tank = crate::fluids::is_tank(id);
-        if !tank && id != crate::vault::VAULT {
+        let battery = id == crate::addons::crafts::accumulator::ACCUMULATOR;
+        if !tank && !battery && id != crate::vault::VAULT {
             return false;
         }
         let mut lead = |p: IVec3| {
             if let Some(l) = multi.get(&p) {
                 return *l;
             }
-            let g = if tank { crate::fluids::tank_cells_at(self.host, self.level, p) } else { crate::vault::group_of(self.host, self.level, p) };
+            let g = if tank {
+                crate::fluids::tank_cells_at(self.host, self.level, p)
+            } else if battery {
+                crate::addons::crafts::accumulator::group_of(self.host, self.level, p)
+            } else {
+                crate::vault::group_of(self.host, self.level, p) };
             let l = g.first().copied().unwrap_or(p);
             for c in g {
                 multi.insert(c, l);
@@ -623,6 +629,8 @@ impl Search<'_> {
                 }
                 let glue = if honeyed { None } else { self.glued(pos, n) };
                 let mut attached = !edge && attached_towards(&ns, -d) && !mixed_sails(&state, &ns);
+                // `AeroBlockMovementChecks`: envelopes hold on to each other.
+                attached |= !edge && (crate::api::contraptions::pulls(&state, d) || crate::balloon::is_envelope(&id) && crate::balloon::is_envelope(kinetics::block_of(&ns)));
                 // Выдвинутая липучка (`Contraption.moveBlock`, `isBlockAttachedTowards`): блок
                 // перед ней едет с ней, и она — с ним.
                 if !edge && crate::sticker::extended(&ns) && facing(&ns) == Some(-d) && !not_supportive(&state, d) {

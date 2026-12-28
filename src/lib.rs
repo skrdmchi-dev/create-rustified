@@ -81,6 +81,7 @@ pub fn toolbox_radial_has_view() -> bool {
     toolbelt::ui::has_view()
 }
 mod item_tips;
+mod schematic_data;
 mod schematic_io;
 mod ponder;
 pub mod ponder_hover;
@@ -133,9 +134,11 @@ mod sawing;
 mod vault;
 mod redlink;
 mod create_jei;
+mod viewer;
 #[cfg(any(test, feature = "jei"))]
 #[path = "jei/sequence_scene.rs"]
 mod jei_sequence_scene;
+mod operators;
 mod processing;
 mod procrecipes;
 mod materials;
@@ -716,6 +719,9 @@ fn rotate_state_string(s: &str, turns: u8) -> String {
 /// знает игра, и ставится.
 fn rotate_state_q(s: &str, q: DQuat) -> Vec<String> {
     let r = |v: IVec3| (q * v.as_dvec3()).round().as_ivec3();
+    if let Some(s) = addons::crafts::servo::turned(s, r) {
+        return vec![s];
+    }
     let up = r(IVec3::Y);
     if up == IVec3::Y {
         let fwd = q * DVec3::Z;
@@ -2545,6 +2551,10 @@ fn draw_screens(host: &dyn ClientHost, draw: &mut dyn mod_api::DrawContext, scre
         wrenchmenu::render(host, draw, screen);
         return;
     }
+    if addons::loconautics::picker::active(host) {
+        addons::loconautics::picker::render(host, draw, screen);
+        return;
+    }
     cfg::ui::render(host, draw, m);
     schematic_ui::editor(host, draw);
     blueprint::screen(host, draw, m);
@@ -3638,11 +3648,25 @@ fn predict_use(host: &dyn ClientHost, hit: &client::AimHit) -> Option<i64> {
 impl Hooks for Mod {
     // Register the original Create sheets as runtime regions, not bundled images.
     fn register_texture_atlases(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterTextureAtlasesEvent<'_>) {
-        let id = mod_api::Identifier::parse("physblock:create_ctm").expect("literal atlas ID");
-        event.atlases.push(mod_api::TextureAtlasRegistration { atlas: id.clone(), definition: id });
+        for id in ["physblock:create_ctm", "physblock:crafts_ctm"] {
+            let id = mod_api::Identifier::parse(id).expect("literal atlas ID");
+            event.atlases.push(mod_api::TextureAtlasRegistration { atlas: id.clone(), definition: id });
+        }
     }
 
-    fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
+    fn register_sprite_sources(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterSpriteSourcesEvent<'_>) {
+        event.sources.push(addons::loconautics::sprites::SOURCE.to_owned());
+    }
+
+    fn register_face_sprite_pickers(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterFaceSpritePickersEvent<'_>) {
+        addons::loconautics::joined::register(event);
+    }
+
+    fn sprite_source_read(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::SpriteSourceReadEvent<'_>) {
+        addons::loconautics::sprites::answer(event);
+    }
+
+    fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
         package::register(r);
         packager::register(r);
         frogport::register(r);
@@ -3650,6 +3674,7 @@ impl Hooks for Mod {
         seat::register(r);
         stockticker::register(r);
         register_payloads(r);
+        viewer::register(r, cx);
         toolbelt::register(r);
         wrenchmenu::register(r);
         create::register(r);
@@ -3731,6 +3756,7 @@ impl Hooks for Mod {
     }
 
     fn client_resources_reloaded(&self, host: &mut dyn ClientHost, _event: &mut mod_api::ClientResourcesReloadedEvent) {
+        viewer::client_resources_reloaded(host, _event);
         create::resolve_models(&*host);
         ponder::library::reload(&*host);
         ponder::show::bake(&*host);
@@ -3741,6 +3767,7 @@ impl Hooks for Mod {
     }
 
     fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
+        if event.key == mod_api::InteractionKey::Use && addons::loconautics::picker::use_button(host) { return Flow::Cancel; }
         if toolbelt::ui::pick(host,event) { return Flow::Cancel; }
         if let Some(flow) = chainconv::client_interaction(host, event) {
             return flow;
@@ -3843,6 +3870,7 @@ impl Hooks for Mod {
         toolbox::client_tick(host);
         toolbelt::ui::tick(host);
         wrenchmenu::tick(host);
+        addons::loconautics::picker::tick(host);
         chassisrange::tick(&*host);
         createui::glue_tick(host);
         createui::honey_tick(host);
@@ -3891,6 +3919,7 @@ impl Hooks for Mod {
         stocklink::client_tick(host);
         stockticker::client_tick(host);
         jei::tick(host);
+        viewer::client_tick_post(host, _event);
         pkgentity::client_tick(host);
         fluid_fx::client_tick(host);
         kinetic_fx::client_tick(host);
@@ -3928,6 +3957,7 @@ impl Hooks for Mod {
         simulated::typewriter::hud(host, &mut *draw);
         railway::train::hud::render(host, &mut *draw, false);
         toolbelt::ui::hud(host, &mut *draw, false);
+        addons::loconautics::picker::hud(host, &mut *draw);
         schematic_ui::hud(host, &mut *draw, false);
     }
 
@@ -3973,6 +4003,7 @@ impl Hooks for Mod {
             draw_screens(host, &mut *e.draw, e.screen);
             jei::frame(host, e.draw.size(), e.screen.mouse);
         }
+        viewer::screen_render_foreground(host, e);
     }
 
     fn screen_init_post_v2(&self, _: &dyn ClientHost, e: &mut mod_api::ScreenInitPostV2Event<'_>) {
@@ -3988,7 +4019,11 @@ impl Hooks for Mod {
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenRenderPostEvent<'_>) {
+        viewer::screen_render_post(host, e);
         if host.mod_screen() == Some(createui::MOD_ID) {
+            if let Some((view, _)) = viewer::beside(host, e.screen) {
+                viewer::beside_render(host, &mut *e.draw, &view);
+            }
             return;
         }
         if ponder_hover::parent_of_overlay().is_none() {
@@ -4002,6 +4037,7 @@ impl Hooks for Mod {
     }
 
     fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        if viewer::beside(host, e.screen).is_some() && viewer::beside_release(host, e.screen.mouse, e.button) { return Flow::Cancel; }
         if jei::released() { return Flow::Continue; }
         if cfg::ui::mouse(host, e.screen.mouse, e.button, true) { return Flow::Cancel; }
         if stockticker::mouse_released(host, e.button, e.screen.mouse) {
@@ -4013,15 +4049,16 @@ impl Hooks for Mod {
         if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,true) || railway::station::ui::mouse(host,e.screen.mouse,e.button,true) || elevator_ui::mouse(host,e.screen.mouse,e.button,true) || clipboard_ui::mouse(host, e.screen.mouse, e.button, true) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, true) || symmetry_ui::mouse(host, e.screen.mouse, e.button, true) || sequencer_ui::mouse(host, e.screen.mouse, e.button, true) || simulated::ui::mouse(host, e.screen.mouse, e.button, true) || threshold_ui::mouse(host, e.screen.mouse, e.button, true) || filterui::mouse_button(host, e.button, true, e.screen.mouse) {
             return Flow::Cancel;
         }
-        if createui::screen_button(host, e.button, true) { Flow::Cancel } else { Flow::Continue }
+        if createui::screen_button(host, e.button, true) { Flow::Cancel } else { viewer::screen_mouse_button_released_pre(host, e) }
     }
 
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if viewer::beside(host, e.screen).is_some() && viewer::beside_click(host, e.screen.mouse, e.button, e.modifiers) { return Flow::Cancel; }
         if jei::takes_mouse(host, e.screen.mouse) { return Flow::Continue; }
         if cfg::ui::mouse(host, e.screen.mouse, e.button, false) || ponder::mouse(host, e.screen.mouse, e.button) { return Flow::Cancel; }
         if blueprint::mouse(e.screen.mouse,e.button){return Flow::Cancel;}
         if schematic_ui::click(host,e){return Flow::Cancel;}
-        if wrenchmenu::mouse(host,e.button) || toolbelt::ui::mouse(host,e.screen,e.button) || toolbox::mouse(host,e) { return Flow::Cancel; }
+        if wrenchmenu::mouse(host,e.button) || addons::loconautics::picker::mouse(host,e.screen,e.button) || toolbelt::ui::mouse(host,e.screen,e.button) || toolbox::mouse(host,e) { return Flow::Cancel; }
         if frogport::mouse_pressed(host, e.screen, e.button) {
             return Flow::Cancel;
         }
@@ -4034,7 +4071,7 @@ impl Hooks for Mod {
         if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,false) || railway::station::ui::mouse(host,e.screen.mouse,e.button,false) || elevator_ui::mouse(host,e.screen.mouse,e.button,false) || clipboard_ui::mouse(host, e.screen.mouse, e.button, false) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, false) || symmetry_ui::mouse(host, e.screen.mouse, e.button, false) || sequencer_ui::mouse(host, e.screen.mouse, e.button, false) || simulated::ui::mouse(host, e.screen.mouse, e.button, false) || threshold_ui::mouse(host, e.screen.mouse, e.button, false) || filterui::mouse_button(host, e.button, false, e.screen.mouse) {
             return Flow::Cancel;
         }
-        if createui::screen_button(host, e.button, false) { Flow::Cancel } else { Flow::Continue }
+        if createui::screen_button(host, e.button, false) { Flow::Cancel } else { viewer::screen_mouse_button_pressed_pre(host, e) }
     }
 
     fn player_turn(&self, host: &dyn ClientHost, event: &mut mod_api::PlayerTurnEvent) -> Flow {
@@ -4042,13 +4079,14 @@ impl Hooks for Mod {
     }
 
     fn mouse_scrolling(&self, host: &mut dyn ClientHost, e: &mut mod_api::MouseScrollingEvent) -> Flow {
-        if simulated::staff::scroll(host, e.scroll[1]) || api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
+        if addons::loconautics::picker::world_scroll(host, e.scroll[1]) || simulated::staff::scroll(host, e.scroll[1]) || api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        if viewer::beside(host, e.screen).is_some() && viewer::beside_scroll(e.screen.mouse, e.scroll[1], host.modifiers().shift()) { return Flow::Cancel; }
         if jei::takes_mouse(host, e.screen.mouse) { return Flow::Continue; }
         if cfg::ui::scroll(host, e.screen.mouse, e.scroll[1]) || schematic_ui::screen_scroll(e){return Flow::Cancel;}
-        if wrenchmenu::scroll(host,e.scroll[1]) || toolbelt::ui::scroll(host,e.screen,e.scroll[1]) || factory_ui::scroll(host, e.screen.mouse, e.scroll[1]) || displaylink::scroll(host, e.screen.mouse, e.scroll[1]) {
+        if wrenchmenu::scroll(host,e.scroll[1]) || addons::loconautics::picker::scroll(host,e.scroll[1]) || toolbelt::ui::scroll(host,e.screen,e.scroll[1]) || factory_ui::scroll(host, e.screen.mouse, e.scroll[1]) || displaylink::scroll(host, e.screen.mouse, e.scroll[1]) {
             return Flow::Cancel;
         }
         if railway::operations::schedule::ui::scroll(e.screen.mouse,e.scroll[1],e.modifiers) || clipboard_ui::scroll(e.scroll[1]) || worldshaper_ui::scroll(host, e.screen.mouse, e.scroll[1]) || symmetry_ui::scroll(host, e.screen.mouse, e.scroll[1]) || sequencer_ui::scroll(host, e.screen.mouse, e.scroll[1]) || simulated::ui::scroll(host, e.screen.mouse, e.scroll[1]) || threshold_ui::scroll(host, e.screen.mouse, e.scroll[1]) || filterui::scroll(host, e.scroll[1], e.screen.mouse) {
@@ -4057,19 +4095,21 @@ impl Hooks for Mod {
         if elevator_ui::scroll(host,e.screen.mouse,e.scroll[1]) || railway::station::ui::scroll(host,e.screen.mouse,e.scroll[1]) || stockticker::scroll(host, e.scroll[1], e.screen.mouse) {
             return Flow::Cancel;
         }
-        if createui::screen_scroll(host, e.scroll[1], e.screen.mouse) { Flow::Cancel } else { Flow::Continue }
+        if createui::screen_scroll(host, e.scroll[1], e.screen.mouse) { Flow::Cancel } else { viewer::screen_mouse_scrolled_pre(host, e) }
     }
 
     fn screen_mouse_dragged_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseDraggedPreEvent<'_>) -> Flow {
+        if viewer::beside(host, e.screen).is_some() && viewer::beside_drag(e.screen.mouse) { return Flow::Cancel; }
         if jei::drags() { return Flow::Continue; }
         if cfg::ui::drag(host, e.screen.mouse, e.delta[1] as f32) { return Flow::Cancel; }
         if railway::operations::schedule::ui::drag(host,e.screen.mouse,e.button) { return Flow::Cancel; }
         filterui::mouse_dragged(host, e.screen.mouse);
         stockticker::mouse_dragged(host, e.screen.mouse);
-        Flow::Continue
+        viewer::screen_mouse_dragged_pre(host, e)
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if let Some((view, typing)) = viewer::beside(host, e.screen) && viewer::beside_key(host, &view, e.key, e.modifiers, typing) { return Flow::Cancel; }
         if jei::takes_keys() { return Flow::Continue; }
         if cfg::ui::key(host, e.key, e.modifiers) || ponder::key(host, e.key) { return Flow::Cancel; }
         if toolbelt::ui::key(host,e.screen) || frogport::key_pressed(e.screen, e.key) {
@@ -4081,14 +4121,14 @@ impl Hooks for Mod {
         if factory_ui::key(host, e.key, e.modifiers) || displaylink::key(host, e.key, e.modifiers) {
             return Flow::Cancel;
         }
-        if railway::operations::schedule::ui::key(host,e.key,e.modifiers) || elevator_ui::key(host,e.key,e.modifiers) || railway::station::ui::key(host,e.key,e.modifiers) || schematic_ui::key(host,e.key,e.modifiers) || clipboard_ui::key(host,e.key,e.modifiers) || worldshaper_ui::key(e.key) || symmetry_ui::key(e.key) || sequencer_ui::key(e.key) || simulated::ui::key(host, e.key, e.modifiers) || threshold_ui::key(e.key) || filterui::key(host, e.key, e.modifiers) { Flow::Cancel } else { Flow::Continue }
+        if railway::operations::schedule::ui::key(host,e.key,e.modifiers) || elevator_ui::key(host,e.key,e.modifiers) || railway::station::ui::key(host,e.key,e.modifiers) || schematic_ui::key(host,e.key,e.modifiers) || clipboard_ui::key(host,e.key,e.modifiers) || worldshaper_ui::key(e.key) || symmetry_ui::key(e.key) || sequencer_ui::key(e.key) || simulated::ui::key(host, e.key, e.modifiers) || threshold_ui::key(e.key) || filterui::key(host, e.key, e.modifiers) { Flow::Cancel } else { viewer::screen_key_pressed_pre(host, e) }
     }
 
     fn screen_key_released_pre(&self, host:&dyn ClientHost,e:&mut mod_api::ScreenKeyReleasedPreEvent<'_>)->Flow {
         if wrenchmenu::release(host,e.key) || toolbelt::ui::release(host,e.key) { Flow::Cancel } else { Flow::Continue }
     }
     fn screen_transparent_background(&self, host:&dyn ClientHost,_e:&mut mod_api::ScreenTransparentBackgroundEvent<'_>)->Flow {
-        if toolbelt::ui::override_bg(host) || wrenchmenu::active(host) { Flow::Cancel } else { Flow::Continue }
+        if toolbelt::ui::override_bg(host) || wrenchmenu::active(host) || addons::loconautics::picker::active(host) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn player_tick_post(&self, host: HostSide, event: &mut mod_api::PlayerTickPostEvent) {
@@ -4207,10 +4247,12 @@ impl Hooks for Mod {
         kinetic_fx::register_provider(e);
         simulated::register_particles(e);
         railway::portal::register_particles(e);
+        addons::farmers::pot::register_particles(e);
     }
 
     fn component_types(&self, _cx: &RegistrationContext, e: &mut mod_api::ComponentTypesEvent<'_>) {
         package::component_types(e.types);
+        addons::farmers::pot::component_types(e.types);
         e.types.push(clipboard::CONTENT.into());
         e.types.extend([toolbox::INV.into(), toolbox::UUID.into()]);
         e.types.extend(schematics::TYPES.map(str::to_owned));
@@ -4265,6 +4307,7 @@ impl Hooks for Mod {
     }
 
     fn screen_char_typed_pre(&self, _host: &dyn ClientHost, e: &mut mod_api::ScreenCharTypedPreEvent<'_>) -> Flow {
+        if viewer::beside(_host, e.screen).is_some() && viewer::beside_char(e.c) { return Flow::Cancel; }
         if jei::takes_keys() { return Flow::Continue; }
         if cfg::ui::char_typed(_host, e.c) || schematic_ui::char_typed(e.c) || clipboard_ui::char_typed(_host,e.c) || filterui::char_typed(_host, e.c) { return Flow::Cancel; }
         if railway::operations::schedule::ui::typed(_host,e.c) || elevator_ui::typed(_host,e.c) || simulated::ui::typed(_host, e.c) || railway::station::ui::typed(e.c) || factory_ui::char_typed(_host, e.c) || displaylink::char_typed(_host, e.c) {
@@ -4273,14 +4316,28 @@ impl Hooks for Mod {
         if stockticker::char_typed(_host, e.c) {
             return Flow::Cancel;
         }
-        if frogport::char_typed(e.screen, e.c) { Flow::Cancel } else { Flow::Continue }
+        if frogport::char_typed(e.screen, e.c) { Flow::Cancel } else { viewer::screen_char_typed_pre(_host, e) }
+    }
+
+    fn screen_exclusion_areas(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenExclusionAreasEvent<'_>) {
+        viewer::screen_exclusion_areas(host, e);
+    }
+
+    fn item_tooltip(&self, host: &dyn ClientHost, e: &mut mod_api::ItemTooltipEvent<'_>) {
+        viewer::item_tooltip(host, e);
+    }
+
+    fn client_player_logging_out(&self, host: &mut dyn ClientHost, e: &mut mod_api::ClientPlayerLoggingOutEvent) {
+        viewer::client_player_logging_out(host, e);
     }
 
     fn screen_closing(&self, host: &dyn ClientHost, _e: &mut mod_api::ScreenClosingEvent<'_>) {
+        viewer::screen_closing(host, _e);
         cfg::ui::closing();
         ponder_hover::dismiss();
         toolbelt::ui::closing(host);
         wrenchmenu::closing();
+        addons::loconautics::picker::closing();
         frogport::screen_closing(host);
         filterui::screen_closing(host);
         schematic_ui::closed();
@@ -4324,7 +4381,7 @@ impl Hooks for Mod {
     }
 
     fn server_tick(&self,host:&mut dyn ServerHost,e:&mut mod_api::ServerTickEvent<'_>){
-       if matches!(e.phase,mod_api::ServerTickPhase::ServerTickStart{..}) { cfg::server_tick(host); addons::crafts::server_tick(host); stocklink::advance(); factory::advance(); }
+       if matches!(e.phase,mod_api::ServerTickPhase::ServerTickStart{..}) { cfg::server_tick(host); addons::crafts::server_tick(host); addons::farmers::server_tick(host); stocklink::advance(); factory::advance(); }
        railway::train::journal::server_tick(host,e.phase,e.context.tick.get());
     }
 
@@ -4369,6 +4426,7 @@ impl Hooks for Mod {
         ponder_hover::dismiss();
         toolbelt::ui::clear();
         wrenchmenu::clear();
+        addons::loconautics::picker::clear();
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
@@ -4452,6 +4510,7 @@ impl Hooks for Mod {
         cfg::left_server();
         toolbelt::ui::clear();
         wrenchmenu::clear();
+        addons::loconautics::picker::clear();
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
@@ -4541,6 +4600,7 @@ impl Hooks for Mod {
 
     fn recipes_received(&self, _host: &mut dyn ClientHost, _event: &mut mod_api::RecipesReceivedEvent) {
         materials::assembly::invalidate(true);
+        viewer::recipes_received(_host, _event);
         create_jei::received(_event.recipe_types);
     }
 
@@ -4738,6 +4798,7 @@ impl Hooks for Mod {
         schematics::tick(host,event.level,now);
         toolbelt::menu_deposits(host,event.level);
         wrenchmenu::run(host,event.level);
+        addons::loconautics::picker::run(host,event.level);
         blueprint::tick(host,event.level);
         potato::server_tick(host, event.level);
         symmetry::tick(host, event.level);
@@ -4759,6 +4820,10 @@ impl Hooks for Mod {
             kinetic_fx::placed(host.dimension(), IVec3::new(event.pos.x, event.pos.y, event.pos.z));
         }
         flow
+    }
+
+    fn menu_slot_take(&self, host: &mut dyn ServerHost, e: &mut mod_api::MenuSlotTakeEvent<'_>) {
+        addons::farmers::pot::slot_taken(host, e);
     }
 
     fn block_drops(&self, l:&dyn mod_api::LevelHost, e:&mut mod_api::BlockDropsEvent<'_>)->Flow{
@@ -5392,7 +5457,7 @@ impl Hooks for Mod {
         detector::clear_server();
         requester::clear();
         materials::assembly::invalidate(false);
-        processing::clear_server(); addons::crafts::clear_server();
+        processing::clear_server(); addons::crafts::clear_server(); addons::farmers::clear_server();
         crushing::clear_server();
         ejector::clear_server();
         burner::clear_server();
@@ -5403,6 +5468,7 @@ impl Hooks for Mod {
         redstone::clear_server();
         simulated::clear_server();
         filters::clear_server();
+        addons::loconautics::transmission::clear();
         chainconv::clear_server();
         spring::clear_server();
         docking::clear_server();

@@ -40,6 +40,8 @@ pub struct Turning<'a> {
     pub release: bool,
     /// Ответ: вместе с `release` — сразу поставить блоки так, как они стояли до сборки.
     pub reset: bool,
+    /// Ответ: вместе с `release` — встать на ближайшие 90° сразу, как подшипник Create.
+    pub at_once: bool,
     pub(crate) body: u64,
     pub(crate) cells: &'a dyn Fn() -> Vec<Cell>,
 }
@@ -71,6 +73,22 @@ pub fn requires(block: &str, test: Test) {
 
 pub(crate) fn suits(block: &str, states: &[String]) -> Result<(), &'static str> {
     NEEDS.get(block).map_or(Ok(()), |test| test(states))
+}
+
+static BY_HAND: Table<()> = Table::new();
+
+/// Собирается только от ПКМ и [`assemble`], не от вращения.
+pub fn by_hand(block: &str) {
+    BY_HAND.set(block, ());
+}
+
+pub(crate) fn only_by_hand(block: &str) -> bool {
+    BY_HAND.get(block).is_some()
+}
+
+/// Сервер: собрать постройку, если она ещё не собрана.
+pub fn assemble(host: &dyn ServerHost, pos: [i32; 3]) {
+    crate::bearing::start(host.dimension(), IVec3::from_array(pos));
 }
 
 /// Свёрла, пилы, плуги и косилки на постройке этого подшипника не работают.

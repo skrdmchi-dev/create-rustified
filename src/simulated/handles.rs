@@ -308,7 +308,7 @@ pub(crate) fn pose(e: &mut mod_api::LivingModelPosedEvent<'_>) {
 pub(super) fn register() {
     for b in blocks() {
         hold::register(&b, Grab);
-        crate::api::contraptions::BlockRules::new().attached_to(|s, d| s.facing() == Some(crate::api::opposite(d))).register(&b);
+        crate::api::contraptions::BlockRules::new().attached_to(|s, d| s.facing() == Some(crate::api::opposite(d))).takes_support().register(&b);
     }
 }
 

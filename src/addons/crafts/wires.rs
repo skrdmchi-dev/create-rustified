@@ -1,6 +1,7 @@
 //! Connectors and wire spools (`AbstractConnectorBlock`, `IWireNode`, `WireSpool`, `WireNodeRenderer`).
 
 use super::network;
+use super::relay::{self, RELAY};
 use crate::api::goggles::{AQUA, GRAY, Target, Tooltip, WHITE};
 use crate::api::{State, opposite, vec_of};
 use crate::cfg;
@@ -17,6 +18,8 @@ const SPOOL: &str = "createaddition:spool";
 /// Data of a connector: its wires, what its network moved, and how long the lamp has had energy.
 const NODES: &str = "nodes";
 const USED: &str = "used";
+/// The same for the side of a relay that gives.
+const USED_OUT: &str = "used_out";
 /// The mode for the block it was put on has been found.
 const PLACED: &str = "placed";
 const TIMER: &str = "tick_toggle_timer";
@@ -41,11 +44,15 @@ fn kind(i: i32) -> &'static Kind {
 }
 
 pub(super) fn is_node(block: &str) -> bool {
-    CONNECTORS.contains(&block)
+    CONNECTORS.contains(&block) || block == RELAY
 }
 
 fn slots(block: &str) -> i32 {
-    if block == LARGE { 6 } else { 4 }
+    match block {
+        LARGE => 6,
+        RELAY => 8,
+        _ => 4,
+    }
 }
 
 fn reach(block: &str) -> i32 {
@@ -57,8 +64,9 @@ fn limits(block: &str) -> (i32, i32) {
 }
 
 /// Where a wire ends, from the middle of the block (`getNodeOffset`).
-fn offset(state: &State<'_>) -> DVec3 {
+fn offset(state: &State<'_>, slot: i32) -> DVec3 {
     let out = match state.id() {
+        RELAY => return relay::offset(state, slot > 3),
         SMALL => 3.0,
         LARGE => 1.0,
         _ => 5.5,
@@ -100,6 +108,21 @@ fn saved(wires: &[Wire]) -> Tag {
     Tag::List(wires.iter().map(one).collect())
 }
 
+/// What a network moved in the last tick, for the goggles.
+pub(super) fn used(c: &Compound, out: bool) -> i32 {
+    num(c, if out { USED_OUT } else { USED }).unwrap_or(0)
+}
+
+/// Tell the network about the wires of `pos`.
+fn publish(dim: &str, pos: IVec3, state: &State<'_>, all: &[Wire]) {
+    let to = |f: &dyn Fn(&&Wire) -> bool| all.iter().filter(f).map(|w| (pos + w.to, w.other)).collect();
+    if state.id() == RELAY {
+        network::put_relay(dim, pos, state.is("powered"), [to(&|w| w.slot < 4), to(&|w| w.slot > 3)]);
+    } else {
+        network::put(dim, pos, to(&|_| true));
+    }
+}
+
 fn state_at(host: &dyn mod_api::Host, level: LevelRef, pos: IVec3) -> Option<String> {
     level.block_state(host, pos.to_array()).and_then(|b| host.block_state_string(b))
 }
@@ -112,7 +135,9 @@ fn set_wires(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3, 
     let Some(be) = host.block_entity(level, pos.to_array()) else { return };
     let _ = be.merge_data(host, [(NODES.into(), saved(all))].into_iter().collect());
     host.block_entity_sync(pos.to_array());
-    network::put(dim, pos, all.iter().map(|w| pos + w.to).collect());
+    if let Some(s) = state_at(&*host, level, pos) {
+        publish(dim, pos, &State::new(&s), all);
+    }
 }
 
 fn stack(host: &dyn ServerHost, id: &str, count: u32) -> Option<ItemStack> {
@@ -195,11 +220,14 @@ impl EnergyHandler for Inlet {
 }
 
 pub(super) fn register(r: &mut dyn Registrar) {
-    for id in CONNECTORS {
+    for id in CONNECTORS.into_iter().chain([RELAY]) {
         let ty = r.block_entity_type(id).blocks(&[id]).build();
         if let Err(e) = r.block_entity_part(&ty, Connector) {
             eprintln!("physblock: connector not registered: {e:?}");
         }
+        crate::api::clicks::takes(id, |_, held| held == "minecraft:shears");
+    }
+    for id in CONNECTORS {
         let key = r.block_key(id);
         r.block_capability(&ENERGY, &key, |host, side, state, _be| {
             let dim = side.level.dimension().id(&*host)?.to_string();
@@ -209,7 +237,6 @@ pub(super) fn register(r: &mut dyn Registrar) {
             // answers on every side, whatever the mode.
             Some(Box::new(Inlet { dim, pos: IVec3::from_array(side.pos), mode: s.get("mode").unwrap_or("none").to_owned(), limits: limits(s.id()) }) as Box<dyn EnergyHandler>)
         });
-        crate::api::clicks::takes(id, |_, held| held == "minecraft:shears");
         // `onWrenched`: the next mode.
         crate::api::wrench::on_use(id, |host, u| {
             let next = match u.state.get("mode") {
@@ -277,6 +304,9 @@ fn variant(on: &str, face: IVec3) -> &'static str {
 #[mod_api::horizon_part]
 impl BlockPart for Connector {
     fn state_for_placement(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+        if State::new(&level.state_string(e.state)?).id() == RELAY {
+            return None;
+        }
         let c = &e.context;
         let on = IVec3::new(c.pos.x, c.pos.y, c.pos.z) - vec_of(c.face);
         let on = level.block_state(on.to_array()).and_then(|b| level.state_string(b)).unwrap_or_default();
@@ -341,6 +371,9 @@ impl BlockEntityPart for Connector {
             return;
         }
         crate::txundo::settle(host, &dim, e.pos);
+        if state.id() == RELAY && !relay::stays(host, level, &dim, pos, &text, !e.entity.nbt.contains_key(&PLACED.into())) {
+            return;
+        }
         let mut changed = false;
         if !e.entity.nbt.contains_key(&PLACED.into()) {
             e.entity.nbt.insert(PLACED.into(), Tag::Byte(1));
@@ -368,6 +401,9 @@ impl BlockEntityPart for Connector {
                     let most = most.min(f64::from(reach(crate::kinetics::block_of(&s))));
                     crate::plot::seen_center(pos).distance(crate::plot::seen_center(far)) > most + 1.0
                 };
+                if !is_node(crate::kinetics::block_of(&s)) {
+                    network::remove(&dim, far);
+                }
                 if !there || long {
                     cut.push((*w, long && there));
                 }
@@ -388,7 +424,7 @@ impl BlockEntityPart for Connector {
                 e.entity.nbt.insert(NODES.into(), saved(&all));
             }
         }
-        network::put(&dim, pos, all.iter().map(|w| pos + w.to).collect());
+        publish(&dim, pos, &state, &all);
         if state.id() == LIGHT {
             // Counted on the server only: nothing for the clients to know.
             if lamp(host, level, &dim, pos, &state, &mut e.entity.nbt) {
@@ -399,10 +435,13 @@ impl BlockEntityPart for Connector {
             self.flow(host, level, &dim, pos, &state);
         }
         if turn {
-            let used = network::with(&dim, pos, |n| n.used).unwrap_or(0);
-            if num(&e.entity.nbt, USED) != Some(used) {
-                e.entity.nbt.insert(USED.into(), Tag::Int(used));
-                changed = true;
+            for (side, key) in [(0, USED), (1, USED_OUT)] {
+                if let Some(used) = network::with_side(&dim, pos, side, |n| n.used)
+                    && num(&e.entity.nbt, key) != Some(used)
+                {
+                    e.entity.nbt.insert(key.into(), Tag::Int(used));
+                    changed = true;
+                }
             }
         }
         if changed {
@@ -412,7 +451,7 @@ impl BlockEntityPart for Connector {
     }
 
     fn block_entity_update_tag(&self, e: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        Some([NODES, USED].into_iter().filter_map(|k| Some((k.into(), e.entity.nbt.get(&k.into())?.clone()))).collect())
+        Some([NODES, USED, USED_OUT].into_iter().filter_map(|k| Some((k.into(), e.entity.nbt.get(&k.into())?.clone()))).collect())
     }
 
     fn block_entity_render_bounding_box(&self, host: &dyn ClientHost, e: &mut mod_api::BlockEntityRenderBoundingBoxEvent<'_>) {
@@ -428,7 +467,8 @@ impl BlockEntityPart for Connector {
         let Some(text) = host.block_state_string(e.state) else { return };
         let pos = IVec3::from_array(e.pos);
         let Some(level) = host.local_player().and_then(|p| p.entity().level(host)) else { return };
-        let from = DVec3::splat(0.5) + offset(&State::new(&text));
+        let state = State::new(&text);
+        let from = |slot: i32| offset(&state, slot) + 0.5;
         for w in wires(&e.entity.nbt) {
             let far = pos + w.to;
             let there = state_at(host, level, far).filter(|s| is_node(crate::kinetics::block_of(s)));
@@ -436,18 +476,17 @@ impl BlockEntityPart for Connector {
             if there.is_some() && far.to_array() < pos.to_array() {
                 continue;
             }
-            let to = w.to.as_dvec3() + 0.5 + there.map_or(DVec3::ZERO, |s| offset(&State::new(&s)));
-            render(&mut *e.draw, from, to, w.kind);
+            let to = w.to.as_dvec3() + 0.5 + there.map_or(DVec3::ZERO, |s| offset(&State::new(&s), w.other));
+            render(&mut *e.draw, from(w.slot), to, w.kind);
         }
         // The wire in the hand.
         let Some(p) = host.local_player() else { return };
         let Some((held, slot, kind)) = mod_api::LivingRef::new(p.entity()).hand_item(host, mod_api::Hand::Main).and_then(|s| marked(host, &s)) else { return };
-        let _ = slot;
         if held == pos
             && let Some(kind) = kind
             && let Some(at) = p.entity().position(host)
         {
-            render(&mut *e.draw, from, DVec3::from_array(at) - pos.as_dvec3() + 0.5, kind);
+            render(&mut *e.draw, from(slot), DVec3::from_array(at) - pos.as_dvec3() + 0.5, kind);
         }
     }
 }
@@ -553,8 +592,13 @@ fn may_link(a: (&str, IVec3, &[Wire], i32), b: (&str, IVec3, i32), distance: f64
     LINKED
 }
 
-fn free(block: &str, all: &[Wire]) -> i32 {
-    (0..slots(block)).find(|i| all.iter().all(|w| w.slot != *i)).unwrap_or(-1)
+/// A free slot; a relay has four on each side, and the click chooses (`at`: in the block's own cell).
+fn free(state: &State<'_>, all: &[Wire], at: DVec3) -> i32 {
+    let mut of = 0..slots(state.id());
+    if state.id() == RELAY {
+        of = if relay::gives(state, at) { 4..8 } else { 0..4 };
+    }
+    of.into_iter().find(|i| all.iter().all(|w| w.slot != *i)).unwrap_or(-1)
 }
 
 struct Spool;
@@ -566,7 +610,7 @@ impl mod_api::ItemPart for Spool {
         match host {
             mod_api::HostSide::Server(h) => {
                 let player = h.player(e.player)?;
-                spool(h, player, e.hand, pos)
+                spool(h, player, e.hand, pos, DVec3::from_array(e.hit.point) - pos.as_dvec3())
             }
             mod_api::HostSide::Client(h) => {
                 let level = h.local_player()?.entity().level(&*h)?;
@@ -577,7 +621,7 @@ impl mod_api::ItemPart for Spool {
 }
 
 /// `WireSpool.useOn`
-fn spool(host: &mut dyn ServerHost, player: PlayerRef, hand: mod_api::Hand, pos: IVec3) -> Option<InteractionResult> {
+fn spool(host: &mut dyn ServerHost, player: PlayerRef, hand: mod_api::Hand, pos: IVec3, at: DVec3) -> Option<InteractionResult> {
     let level = player.entity().level(&*host)?;
     let text = state_at(&*host, level, pos)?;
     let block = crate::kinetics::block_of(&text);
@@ -590,12 +634,21 @@ fn spool(host: &mut dyn ServerHost, player: PlayerRef, hand: mod_api::Hand, pos:
     let id = held.item().id(&*host).to_string();
     let laying = KINDS.iter().position(|k| k.spool == id).map(|i| i as i32);
     let here = wires_at(&*host, level, pos).unwrap_or_default();
+    // `getLink`, `getConnect`: a relay also says which side it was.
+    let side = if block != RELAY {
+        ""
+    } else if relay::gives(&State::new(&text), at) {
+        "_out"
+    } else {
+        "_in"
+    };
     let say = |host: &mut dyn ServerHost, a: Answer| {
+        let side = if a == LINKED || a == CONNECT { side } else { "" };
         let mut style = mod_api::text::TextStyle::default();
         if a.1 {
             style.color = Some("red".into());
         }
-        let _ = player.action_bar(host, mod_api::Text::translate(format!("statusbar.createaddition.wire.{}", a.0), Vec::new()).with_style(style));
+        let _ = player.action_bar(host, mod_api::Text::translate(format!("statusbar.createaddition.wire.{}{side}", a.0), Vec::new()).with_style(style));
     };
     let ring = |host: &mut dyn ServerHost, id: &str, volume: f32, pitch: f32| crate::sounds::play(host, level, id, pos.as_dvec3().to_array(), SoundSource::Blocks, volume, pitch);
     const XYLOPHONE: &str = "minecraft:block.note_block.xylophone";
@@ -606,7 +659,7 @@ fn spool(host: &mut dyn ServerHost, player: PlayerRef, hand: mod_api::Hand, pos:
             ring(host, DIDGERIDOO, 0.7, 1.0);
             return Some(InteractionResult::Consume);
         }
-        let slot = free(block, &here);
+        let slot = free(&State::new(&text), &here, at);
         if slot < 0 {
             return None;
         }
@@ -631,7 +684,7 @@ fn spool(host: &mut dyn ServerHost, player: PlayerRef, hand: mod_api::Hand, pos:
             REMOVED
         }
         (Some(s), Some(kind)) => {
-            let to = free(block, &ours);
+            let to = free(&State::new(&text), &ours, at);
             let distance = crate::plot::seen_center(first).distance(crate::plot::seen_center(pos));
             let a = may_link((crate::kinetics::block_of(s), first, &theirs, slot), (block, pos, to), distance, kind);
             if a == LINKED {
@@ -734,9 +787,10 @@ mod tests {
         let w = [Wire { slot: 0, other: 2, kind: 1, to: IVec3::new(3, -1, 0) }, Wire { slot: 3, other: 0, kind: 3, to: IVec3::NEG_Z }];
         let c: Compound = [(NODES.into(), saved(&w))].into_iter().collect();
         assert_eq!(wires(&c), w);
-        assert_eq!(free(SMALL, &w), 1);
+        let small = State::new(SMALL);
+        assert_eq!(free(&small, &w, DVec3::ZERO), 1);
         let full: Vec<Wire> = (0..4).map(|slot| Wire { slot, ..w[0] }).collect();
-        assert_eq!((free(SMALL, &full), free(LARGE, &full)), (-1, 4));
+        assert_eq!((free(&small, &full, DVec3::ZERO), free(&State::new(LARGE), &full, DVec3::ZERO)), (-1, 4));
     }
 
     #[test]

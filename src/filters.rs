@@ -829,6 +829,8 @@ enum Kind {
     Controller,
     /// `LinkedTypewriterMenu`: the two frequencies of the key that is changed.
     Typewriter,
+    /// `BindFrequencyMenu` of Loconautics: two frequencies in a row.
+    Frequencies,
 }
 
 struct Session {
@@ -902,6 +904,7 @@ fn ghost_count(kind: Kind) -> usize {
         Kind::Requester => 9,
         Kind::Gauge => 1,
         Kind::Controller => 12,
+        Kind::Frequencies => 4,
         Kind::Attr | Kind::Typewriter => 2,
     }
 }
@@ -996,10 +999,25 @@ pub(crate) fn open_typewriter(host: &mut dyn ServerHost, p: PlayerRef, dim: Stri
     sync(host, p);
 }
 
+/// `BindFrequencyMenu` for the block at `pos`, with what it is bound to now.
+pub(crate) fn open_frequencies(host: &mut dyn ServerHost, p: PlayerRef, dim: String, pos: IVec3, items: Vec<Option<ItemStack>>) {
+    close(host, p, true);
+    let Some(key) = mod_api::Identifier::parse("loconautics:transmission").ok().and_then(|k| host.item_key(&k)) else { return };
+    let Some(holder) = ItemStack::new(key, 1) else { return };
+    let list = ListData { items, blacklist: false, respect: false };
+    sessions(|m| {
+        m.insert(
+            p.uuid(),
+            Session { panel: None, kind: Kind::Frequencies, slot: 36, holder, list, reference: None, attrs: AttrData::default(), requester: Some((dim, pos)), amounts: Vec::new(), address: String::new(), carried: None, sent: None },
+        )
+    });
+    sync(host, p);
+}
+
 fn state_of(host: &dyn ServerHost, p: PlayerRef, s: &Session) -> FilterSync {
     let inv = inventory(host, p);
     let ghosts: Vec<Vec<u8>> = match s.kind {
-        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter => s.list.items.iter().map(|g| encode(host, g.as_ref())).collect(),
+        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter | Kind::Frequencies => s.list.items.iter().map(|g| encode(host, g.as_ref())).collect(),
         Kind::Attr => vec![encode(host, s.reference.as_ref()), Vec::new()],
         Kind::Package => Vec::new(),
     };
@@ -1019,6 +1037,7 @@ fn state_of(host: &dyn ServerHost, p: PlayerRef, s: &Session) -> FilterSync {
             Kind::Package => 3,
             Kind::Attr => 2,
             Kind::Typewriter => 7,
+            Kind::Frequencies => 8,
         },
         selected_slot: s.slot as i32,
         holder: encode(host, Some(&s.holder)),
@@ -1096,6 +1115,8 @@ fn close(host: &mut dyn ServerHost, p: PlayerRef, tell_client: bool) {
         }
     } else if let Some((dim, pos)) = s.requester.as_ref().filter(|_| s.kind == Kind::Typewriter) {
         crate::simulated::typewriter::closed(host, p, dim, *pos);
+    } else if let Some((dim, pos)) = s.requester.as_ref().filter(|_| s.kind == Kind::Frequencies) {
+        crate::addons::loconautics::transmission::save(host, p, dim, *pos, &s.list.items);
     } else if let Some((dim,pos)) = &s.requester {
         if let Some(level)=crate::requester::allowed(host,p,dim,*pos) {
             let stacks=s.list.items.iter().enumerate().filter_map(|(i,it)|Some((one_of(it.as_ref()?)?,s.amounts[i]))).collect();
@@ -1112,7 +1133,7 @@ fn close(host: &mut dyn ServerHost, p: PlayerRef, tell_client: bool) {
                 l.items.resize(18, None);
                 save_list(&*host, &mut cur, &l)
             }
-            Kind::Requester | Kind::Gauge | Kind::Typewriter => return,
+            Kind::Requester | Kind::Gauge | Kind::Typewriter | Kind::Frequencies => return,
             Kind::Attr => save_attrs(&mut cur, &s.attrs),
             Kind::Package if s.address.trim().is_empty() => crate::package::clear_address(&mut cur),
             Kind::Package => crate::package::set_address(&mut cur, &s.address),
@@ -1138,6 +1159,7 @@ pub(crate) fn player_tick(host: &mut dyn ServerHost, p: PlayerRef) {
     let alive = mod_api::LivingRef::new(p.entity()).health(&*host).is_some_and(|h| h > 0.0);
     let still = alive && if let Some((dim, at)) = panel { crate::factory::menu_level(host, p, &dim, at).is_some() } else { match requester {
         Some((dim, pos)) if kind == Kind::Typewriter => crate::simulated::typewriter::allowed(&*host, p, &dim, pos).is_some(),
+        Some((dim, pos)) if kind == Kind::Frequencies => crate::addons::loconautics::transmission::allowed(&*host, p, &dim, pos).is_some(),
         Some((dim,pos)) => crate::requester::allowed(host,p,&dim,pos).is_some(),
         None => p.selected_slot(&*host) == Some(slot) && inv_slot(&*host, p, slot as u32).is_some_and(|c| stack_matches(&c, &holder)),
     } };
@@ -1224,6 +1246,7 @@ fn run_acts(host: &mut dyn ServerHost, p: PlayerRef) {
                 match s.kind {
                     Kind::List => s.list.items = vec![None; 18],
                     Kind::Controller => s.list.items = vec![None; 12],
+                    Kind::Frequencies => s.list.items = vec![None; 4],
                     Kind::Attr => s.attrs.attrs.clear(),
                     Kind::Package => s.address.clear(),
                     Kind::Requester | Kind::Gauge | Kind::Typewriter => {},
@@ -1236,7 +1259,7 @@ fn run_acts(host: &mut dyn ServerHost, p: PlayerRef) {
 
 fn ghost_get(s: &Session, i: usize) -> Option<ItemStack> {
     match s.kind {
-        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter => s.list.items.get(i).cloned().flatten(),
+        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter | Kind::Frequencies => s.list.items.get(i).cloned().flatten(),
         Kind::Attr if i == 0 => s.reference.clone(),
         Kind::Attr | Kind::Package => None,
     }
@@ -1244,7 +1267,7 @@ fn ghost_get(s: &Session, i: usize) -> Option<ItemStack> {
 
 fn ghost_set(s: &mut Session, i: usize, v: Option<ItemStack>) {
     match s.kind {
-        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter => {
+        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter | Kind::Frequencies => {
             if s.kind==Kind::Requester && v.is_none() && i<9 { s.amounts[i]=1; }
             if let Some(slot) = s.list.items.get_mut(i) {
                 *slot = v;
@@ -1381,7 +1404,7 @@ fn click(host: &mut dyn ServerHost, p: PlayerRef, slot: i32, button: i32, ty: i3
                 match s.kind {
                     Kind::Attr => s.reference = Some(copy),
                     Kind::Package => {},
-                    Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter => { if let Some(slot)=s.list.items.iter_mut().find(|it|it.is_none()){ *slot=Some(copy); } },
+                    Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter | Kind::Frequencies => { if let Some(slot)=s.list.items.iter_mut().find(|it|it.is_none()){ *slot=Some(copy); } },
                     Kind::List => {
                         for i in 0..18 {
                             let g = &s.list.items[i];

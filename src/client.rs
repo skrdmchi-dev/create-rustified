@@ -1177,7 +1177,8 @@ fn own_look(name: &str) -> bool {
         || name == crate::sticker::ID
         || name == crate::transport::PSI
         || name == crate::pfi::PFI
-        || name == crate::burner::BURNER
+        || name == crate::pfi::PEI
+        || crate::burner::is_burner(name)
         || name == crate::deployer::DEPLOYER
         || name == crate::roller::ID
         || name == "create:mechanical_harvester"

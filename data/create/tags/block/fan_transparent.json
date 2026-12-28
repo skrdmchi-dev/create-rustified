@@ -79,6 +79,7 @@
     {
       "id": "#minecraft:leaves",
       "required": false
-    }
+    },
+    "createaddition:liquid_blaze_burner"
   ]
 }

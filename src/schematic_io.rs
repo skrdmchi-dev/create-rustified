@@ -40,6 +40,10 @@ pub struct Template {
     pub palette: Vec<String>,
     pub blocks: Vec<([i32; 3], usize)>,
     pub version: i32,
+    /// Settings of blocks by cell, under our own names.
+    pub data: std::collections::BTreeMap<[i32; 3], Compound>,
+    /// Glue areas in the cells of the schematic.
+    pub glue: Vec<crate::create::GlueBox>,
 }
 pub fn xyz(v: &Tag) -> Option<[i32; 3]> {
     match v {
@@ -264,6 +268,7 @@ fn decode_root(bytes: &[u8]) -> Option<(Template, Tag)> {
     if bs.len() > 65536 {
         return None;
     }
+    let mut data = std::collections::BTreeMap::new();
     let mut blocks = vec![];
     let mut visited = std::collections::HashSet::new();
     for b in bs.iter() {
@@ -276,16 +281,20 @@ fn decode_root(bytes: &[u8]) -> Option<(Template, Tag)> {
         {
             return None;
         }
-        // Retain state only. No entity data is ever placed from a schematic.
+        if let Some(Tag::Compound(c)) = b.get("nbt") {
+            let id = crate::kinetics::block_of(&palette[i as usize]);
+            data.insert(p, crate::schematic_data::native(id, c.clone()));
+        }
         blocks.push((p, i as usize));
     }
     let version = int(root.get("DataVersion")).unwrap_or(3955);
-    Some((Template { size, palette, blocks, version }, root))
+    let glue = crate::schematic_data::read_glue(&root);
+    Some((Template { size, palette, blocks, version, data, glue }, root))
 }
 pub fn list_xyz(p: [i32; 3]) -> Tag {
     Tag::List(p.into_iter().map(Tag::Int).collect())
 }
-fn palette_tag(s: &str) -> Tag {
+pub fn palette_tag(s: &str) -> Tag {
     let mut c = Compound::new();
     c.insert(
         "Name".into(),
@@ -308,7 +317,16 @@ pub fn encode(t: &Template) -> Option<Vec<u8>> {
     let b: Vec<_> = t
         .blocks
         .iter()
-        .map(|&(p, i)| Tag::compound([("pos", list_xyz(p)), ("state", Tag::Int(i as i32))]))
+        .map(|&(p, i)| {
+            let (pos, state) = (("pos", list_xyz(p)), ("state", Tag::Int(i as i32)));
+            match (t.data.get(&p), t.palette.get(i)) {
+                (Some(c), Some(s)) => {
+                    let c = crate::schematic_data::original(crate::kinetics::block_of(s), c.clone());
+                    Tag::compound([pos, state, ("nbt", Tag::Compound(c))])
+                }
+                _ => Tag::compound([pos, state]),
+            }
+        })
         .collect();
     let root = Tag::compound([
         ("size", list_xyz(t.size)),
@@ -317,6 +335,7 @@ pub fn encode(t: &Template) -> Option<Vec<u8>> {
             Tag::List(t.palette.iter().map(|s| palette_tag(s)).collect()),
         ),
         ("blocks", Tag::List(b.into())),
+        ("entities", crate::schematic_data::write_glue(&t.glue)),
         ("DataVersion", Tag::Int(t.version)),
     ]);
     let encoded = Vec::<u8>::try_from(&root).ok()?;
@@ -655,12 +674,21 @@ pub use fs::{export, folder, list, read, uploaded, write};
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Reads one schematic from outside: `SCHEMATIC=<file> … --ignored reads_a_file`.
+    #[test]
+    #[ignore]
+    fn reads_a_file() {
+        let t = super::decode(&std::fs::read(std::env::var("SCHEMATIC").unwrap()).unwrap()).expect("not readable");
+        println!("{:?}, {} blocks, {} states", t.size, t.blocks.len(), t.palette.len());
+    }
     fn fixture() -> Template {
         Template {
             size: [2, 1, 1],
             palette: vec!["minecraft:stone".into()],
             blocks: vec![([0, 0, 0], 0), ([1, 0, 0], 0)],
             version: 3955,
+            data: Default::default(),
+            glue: vec![],
         }
     }
     #[test]

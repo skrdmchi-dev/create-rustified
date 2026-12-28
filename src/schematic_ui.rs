@@ -1480,7 +1480,7 @@ fn export(h: &mut dyn ClientHost, p: PlayerRef, n: &str, a: [i32; 3], b: [i32; 3
         if !io::name(&n) {
             return None;
         }
-        let t = s::capture(h, p.level(h)?, a, b)?;
+        let t = s::capture(h, p.level(h)?, a, b, &crate::createui::glue_areas())?;
         io::export(&n, &io::encode(&t)?)
     })();
     let Some(n) = saved else {

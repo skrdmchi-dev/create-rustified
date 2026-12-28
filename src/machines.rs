@@ -768,6 +768,16 @@ impl BeltPress<'_> {
         (kinetics::block_of(&s) == crate::fluids::SPOUT).then_some(p)
     }
 
+    /// The tesla coil over segment `seg`, and whether something solid is in between.
+    fn coil(&self, seg: i32) -> Option<(IVec3, bool)> {
+        if self.chain.belt.slope != kinetics::Slope::Horizontal {
+            return None;
+        }
+        let at = beltinv::position_for_offset(&self.chain, seg);
+        let p = crate::addons::crafts::coil::above(self.host, self.level, at)?;
+        Some((p, mech::cell_boxes(self.host, self.level, at + IVec3::Y).is_some_and(|b| !b.is_empty())))
+    }
+
     /// Активатор рукой вниз над сегментом `seg`.
     fn deployer(&self, seg: i32) -> Option<IVec3> {
         if self.chain.belt.slope != kinetics::Slope::Horizontal {
@@ -824,6 +834,9 @@ impl Processor<ItemStack> for BeltPress<'_> {
             if let Some(pos) = self.spout(seg) {
                 if mech::cell_boxes(self.host, self.level, pos - IVec3::Y).is_some_and(|boxes| !boxes.is_empty()) { return false }
                 return matches!(crate::fluids::belt_fill(self.host, self.level, self.dim, pos, &it.data, false), crate::fluids::BeltFill::Hold);
+            }
+            if let Some((p, blocked)) = self.coil(seg) {
+                return !blocked && matches!(crate::addons::crafts::coil::below(self.host, self.dim, self.level, p, &it.data, false), crate::addons::crafts::coil::Below::Hold);
             }
             let Some(dp) = self.deployer(seg) else { return false };
             let above = beltinv::position_for_offset(&self.chain, seg) + IVec3::Y;
@@ -890,6 +903,17 @@ impl Processor<ItemStack> for BeltPress<'_> {
                     crate::fluids::BeltFill::Hold => Held::Hold,
                     crate::fluids::BeltFill::Filled(result) => {
                         Held::Convert(after_spout(it, self.positive, result, it.data.clone().shrink(1)))
+                    }
+                };
+            }
+            if let Some((p, _)) = self.coil(seg) {
+                return match crate::addons::crafts::coil::below(self.host, self.dim, self.level, p, &it.data, true) {
+                    crate::addons::crafts::coil::Below::Pass => Held::Pass,
+                    crate::addons::crafts::coil::Below::Hold => Held::Hold,
+                    crate::addons::crafts::coil::Below::Done(result) => {
+                        let mut v = after_spout(it, self.positive, result, it.data.clone().shrink(1));
+                        v[0].angle = beltinv::angle_for(self.host, &v[0].data);
+                        Held::Convert(v)
                     }
                 };
             }
@@ -976,6 +1000,16 @@ pub(crate) fn depot_press(host: &dyn ServerHost, dim: &str, level: LevelRef, dep
     let p = depot + IVec3::Y * 2;
     if !state_at(host, level, p).is_some_and(|s| kinetics::block_of(&s) == "create:mechanical_press") {
         *done = false;
+        if let Some(p) = crate::addons::crafts::coil::above(host, level, depot) {
+            if !locked && mech::cell_boxes(host, level, depot + IVec3::Y).is_some_and(|b| !b.is_empty()) {
+                return DepotPress::Pass;
+            }
+            return match crate::addons::crafts::coil::below(host, dim, level, p, stack, locked) {
+                crate::addons::crafts::coil::Below::Pass => DepotPress::Pass,
+                crate::addons::crafts::coil::Below::Hold => DepotPress::Hold,
+                crate::addons::crafts::coil::Below::Done(result) => DepotPress::Convert(vec![result], stack.clone().shrink(1)),
+            };
+        }
         // Активатор рукой вниз (`BeltDeployerCallbacks`).
         if let Some(dp) = crate::deployer::above(host, level, depot) {
             if !locked && mech::cell_boxes(host, level, depot + IVec3::Y).is_some_and(|b| !b.is_empty()) {
@@ -1453,7 +1487,7 @@ mod stress_tests {
         // Мотор вверх → шестерня в корпусе с нижним валом → обычная шестерня рядом.
         let mut nodes = HashMap::new();
         nodes.insert(IVec3::ZERO, Node { kind: Kind::Motor, axis: 1, dir: 1, reversed: false, rpm: 16 });
-        let enc = |bottom| Node { kind: Kind::EncasedCog { large: false, brass: false, top: false, bottom }, axis: 1, dir: 0, reversed: false, rpm: 0 };
+        let enc = |bottom| Node { kind: Kind::EncasedCog { large: false, casing: 0, top: false, bottom }, axis: 1, dir: 0, reversed: false, rpm: 0 };
         nodes.insert(IVec3::Y, enc(true));
         nodes.insert(IVec3::new(1, 1, 0), Node { kind: Kind::Cog, axis: 1, dir: 0, reversed: false, rpm: 0 });
         let sp = kinetics::solve(&nodes);

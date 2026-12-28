@@ -176,7 +176,7 @@ fn nbt(host: &dyn ClientHost, p: IVec3) -> Option<Compound> {
 }
 
 /// `IHaveGoggleInformation.containedFluidTooltip`.
-fn contained_fluid(host: &dyn ClientHost, tip: &mut Tip, fluid: Option<(crate::material_potions::Kind, u32)>, capacity: u32) {
+pub(crate) fn contained_fluid(host: &dyn ClientHost, tip: &mut Tip, fluid: Option<(crate::material_potions::Kind, u32)>, capacity: u32) {
     let mb = tr(host, "generic.unit.millibuckets");
     let amount = |n: u32| format!("{}{mb}", number(host, n as f64));
     tip.push(0, vec![(tr(host, "gui.goggles.fluid_container"), WHITE)]);

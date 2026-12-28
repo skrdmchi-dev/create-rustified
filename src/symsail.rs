@@ -109,11 +109,19 @@ impl BlockPart for Cloth {
     }
 }
 
+/// `SimBlockMovementChecks`: a sail holds on to everything along its cloth, nothing on its two faces.
+fn hold(id: &str) {
+    crate::api::contraptions::BlockRules::new()
+        .attached_to(|s, d| axis_of(s.as_str()).is_some_and(|a| kinetics::axis_sign(crate::api::vec_of(d)).0 != a))
+        .register(id);
+}
+
 pub(crate) fn register(r: &mut dyn Registrar) {
     for c in COLORS {
         let id = format!("simulated:{c}_symmetric_sail");
         let key = r.block_key(&id);
         r.block_part(key, Cloth);
+        hold(&id);
         // `sable$getLiftScalar`, `sable$getParallelDragScalar`.
         sails::register(&id, |s| {
             let normal = [Direction::East, Direction::Up, Direction::South][axis_of(s.as_str())?];
@@ -125,6 +133,16 @@ pub(crate) fn register(r: &mut dyn Registrar) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloth_holds_on_along_itself() {
+        hold("simulated:lime_symmetric_sail");
+        let sail = "simulated:lime_symmetric_sail[axis=y]";
+        for d in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+            assert!(crate::contraption::attached_towards(sail, d));
+        }
+        assert!(!crate::contraption::attached_towards(sail, IVec3::Y) && !crate::contraption::attached_towards(sail, IVec3::NEG_Y));
+    }
 
     #[test]
     fn dye_spreads_step_by_step() {

@@ -41,6 +41,7 @@ use mod_api::{
 
 pub(crate) const PIPE: &str = "create:fluid_pipe";
 pub(crate) const PUMP: &str = "create:mechanical_pump";
+pub(crate) const ELECTRIC_PUMP: &str = crate::addons::crafts::pump::PUMP;
 pub(crate) const TANK: &str = "create:fluid_tank";
 pub(crate) const SPOUT: &str = "create:spout";
 pub(crate) const DRAIN: &str = "create:item_drain";
@@ -54,7 +55,7 @@ const SHOW_KEY: &str = "PbFluidShow";
 
 const DIRS: [IVec3; 6] = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z];
 
-fn dir_name(d: IVec3) -> &'static str {
+pub(crate) fn dir_name(d: IVec3) -> &'static str {
     match (d.x, d.y, d.z) {
         (1, _, _) => "east",
         (-1, _, _) => "west",
@@ -89,7 +90,7 @@ fn num(s: &str, k: &str) -> i32 {
 }
 
 fn pump_facing(s: &str) -> Option<IVec3> {
-    (kinetics::block_of(s) == PUMP).then_some(())?;
+    matches!(kinetics::block_of(s), PUMP | ELECTRIC_PUMP).then_some(())?;
     kinetics::prop(s, "facing").and_then(kinetics::facing_axis).map(|(a, sg)| kinetics::unit(a) * sg)
 }
 
@@ -98,6 +99,12 @@ fn pump_facing(s: &str) -> Option<IVec3> {
 pub(crate) const GLASS: &str = "create:glass_fluid_pipe";
 pub(crate) const ENCASED: &str = "create:encased_fluid_pipe";
 pub(crate) const VALVE: &str = "create:fluid_valve";
+
+/// Блок трубы; труба в любом корпусе — [`ENCASED`].
+pub(crate) fn pipe_block(s: &str) -> &str {
+    let block = kinetics::block_of(s);
+    if crate::addons::loconautics::pipe(block) { ENCASED } else { block }
+}
 pub(crate) const SMART: &str = "create:smart_fluid_pipe";
 pub(crate) const CREATIVE_TANK: &str = "create:creative_fluid_tank";
 pub(crate) const HOSE: &str = "create:hose_pulley";
@@ -121,10 +128,10 @@ pub(crate) fn axis_pipe(s: &str) -> Option<usize> {
 
 /// Может ли жидкость идти из блока `s` в сторону `d` (`FluidTransportBehaviour.canHaveFlowToward`).
 pub(crate) fn flow_toward(s: &str, d: IVec3) -> bool {
-    match kinetics::block_of(s) {
+    match pipe_block(s) {
         PIPE => pipe_open(s, d),
         ENCASED => flag(s, dir_name(d)),
-        PUMP => pump_facing(s).is_some_and(|f| f == d || f == -d),
+        PUMP | ELECTRIC_PUMP => pump_facing(s).is_some_and(|f| f == d || f == -d),
         GLASS | VALVE | SMART => axis_pipe(s) == Some(kinetics::axis_sign(d).0),
         _ => false,
     }
@@ -134,7 +141,7 @@ pub(crate) fn flow_toward(s: &str, d: IVec3) -> bool {
 /// — для блоков, что знает мод.
 fn fluid_cap(s: &str, side: IVec3) -> bool {
     match kinetics::block_of(s) {
-        TANK | CREATIVE_TANK | PFI => true,
+        TANK | CREATIVE_TANK | PFI | crate::addons::crafts::LIQUID_BURNER => true,
         SPOUT => side != IVec3::NEG_Y,
         DRAIN => side != IVec3::Y,
         crate::processing::BASIN => side != IVec3::NEG_Y,
@@ -157,7 +164,7 @@ fn base_attachment(n: &str, d: IVec3) -> &'static str {
     if pump_facing(n) == Some(-d) {
         return "false";
     }
-    if kinetics::block_of(n) == ENCASED && flag(n, dir_name(-d)) {
+    if pipe_block(n) == ENCASED && flag(n, dir_name(-d)) {
         return "rim";
     }
     if fluid_cap(n, -d) && kinetics::block_of(n) != HOSE {
@@ -173,7 +180,7 @@ fn attachment(n: &str, d: IVec3, straight: Option<usize>) -> &'static str {
         return "false";
     }
     let a = base_attachment(n, d);
-    let nb = kinetics::block_of(n);
+    let nb = pipe_block(n);
     if a == "rim" {
         if !matches!(nb, PIPE | ENCASED | GLASS) && flow_toward(n, -d) {
             return "detailed";
@@ -316,7 +323,7 @@ fn pipe_open(s: &str, d: IVec3) -> bool {
 
 /// Блок сети труб (не насос и не ёмкость): обычная, стеклянная, в корпусе, умная труба, вентиль.
 pub(crate) fn is_conduit(s: &str) -> bool {
-    matches!(kinetics::block_of(s), PIPE | GLASS | ENCASED | SMART | VALVE)
+    matches!(pipe_block(s), PIPE | GLASS | ENCASED | SMART | VALVE)
 }
 
 /// Пропускает ли звено сети жидкость в сторону `d`: открыт ли конец; закрытый вентиль
@@ -976,7 +983,7 @@ fn end_at(host: &mut dyn ServerHost, level: LevelRef, n: IVec3, d: IVec3) -> Opt
         DRAIN => return (d != IVec3::NEG_Y).then_some(End::Drain(n)),
         HOSE => return crate::hose::has_pipe_towards(&s, -d).then_some(End::Hose(n)),
         PFI => return Some(End::Pfi(n,direction(-d))),
-        PUMP => return None,
+        PUMP | ELECTRIC_PUMP => return None,
         b if is_conduit(b) => return None,
         _ => {}
     }
@@ -1319,7 +1326,7 @@ fn search(host: &mut dyn ServerHost, level: LevelRef, pump: IVec3, d: IVec3, pat
                         queue.push_back((m, dist + 1));
                     }
                 }
-                PUMP => {}
+                PUMP | ELECTRIC_PUMP => {}
                 _ => {
                     seen.insert(m);
                     if let Some(end) = end_at(host, level, m, e)
@@ -1398,13 +1405,13 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef,
     let mut flows = HashMap::<IVec3, Vec<FluidKind>>::new();
     let mut fronts = HashMap::<IVec3, Vec<Front>>::new();
     let mut pours = HashMap::<crate::fluid_fx::Pour, FluidKind>::new();
-    let pumps: Vec<(IVec3, Node)> = nodes.iter().filter(|(p, n)| matches!(n.kind, Kind::Pump { .. }) && !on_body.contains_key(p)).map(|(p, n)| (*p, *n)).collect();
-    for (p, n) in pumps {
-        let speed = speeds.get(&p).copied().unwrap_or(0.0);
+    let mut pumps: Vec<(IVec3, IVec3, f64)> = nodes.iter().filter(|(p, n)| matches!(n.kind, Kind::Pump { .. }) && !on_body.contains_key(p))
+        .map(|(p, n)| (*p, kinetics::unit(n.axis) * n.dir, speeds.get(p).copied().unwrap_or(0.0))).collect();
+    pumps.extend(crate::addons::crafts::pump::take(dim));
+    for (p, f, speed) in pumps {
         if speed == 0.0 {
             continue;
         }
-        let f = kinetics::unit(n.axis) * n.dir;
         let rate = ((speed.abs() / 2.0) as u32).max(1);
         let (mut incoming, mut outgoing) = (Vec::new(), Vec::new());
         let sources = search(host, level, p, -f, &mut incoming);

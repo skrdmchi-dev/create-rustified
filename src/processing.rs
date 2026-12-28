@@ -91,6 +91,8 @@ impl Rec {
 struct Cache {
     milling: Vec<Rec>,
     rolling: Vec<Rec>,
+    charging: Vec<(Ingredient, crate::addons::crafts::coil::Charging)>,
+    burning: Vec<(FluidIng, i32, bool)>,
     crushing: Vec<Rec>,
     splashing: Vec<Rec>,
     haunting: Vec<Rec>,
@@ -102,6 +104,11 @@ struct Cache {
 /// Таблицы и номер настроек (`cfg::revision`), при которых они собраны.
 static CACHE: Mutex<Option<(u32, Arc<Cache>)>> = Mutex::new(None);
 static RECIPE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Grows each time recipes are read anew.
+pub(crate) fn recipe_generation() -> u64 {
+    RECIPE_GENERATION.load(Ordering::Acquire)
+}
 
 fn ingredient(host: &dyn ServerHost, json: &str) -> Option<Ingredient> {
     host.recipe_ingredient(json).ok().flatten()
@@ -132,7 +139,7 @@ fn machine_ingredient(host: &dyn Host, value: &mod_api::serde_json::Value) -> Op
 
 /// Рецепт обработки Create из JSON (`ProcessingRecipe`). None — с неизвестной жидкостью или
 /// предметом.
-fn processing(host: &dyn Host, r: &mod_api::Recipe) -> Option<Rec> {
+pub(crate) fn processing(host: &dyn Host, r: &mod_api::Recipe) -> Option<Rec> {
     let j = &r.json;
     let mut ings = Vec::new();
     let mut fluids = Vec::new();
@@ -248,6 +255,20 @@ fn build(host: &dyn ServerHost) -> Cache {
         list.extend(loaded.iter().filter_map(|r|registered_machine_recipe(host,kind,r)));
         if kind=="create:crushing" { conditional_crushing(host,&loaded,list); }
     }
+    c.charging = host.recipes_of_type(crate::addons::crafts::CHARGING).iter().filter_map(|r| {
+        let number = |k: &str| r.json.get(k).and_then(|v| v.as_i64()).and_then(|v| i32::try_from(v).ok());
+        let rec = processing(host, r)?;
+        let ([ing], [(result, _)]) = (rec.ings.as_slice(), rec.out.as_slice()) else { return None };
+        let result = result.clone();
+        Some((ing.clone(), crate::addons::crafts::coil::Charging { energy: number("energy")?, rate: number("max_charge_rate")?, result }))
+    }).collect();
+    c.burning = host.recipes_of_type(crate::addons::crafts::BURNING).iter().filter_map(|r| {
+        let ing = r.json.get("ingredients")?.as_array()?.first()?;
+        let text = |k: &str| ing.get(k).and_then(|v| v.as_str()).map(str::to_owned);
+        let m = text("fluid").map(FluidMatch::Id).or_else(|| text("tag").map(FluidMatch::Tag))?;
+        let time = r.json.get("burn_time")?.as_i64().and_then(|n| i32::try_from(n).ok())?;
+        Some((FluidIng { m, amount: 1000 }, time, r.json.get("superheated").and_then(|v| v.as_bool()) == Some(true)))
+    }).collect();
     // Рецепты верстака: «сжатие» 2×2/3×3 одинаковых — прессу (`canCompress`), остальные
     // бесформенные из двух и больше — миксеру (`allowShapelessInMixer`).
     for r in host.recipes_of_type("minecraft:crafting").iter() {
@@ -322,6 +343,17 @@ pub(crate) fn roll(rec: &Rec) -> Vec<ItemStack> {
 /// Рецепт помола (`create:milling`) для `input`.
 fn milling(host: &dyn ServerHost, input: &ItemStack) -> Option<Rec> {
     cache(host).milling.iter().find(|r| r.ings[0].test(host, input)).cloned()
+}
+
+/// What the tesla coil of Crafts & Additions makes of `input`.
+pub(crate) fn charging(host: &dyn ServerHost, input: &ItemStack) -> Option<crate::addons::crafts::coil::Charging> {
+    cache(host).charging.iter().find(|(i, _)| i.test(host, input)).map(|(_, c)| c.clone())
+}
+
+/// How long a bucket of `fluid` burns in the liquid blaze burner of Crafts & Additions, and whether superheated.
+pub(crate) fn burning(host: &dyn ServerHost, fluid: &str) -> Option<(i32, bool)> {
+    let kind = FluidKind::plain(fluid);
+    cache(host).burning.iter().find(|(f, ..)| f.test(host, &kind)).map(|(_, t, s)| (*t, *s))
 }
 
 /// What a millstone or the rolling mill of Crafts & Additions makes of `input`.
@@ -2291,48 +2323,13 @@ pub(crate) fn sweep(host: &dyn Host, dim: &str, level: LevelRef) {
     mills(|m| m.retain(|(d, p), _| d != dim || is(p, MILLSTONE) || is(p, crate::addons::crafts::ROLLING_MILL)));
 }
 
-/// Миксером по чаше — сразу на место над ней, через блок (`MechanicalMixerBlock` placement helper).
-struct MixerItem;
-
-#[mod_api::horizon_part]
-impl mod_api::ItemPart for MixerItem {
-    fn use_on(&self, host: mod_api::HostSide, e: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
-        let free = |s: &str| matches!(kinetics::block_of(s), "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" | "minecraft:short_grass" | "minecraft:snow");
-        let target = IVec3::from_array(e.pos) + IVec3::Y * 2;
-        match host {
-            mod_api::HostSide::Client(h) => {
-                let level = h.local_player().and_then(|p| p.entity().level(&*h))?;
-                let at = |p: IVec3| level.block_state(&*h, p.to_array()).and_then(|b| h.block_state_string(b)).unwrap_or_default();
-                (kinetics::block_of(&at(IVec3::from_array(e.pos))) == BASIN && free(&at(target))).then_some(InteractionResult::Success)
-            }
-            mod_api::HostSide::Server(h) => {
-                let ent = h.entity(e.player_entity_id as u32)?;
-                let level = ent.level(&*h)?;
-                let at = |h: &dyn ServerHost, p: IVec3| level.block_state(h, p.to_array()).and_then(|b| h.block_state_string(b)).unwrap_or_default();
-                if kinetics::block_of(&at(&*h, IVec3::from_array(e.pos))) != BASIN || !free(&at(&*h, target)) {
-                    return None;
-                }
-                let id = h.block_state_id(MIXER)?;
-                level.set_block(h, target.to_array(), id, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS).ok()?;
-                let creative = h.player(e.player).and_then(|p| p.is_creative(&*h)) == Some(true);
-                if !creative {
-                    let _ = mod_api::LivingRef::new(ent).set_hand_item(h, e.hand, e.stack.clone().shrink(1));
-                }
-                let _ = level.play_sound(h, "minecraft:block.metal.place", (target.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 0.8);
-                Some(InteractionResult::SuccessServer)
-            }
-        }
-    }
-}
-
 pub(crate) fn register(r: &mut dyn Registrar) {
     for kind in ["create:haunting", "create:pressing", "create:milling", "create:crushing",
-        "create:splashing", "create:mixing", "create:compacting", crate::addons::crafts::ROLLING] {
+        "create:splashing", "create:mixing", "create:compacting", crate::addons::crafts::ROLLING, crate::addons::crafts::CHARGING,
+        crate::addons::crafts::BURNING] {
         r.register_recipe_type(kind);
         r.register_raw_recipe_serializer(kind, kind);
     }
-    let item = r.item_key(MIXER);
-    r.item_part(item, MixerItem);
     let ty = r.block_entity_type("create:basin").blocks(&[BASIN]).build();
     if let Err(e) = r.block_entity_part(&ty, BasinPart) {
         eprintln!("physblock: basin not registered: {e:?}");

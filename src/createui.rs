@@ -855,7 +855,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             let center = (a.pos.as_dvec3() + DVec3::from_array(place.center)).to_array();
             return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::from_array(place.face), center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
-        if let Some(set) = crate::api::values::amount(kinetics::block_of(&a.state)) {
+        if let Some(set) = crate::api::values::amount_on(&a.state, a.face) {
             return if sneaking { None } else { amount_box_at(&*host, a, set) };
         }
         if crate::portable::color(kinetics::block_of(&a.state)).is_some() {
@@ -1102,6 +1102,11 @@ fn filter_format(host: &dyn ClientHost, row: i32, value: i32, max: i32) -> Strin
 }
 
 /// Блок мира под прицелом.
+/// All glue the client knows of (schematics).
+pub(crate) fn glue_areas() -> Vec<crate::create::GlueBox> {
+    with(|u| u.glue.clone())
+}
+
 /// `SuperGlueSelectionHandler.tick`.
 pub(crate) fn glue_tick(host: &mut dyn ClientHost) {
     let (aim, sneaking, glued) = with(|u| {
@@ -1228,7 +1233,7 @@ fn mode_slot(state: &str, face: IVec3) -> DVec3 {
 /// Направление подшипника или поршня (их окошко сдвинуто назад).
 fn extender(state: &str) -> Option<IVec3> {
     let block = kinetics::block_of(state);
-    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston") || block == crate::torsion::ID) {
+    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston") || block == crate::torsion::ID || block == crate::addons::crafts::servo::SERVO) {
         return None;
     }
     kinetics::prop(state, "facing").and_then(crate::machines::facing_vec)

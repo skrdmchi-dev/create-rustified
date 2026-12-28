@@ -817,6 +817,10 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     }
     let item = r.item_key(COUPLING);
     r.item_part(item, Coupling);
+    // `RopeConnectorBlock`, `RopeWinchBlock`: held by the block behind.
+    for id in [CONNECTOR, "simulated:rope_winch"] {
+        crate::api::contraptions::BlockRules::new().attached_to(|s, d| s.facing() == Some(crate::api::opposite(d))).takes_support().register(id);
+    }
     zipline::register(r);
 }
 

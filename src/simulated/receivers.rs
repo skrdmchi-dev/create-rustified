@@ -144,7 +144,7 @@ pub(super) fn register(r: &mut dyn Registrar) {
     crate::api::clipboard::settings(MODULATING, "LinkRange", &[MIN, MAX]);
     for b in [DIRECTIONAL, MODULATING] {
         crate::api::wrench::allow(b);
-        crate::api::contraptions::BlockRules::new().brittle().attached_to(|s, d| s.facing() == Some(crate::api::opposite(d))).register(b);
+        crate::api::contraptions::BlockRules::new().brittle().attached_to(|s, d| s.facing() == Some(crate::api::opposite(d))).takes_support().register(b);
     }
 }
 

@@ -146,6 +146,12 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     if let Err(e) = r.block_entity_part(&kinetic, Kinetic) {
         eprintln!("physblock: some kinetic blocks not registered: {e:?}");
     }
+    let bolted = crate::addons::loconautics::kinetic_blocks();
+    let bolted: Vec<&str> = bolted.iter().map(String::as_str).collect();
+    let bolted = r.block_entity_type("loconautics:encased").blocks(&bolted).build();
+    if let Err(e) = r.block_entity_part(&bolted, Kinetic) {
+        eprintln!("physblock: bolted casings not registered: {e:?}");
+    }
     let lever = r.block_entity_type("simulated:physics_assembler").blocks(&[kinetics::ASSEMBLER]).build();
     // Часть блок-сущности сама цепляется и к блоку (клики по сборщику — тоже в ней).
     if let Err(e) = r.block_entity_part(&lever, crate::assembler::Assembler) {
@@ -178,6 +184,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::controller::register(r);
     crate::lectern::register(r);
     crate::burner::register(r);
+    crate::operators::register(r);
     crate::balloon::register(r);
     crate::bigprops::register(r);
     crate::bigcannon::register(r);
@@ -593,21 +600,21 @@ impl BlockPart for Kinetic {
             return Some(InteractionResult::Success);
         }
         if kinetics::block_of(&s) == "create:shaft" {
-            let Some(brass) = encases(&s, &held) else { return None };
-            let encased = if brass { "create:brass_encased_shaft" } else { "create:andesite_encased_shaft" };
+            let Some(casing) = encases(&s, &held) else { return None };
+            let encased = format!("{}_encased_shaft", kinetics::casing_name(casing));
             let axis = kinetics::prop(&s, "axis").unwrap_or("y");
             let dim = e.click.dimension.key().id().to_owned();
             if set_state(host, &dim, e.click.pos, &format!("{encased}[axis={axis}]")) {
                 if let Some(level) = level_of(&*host, &dim) {
                     let at = IVec3::from_array(e.click.pos).as_dvec3() + 0.5;
-                    let _ = level.play_sound(host, "minecraft:block.wood.place", arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
+                    let _ = level.play_sound(host, kinetics::casing_sound(casing), arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
                 }
             }
             return Some(InteractionResult::Success);
         }
         // Корпус на шестерню (`EncasedCogwheelBlock` через `EncasableBlock`): валы наружу —
         // туда, где сосед подводит вал.
-        if let Some(brass) = encases(&s, &held) {
+        if let Some(casing) = encases(&s, &held) {
             let dim = e.click.dimension.key().id().to_owned();
             let level = level_of(&*host, &dim)?;
             let pos = IVec3::from_array(e.click.pos);
@@ -618,10 +625,10 @@ impl BlockPart for Kinetic {
             };
             let (top, bottom) = (shaft_toward(a), shaft_toward(-a));
             let large = kinetics::block_of(&s) == "create:large_cogwheel";
-            let enc = kinetics::Node { kind: Kind::EncasedCog { large, brass, top, bottom }, ..node };
+            let enc = kinetics::Node { kind: Kind::EncasedCog { large, casing, top, bottom }, ..node };
             if set_state(host, &dim, e.click.pos, &kinetics::state_string(&enc)) {
                 let at = pos.as_dvec3() + 0.5;
-                let _ = level.play_sound(host, "minecraft:block.wood.place", arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
+                let _ = level.play_sound(host, kinetics::casing_sound(casing), arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
             }
             return Some(InteractionResult::Success);
         }
@@ -1723,7 +1730,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             let Some(s) = host.block_state_string(v.state) else { continue };
             if on_client(&s) {
                 let extra = match sub.plot {
-                    Some(base) if kinetics::block_of(&s) == crate::burner::BURNER => {
+                    Some(base) if crate::burner::is_burner(kinetics::block_of(&s)) => {
                         crate::burner::mounted_extra(&*host, level, base + v.local)
                     }
                     Some(base) if kinetics::block_of(&s) == crate::controls::ID => crate::controls::filter_id(&*host, level, base + v.local).unwrap_or_default(),
@@ -2027,7 +2034,7 @@ fn play_at(host: &mut dyn ServerHost, dim: &str, sound: &str, c: DVec3, volume: 
 /// Число блока аддона с окошка на грани `face` (`api::values::Amount`).
 pub(crate) fn apply_amount(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: PlayerRef, pos: IVec3, center: DVec3, face: IVec3, value: i32) {
     let Some(s) = level.block_state(&*host, pos.to_array()).and_then(|b| host.block_state_string(b)) else { return };
-    let Some(set) = crate::api::values::amount(kinetics::block_of(&s)) else { return };
+    let Some(set) = crate::api::values::amount_on(&s, face.to_array()) else { return };
     if p.may_build(&*host) != Some(true) || p.is_spectator(&*host) != Some(false) {
         return;
     }
@@ -2371,15 +2378,11 @@ mod tests {
 
 /// Корпус в руке на вал или шестерню (`EncasableBlock.tryEncase`): Some(латунный ли) — клик
 /// забирает сервер. Одно правило для сервера и клиента (`clicks::client_takes_click`).
-pub(crate) fn encases(state: &str, held: &str) -> Option<bool> {
+pub(crate) fn encases(state: &str, held: &str) -> Option<u8> {
     if !matches!(kinetics::block_of(state), "create:shaft" | "create:cogwheel" | "create:large_cogwheel") {
         return None;
     }
-    match held {
-        "create:andesite_casing" => Some(false),
-        "create:brass_casing" => Some(true),
-        _ => None,
-    }
+    kinetics::casing_of_item(held)
 }
 
 

@@ -349,6 +349,11 @@ pub(crate) fn listens_at(host: &dyn Host, level: LevelRef, dim: &str, pos: IVec3
 }
 
 /// Наибольшая сила передатчиков той же частоты рядом (`RedstoneLinkNetworkHandler.updateNetworkOf`).
+/// What a receiver at `at` with these frequencies hears.
+pub(crate) fn power_at(dim: &str, at: DVec3, freq: &[Frequency; 2], now: i64) -> i32 {
+    with(|m| network_power(m, dim, at, freq, now))
+}
+
 fn network_power(m: &HashMap<(String, IVec3), Link>, dim: &str, at: DVec3, freq: &[Frequency; 2], now: i64) -> i32 {
     let pos = at.floor().as_ivec3();
     m.iter()

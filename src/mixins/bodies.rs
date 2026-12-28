@@ -62,6 +62,64 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
         }
     }
 
+    /// The block's faces as the world draws them next to the body's own blocks: connected textures
+    /// (`ConnectedTextureBehaviour`, here the game's `optifine/ctm` rules), and no faces between
+    /// blocks that hide them (`skipRendering`: glass beside glass).
+    fn join(game: &Game<'_>, id: BlockStateId, cell: [i32; 3], at: &std::collections::HashMap<[i32; 3], BlockStateId>, drawn: &mut Vec<Vertex>) {
+        use horizon_client_render::connected::{Pick, TileLayer};
+        use horizon_optifine::ctm::connect::{Axes, Face};
+        let render = &game.pack.render;
+        let sprite = |layer: u32| game.pack.layer_names.get(&layer).and_then(|name| game.gui.atlas.sprites.get(name)).copied();
+        let Ok(models) = render.model_catalog.collect_seeded(id, 42) else { return };
+        let faces: Vec<_> = models.iter().flat_map(|(_, m)| &m.faces).filter_map(|f| Some((f, sprite(f.layer)?))).collect();
+        // `emit_model_faces` gives four vertices per face, in this order.
+        if faces.len() * 4 != drawn.len() {
+            return;
+        }
+        let beside = |d: [i32; 3]| at.get(&std::array::from_fn(|i| cell[i] + d[i])).copied();
+        const STEPS: [[i32; 3]; 6] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+        let mut kept = 0;
+        for (i, (face, own)) in faces.iter().enumerate() {
+            if let Some(side) = face.quad.cull
+                && let Some(other) = beside(STEPS[side as usize])
+                && game.pack.context.tables.visibility.skip_rendering(id, other, horizon_core::geometry::Direction::ALL[side as usize], true).unwrap_or(false)
+            {
+                continue;
+            }
+            let pick = if render.connected.is_empty() {
+                Pick::Keep
+            } else {
+                render.connected.pick(
+                    id.0,
+                    face.layer as u16,
+                    Face::ALL[face.quad.facing as usize],
+                    cell,
+                    |d| beside(d).map_or(0, |s| s.0),
+                    || None,
+                    || Axes::texture(&face.quad.positions, &face.quad.uv),
+                    |_| {},
+                )
+            };
+            let tile = match pick {
+                Pick::Tile(TileLayer::Layer { layer, .. }) => sprite(u32::from(layer)),
+                _ => None,
+            };
+            for k in 0..4 {
+                let mut v = drawn[i * 4 + k];
+                if let Some(t) = tile {
+                    let part = |x: f32, from: f32, to: f32| if to == from { 0.0 } else { (x - from) / (to - from) };
+                    v.uv = [
+                        t.u0 + part(v.uv[0], own.u0, own.u1) * (t.u1 - t.u0),
+                        t.v0 + part(v.uv[1], own.v0, own.v1) * (t.v1 - t.v0),
+                    ];
+                }
+                drawn[kept] = v;
+                kept += 1;
+            }
+        }
+        drawn.truncate(kept);
+    }
+
     fn build(game: &Game<'_>, b: &body::DrawBody, plot: Option<[i32; 3]>, generation: u64) -> Mesh {
         let ids: Vec<Option<BlockStateId>> = b.cells.iter().map(|c| state_id(game, &c.state)).collect();
         let tables = &game.pack.context.tables;
@@ -69,6 +127,10 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
         let solid: std::collections::HashSet<[i32; 3]> = b.cells.iter().zip(&ids)
             .filter(|(c, id)| !c.sliding && id.is_some_and(|id| tables.opaque_cube(id)))
             .map(|(c, _)| c.cell)
+            .collect();
+        let at: std::collections::HashMap<[i32; 3], BlockStateId> = b.cells.iter().zip(&ids)
+            .filter(|(c, _)| !c.sliding)
+            .filter_map(|(c, id)| Some((c.cell, (*id)?)))
             .collect();
         let mut mesh = Mesh { version: b.version, generation, vertices: Vec::new(), live: Vec::new(), present: Vec::new() };
         let mut drawn: Vec<Vertex> = Vec::new();
@@ -91,6 +153,9 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             drawn.clear();
             // BlockModelResolver.update: seed модели 42 (как у block display).
             game.tinted_block_model_vertices(id, 42, glam::Mat4::IDENTITY, |_| 0, true, |i| game.default_block_tint(id, i), &mut drawn);
+            if !c.sliding {
+                join(game, id, c.cell, &at, &mut drawn);
+            }
             let own = u32::from(facts.emission.min(15));
             for face in drawn.chunks(4) {
                 let hidden = face.len() == 4 && (0..3).any(|axis| {
@@ -294,7 +359,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             if !live.meshed {
                 game.block_model_vertices(id, 42, matrix, light, true, out);
             }
-            if name == "create:blaze_burner" {
+            if name == "create:blaze_burner" || name == "createaddition:liquid_blaze_burner" {
                 // Add its actor parts after static per-vertex lighting; only
                 // the Blaze, not the cage or nearby cells, is full-bright.
                 for (asset, local) in body::mounted_blaze_parts(&c.state, b.body, c.cell, partial, game.animation_time()) {

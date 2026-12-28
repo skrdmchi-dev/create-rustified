@@ -11,6 +11,8 @@
 
 pub(crate) mod crafts;
 pub(crate) mod falling_trees;
+pub(crate) mod farmers;
+pub(crate) mod loconautics;
 
 use crate::cfg::{Bool, addon_switch};
 use mod_api::{ConditionError, CreativeTabEdit, Identifier, LoadCondition};
@@ -23,10 +25,12 @@ pub(crate) struct Addon {
     pub namespace: &'static str,
 }
 
-pub(crate) const ALL: &[Addon] = &[crafts::ADDON, falling_trees::ADDON];
+pub(crate) const ALL: &[Addon] = &[crafts::ADDON, falling_trees::ADDON, farmers::ADDON, loconautics::ADDON, crate::viewer::ADDON];
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     crafts::register(r);
+    farmers::register(r);
+    loconautics::register(r);
 }
 
 impl Addon {
@@ -39,9 +43,26 @@ impl Addon {
     }
 }
 
+/// The name of a mod for the settings screen: its setting's comment up to the author.
+pub(crate) fn title(id: &str) -> Option<&'static str> {
+    let about = crate::cfg::addon_comment(id)?;
+    let end = [", by ", " by ", ": "].iter().find_map(|s| about.find(s)).unwrap_or(about.len());
+    Some(&about[..end])
+}
+
+/// Whether the settings under `group` belong to the mod `id` (`falling_trees` and `fallingTrees`).
+pub(crate) fn settings_of(id: &str, group: &str) -> bool {
+    id.replace('_', "").eq_ignore_ascii_case(&group.replace('_', ""))
+}
+
 /// The mod that `namespace` belongs to.
 fn owner(all: &[Addon], namespace: &str) -> Option<Addon> {
     all.iter().copied().find(|a| !a.namespace.is_empty() && a.namespace == namespace)
+}
+
+/// Whether `id` belongs to a mod that is switched off.
+pub(crate) fn hidden(id: &str) -> bool {
+    id.split_once(':').and_then(|(ns, _)| owner(ALL, ns)).is_some_and(|a| !a.on())
 }
 
 struct Loaded;
@@ -90,10 +111,28 @@ mod tests {
         }
     }
 
+    /// A table with a list of `conditions` or `functions` is dropped by the game: the block then drops nothing.
+    #[test]
+    fn loot_tables_use_the_spelling_of_today() {
+        let mut all = Vec::new();
+        for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("data")).unwrap().flatten() {
+            files(&e.path().join("loot_table"), &mut all);
+        }
+        assert!(all.len() > 500, "{}", all.len());
+        for f in all {
+            let t = std::fs::read_to_string(&f).unwrap();
+            for old in ["\"conditions\"", "\"functions\"", "\"function\"", "block_state_property"] {
+                assert!(!t.contains(old), "{}: {old}", f.display());
+            }
+        }
+    }
+
     #[test]
     fn every_mod_has_a_switch_and_a_name_of_its_own() {
         for (i, a) in ALL.iter().enumerate() {
             assert!(a.switch().is_some(), "no setting addons.{}", a.id);
+            assert!(title(a.id).is_some_and(|t| t.len() > 3 && !t.contains(',')), "no name for {}", a.id);
+            assert!(title(a.id) != Some("Create"), "{}", a.id);
             assert!(ALL[..i].iter().all(|b| b.id != a.id && (a.namespace.is_empty() || b.namespace != a.namespace)), "{a:?}");
         }
     }

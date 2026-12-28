@@ -57,7 +57,7 @@ fn cell_of(state: &str) -> Cell {
     }
 }
 
-fn is_envelope(block: &str) -> bool {
+pub(crate) fn is_envelope(block: &str) -> bool {
     block.strip_prefix("aeronautics:").is_some_and(|b| b.ends_with("_envelope") || b.ends_with("_envelope_encased_shaft"))
 }
 
@@ -923,34 +923,51 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
 }
 
-/// Pixels of a small 8-bit RGB or RGBA picture.
+/// Rows of colours of a small picture.
 fn pixels(png: &[u8]) -> Option<Vec<Vec<[f32; 3]>>> {
+    let (w, _, rgba) = rgba(png)?;
+    Some(rgba.chunks_exact(w * 4).map(|row| row.chunks_exact(4).map(|p| [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0)).collect()).collect())
+}
+
+/// Width, height and RGBA bytes of a small PNG: 8 bits a channel, or a palette.
+pub(crate) fn rgba(png: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
     use std::io::Read;
     let (mut at, mut data, mut head) = (8, vec![], None);
+    let (mut palette, mut clear) = (vec![], vec![]);
     while let Some(size) = png.get(at..at + 4) {
         let n = u32::from_be_bytes(size.try_into().ok()?) as usize;
         let body = png.get(at + 8..at + 8 + n)?;
         match png.get(at + 4..at + 8)? {
             b"IHDR" => {
                 let size = |i: usize| u32::from_be_bytes([body[i], body[i + 1], body[i + 2], body[i + 3]]) as usize;
-                let step = match (body[8], body[9]) {
+                if body[12] != 0 {
+                    return None;
+                }
+                let (bits, kind) = (usize::from(body[8]), body[9]);
+                let channels = match (bits, kind) {
+                    (8, 0) => 1,
                     (8, 2) => 3,
+                    (1 | 2 | 4 | 8, 3) => 1,
+                    (8, 4) => 2,
                     (8, 6) => 4,
                     _ => return None,
                 };
-                head = Some((size(0), size(4), step));
+                head = Some((size(0), size(4), channels, bits, kind));
             }
             b"IDAT" => data.extend_from_slice(body),
+            b"PLTE" => palette = body.to_vec(),
+            b"tRNS" => clear = body.to_vec(),
             _ => {}
         }
         at += 12 + n;
     }
-    let (w, h, step) = head.filter(|(w, h, _)| (1..=256).contains(w) && (1..=256).contains(h))?;
+    let (w, h, step, bits, kind) = head.filter(|(w, h, ..)| (1..=512).contains(w) && (1..=512).contains(h))?;
+    let wide = (w * step * bits).div_ceil(8);
     let mut raw = vec![];
-    flate2::read::ZlibDecoder::new(&*data).take(((w * step + 1) * h) as u64).read_to_end(&mut raw).ok()?;
-    let mut last = vec![0u8; w * step];
+    flate2::read::ZlibDecoder::new(&*data).take(((wide + 1) * h) as u64).read_to_end(&mut raw).ok()?;
+    let mut last = vec![0u8; wide];
     let mut out = vec![];
-    for line in raw.chunks_exact(w * step + 1) {
+    for line in raw.chunks_exact(wide + 1) {
         let mut row = line[1..].to_vec();
         for i in 0..row.len() {
             let left = if i >= step { row[i - step] } else { 0 };
@@ -963,10 +980,23 @@ fn pixels(png: &[u8]) -> Option<Vec<Vec<[f32; 3]>>> {
                 _ => 0,
             });
         }
-        out.push(row.chunks_exact(step).map(|p| [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0)).collect());
+        for x in 0..w {
+            let p = &row[(x * step * bits / 8)..];
+            out.extend(match kind {
+                0 => [p[0], p[0], p[0], 255],
+                2 => [p[0], p[1], p[2], 255],
+                3 => {
+                    let i = usize::from(p[0] >> (8 - bits - x * bits % 8) & (0xFF_u8 >> (8 - bits)));
+                    let c = palette.get(i * 3..i * 3 + 3)?;
+                    [c[0], c[1], c[2], clear.get(i).copied().unwrap_or(255)]
+                }
+                4 => [p[0], p[0], p[0], p[1]],
+                _ => [p[0], p[1], p[2], p[3]],
+            });
+        }
         last = row;
     }
-    (out.len() == h).then_some(out)
+    (out.len() == w * h * 4).then_some((w, h, out))
 }
 
 /// A colour of the palette, blended between texels.

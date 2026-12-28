@@ -239,6 +239,23 @@ impl Number {
     }
 }
 
+/// Свои числа у разных граней; None — на этой грани числа нет, может быть режим ([`Modes`]).
+pub type Sides = fn(&super::State<'_>, [i32; 3]) -> Option<&'static Number>;
+static SIDES: Table<Sides> = Table::new();
+
+pub(crate) fn on_sides(block: &str, number: Sides) {
+    SIDES.set(block, number);
+}
+
+/// Число на грани `face`.
+pub(crate) fn amount_on(state: &str, face: [i32; 3]) -> Option<&'static Number> {
+    let state = super::State::new(state);
+    match SIDES.get(state.id()) {
+        Some(f) => f(&state, face),
+        None => amount(state.id()),
+    }
+}
+
 pub(crate) fn amount(block: &str) -> Option<&'static Number> {
     AMOUNTS.get(block)
 }

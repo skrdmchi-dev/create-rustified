@@ -2146,6 +2146,8 @@ mod tests {
             palette: vec!["minecraft:air".into()],
             blocks: vec![([0, 0, 0], 0)],
             version: 3955,
+            data: Default::default(),
+            glue: vec![],
         }).expect("small valid structure");
         let mut host = MenuHost { resource: Some(saved), ..Default::default() };
         charge();

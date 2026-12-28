@@ -60,11 +60,23 @@ impl Net {
     }
 }
 
+/// One set of wires of a block: a connector has only side 0, a relay takes in at 0 and gives at 1.
+type End = (IVec3, u8);
+
+/// A relay moves energy between its two networks (`tickBridges`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Relay {
+    powered: bool,
+    demand: i32,
+}
+
 /// The wires of one dimension. A connector whose chunk is not loaded stays part of it.
 #[derive(Default)]
 struct Graph {
-    nodes: HashMap<IVec3, Vec<IVec3>>,
-    net_of: HashMap<IVec3, usize>,
+    /// Where the wires go: the block, and its slot.
+    nodes: HashMap<End, Vec<(IVec3, i32)>>,
+    relays: HashMap<IVec3, Relay>,
+    net_of: HashMap<End, usize>,
     nets: Vec<Net>,
     stale: bool,
 }
@@ -75,8 +87,8 @@ impl Graph {
         let (old_of, old) = (std::mem::take(&mut self.net_of), std::mem::take(&mut self.nets));
         // What a network holds is split evenly between its connectors, the rest goes to the first one met.
         let mut left = old.clone();
-        let mut cells: Vec<IVec3> = self.nodes.keys().copied().collect();
-        cells.sort_by_key(|p| p.to_array());
+        let mut cells: Vec<End> = self.nodes.keys().copied().collect();
+        cells.sort_by_key(|p| (p.0.to_array(), p.1));
         for start in cells {
             if self.net_of.contains_key(&start) {
                 continue;
@@ -96,7 +108,8 @@ impl Graph {
                     net.in_demand += part(all.in_demand);
                     net.out_demand += part(all.out_demand);
                 }
-                for &q in self.nodes.get(&p).into_iter().flatten() {
+                for &(to, slot) in self.nodes.get(&p).into_iter().flatten() {
+                    let q = (to, u8::from(slot > 3 && self.relays.contains_key(&to)));
                     if self.nodes.contains_key(&q) && self.net_of.insert(q, i).is_none() {
                         todo.push(q);
                     }
@@ -104,6 +117,16 @@ impl Graph {
             }
             net.held = net.outside;
             self.nets.push(net);
+        }
+    }
+
+    fn relay(&mut self) {
+        for (&pos, r) in self.relays.iter_mut().filter(|(_, r)| r.powered) {
+            let (Some(&from), Some(&to)) = (self.net_of.get(&(pos, 0)), self.net_of.get(&(pos, 1))) else { continue };
+            let got = self.nets[from].pull(r.demand);
+            self.nets[to].push(got);
+            let asked = self.nets[to].out_demand;
+            r.demand = self.nets[from].demand(asked);
         }
     }
 }
@@ -130,30 +153,54 @@ pub(super) fn tick() {
             g.rebuild();
         }
         g.nets.iter_mut().for_each(Net::tick);
+        g.relay();
     }
 }
 
 /// The connector at `pos` has these wires.
-pub(super) fn put(dim: &str, pos: IVec3, to: Vec<IVec3>) {
+pub(super) fn put(dim: &str, pos: IVec3, to: Vec<(IVec3, i32)>) {
+    put_side(dim, (pos, 0), to);
+}
+
+fn put_side(dim: &str, end: End, to: Vec<(IVec3, i32)>) {
     graph(dim, |g| {
-        if g.nodes.get(&pos) != Some(&to) {
-            g.nodes.insert(pos, to);
+        if g.nodes.get(&end) != Some(&to) {
+            g.nodes.insert(end, to);
             g.stale = true;
         }
     });
 }
 
+/// The relay at `pos` has these wires in and out.
+pub(super) fn put_relay(dim: &str, pos: IVec3, powered: bool, [taken, given]: [Vec<(IVec3, i32)>; 2]) {
+    put_side(dim, (pos, 0), taken);
+    put_side(dim, (pos, 1), given);
+    graph(dim, |g| {
+        g.stale |= !g.relays.contains_key(&pos);
+        g.relays.entry(pos).or_default().powered = powered;
+    });
+}
+
 pub(super) fn remove(dim: &str, pos: IVec3) {
-    graph(dim, |g| g.stale |= g.nodes.remove(&pos).is_some());
+    graph(dim, |g| {
+        g.relays.remove(&pos);
+        for side in 0..2 {
+            g.stale |= g.nodes.remove(&(pos, side)).is_some();
+        }
+    });
 }
 
 /// The network of a connector.
 pub(super) fn with<R>(dim: &str, pos: IVec3, f: impl FnOnce(&mut Net) -> R) -> Option<R> {
+    with_side(dim, pos, 0, f)
+}
+
+pub(super) fn with_side<R>(dim: &str, pos: IVec3, side: u8, f: impl FnOnce(&mut Net) -> R) -> Option<R> {
     graph(dim, |g| {
         if g.stale {
             g.rebuild();
         }
-        let i = *g.net_of.get(&pos)?;
+        let i = *g.net_of.get(&(pos, side))?;
         g.nets.get_mut(i).map(f)
     })
 }
@@ -166,9 +213,9 @@ mod tests {
     fn energy_waits_one_tick_and_splits_with_the_network() {
         let d = "test:wires";
         let (a, b, c) = (IVec3::ZERO, IVec3::X * 5, IVec3::X * 9);
-        put(d, a, vec![b]);
-        put(d, b, vec![a, c]);
-        put(d, c, vec![b]);
+        put(d, a, vec![(b, 0)]);
+        put(d, b, vec![(a, 0), (c, 0)]);
+        put(d, c, vec![(b, 1)]);
         // Three connectors nobody asks: 10 each.
         assert_eq!(with(d, a, |n| n.push(100)), Some(30));
         assert_eq!(with(d, c, |n| n.pull(100)), Some(0));
@@ -184,5 +231,37 @@ mod tests {
         put(d, c, vec![]);
         let of = |p| with(d, p, |n| n.inside).unwrap();
         assert_eq!((of(a), of(c), with(d, b, |_| ())), (60, 60, None));
+    }
+
+    #[test]
+    fn a_relay_passes_energy_only_with_a_signal() {
+        let d = "test:relay";
+        let (a, r, b) = (IVec3::ZERO, IVec3::X * 4, IVec3::X * 8);
+        let run = |on: bool| {
+            let mut got = 0;
+            for _ in 0..20 {
+                put_relay(d, r, on, [vec![(a, 0)], vec![(b, 0)]]);
+                put(d, a, vec![(r, 0)]);
+                put(d, b, vec![(r, 4)]);
+                graph(d, |g| {
+                    if g.stale {
+                        g.rebuild();
+                    }
+                    g.nets.iter_mut().for_each(Net::tick);
+                    g.relay();
+                });
+                with(d, a, |n| n.push(1000));
+                got = with(d, b, |n| {
+                    n.demand(50);
+                    n.pull(50)
+                })
+                .unwrap();
+            }
+            got
+        };
+        assert_eq!(run(false), 0);
+        assert_eq!(graph(d, |g| g.nets.len()), 2);
+        assert_eq!(run(true), 50);
+        assert_eq!(run(false), 0);
     }
 }

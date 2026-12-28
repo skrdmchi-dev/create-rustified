@@ -208,6 +208,8 @@ pub fn screen_closing(host: &dyn ClientHost) {
 /// Window kind 7 is the linked typewriter's, drawn by its own module.
 use crate::simulated::typewriter_ui as typewriter;
 const TYPEWRITER: u8 = 7;
+/// `BindFrequencyScreen` with two rows.
+const FREQUENCIES: u8 = 8;
 
 struct Layout {
     left: f32,
@@ -225,6 +227,9 @@ fn layout(kind: u8, size: [f32; 2]) -> Layout {
     if kind == TYPEWRITER {
         let [w, h] = typewriter::SIZE;
         return Layout { left: ((size[0] - w) / 2.0).floor(), top: ((size[1] - h) / 2.0).floor(), bg: [0.0, 0.0, w, h], img_w: w, off_x: 0.0 };
+    }
+    if kind == FREQUENCIES {
+        return Layout { left: ((size[0] - 214.0) / 2.0).floor(), top: ((size[1] - 208.0) / 2.0).floor(), bg: [0.0, 0.0, 214.0, 95.0], img_w: 214.0, off_x: 0.0 };
     }
     // `LinkedControllerScreen`: окно 179×(109 + 4 + инвентарь), сдвиг (1, 0).
     if kind == 6 {
@@ -247,7 +252,7 @@ fn slots(kind: u8) -> Vec<(i32, f32, f32)> {
     if kind == TYPEWRITER && !typewriter::editing() {
         return Vec::new();
     }
-    let (ix, iy) = if kind == TYPEWRITER { (38.0, 59.0) } else if kind == 6 { (8.0, 131.0) } else if kind == 5 { (13.0, 112.0) } else if kind == 4 { (5.0,142.0) } else if kind == 1 { (38.0, 121.0) } else if kind == 3 { (40.0, 101.0) } else { (51.0, 107.0) };
+    let (ix, iy) = if kind == TYPEWRITER { (38.0, 59.0) } else if kind == FREQUENCIES { (27.0, 118.0) } else if kind == 6 { (8.0, 131.0) } else if kind == 5 { (13.0, 112.0) } else if kind == 4 { (5.0,142.0) } else if kind == 1 { (38.0, 121.0) } else if kind == 3 { (40.0, 101.0) } else { (51.0, 107.0) };
     let mut out = Vec::new();
     for row in 0..3 {
         for col in 0..9 {
@@ -262,6 +267,9 @@ fn slots(kind: u8) -> Vec<(i32, f32, f32)> {
     }
     if kind == 5 {
         out.push((36, 74.0, 28.0));
+    }
+    if kind == FREQUENCIES {
+        out.extend([(36, 94.0, 32.0), (37, 112.0, 32.0), (38, 94.0, 61.0), (39, 112.0, 61.0)]);
     }
     if kind == TYPEWRITER {
         out.extend([(36, 105.0, 1.0), (37, 123.0, 1.0)]);
@@ -351,6 +359,9 @@ fn buttons(v: &View, state: usize) -> Vec<Button> {
     }
     if v.kind == 6 {
         return vec![b(Btn::Reset, bg[2] - 62.0, bg[3] - 24.0, I_TRASH, false), b(Btn::Confirm, bg[2] - 33.0, bg[3] - 24.0, I_CONFIRM, false)];
+    }
+    if v.kind == FREQUENCIES {
+        return vec![b(Btn::Confirm, 157.0, 60.0, I_CONFIRM, false), b(Btn::Reset, 179.0, 60.0, I_TRASH, false)];
     }
     if v.kind == 5 {
         return vec![b(Btn::Confirm, 184.0 - 40.0, 88.0 - 25.0, I_CONFIRM, false)];
@@ -569,13 +580,20 @@ pub fn screen_render(host: &dyn ClientHost, draw: &mut dyn DrawContext, mouse: [
         typewriter::draw(host, draw, [l.left, l.top], m);
     }
     // renderBg: инвентарь, окно, заголовок, большой фильтр.
-    let inv_x = if v.kind == TYPEWRITER { l.left + 30.0 } else if v.kind == 5 { l.left + 5.0 } else if v.kind == 4 {l.left-3.0} else { l.left - l.off_x + ((l.img_w - INV_W) / 2.0).floor() };
-    let inv_y = if v.kind == TYPEWRITER { l.top + 41.0 } else if v.kind == 5 { l.top + 94.0 } else { l.top + l.bg[3] + 4.0 };
+    let inv_x = if v.kind == TYPEWRITER { l.left + 30.0 } else if v.kind == FREQUENCIES { l.left + 19.0 } else if v.kind == 5 { l.left + 5.0 } else if v.kind == 4 {l.left-3.0} else { l.left - l.off_x + ((l.img_w - INV_W) / 2.0).floor() };
+    let inv_y = if v.kind == TYPEWRITER { l.top + 41.0 } else if v.kind == FREQUENCIES { l.top + 100.0 } else if v.kind == 5 { l.top + 94.0 } else { l.top + l.bg[3] + 4.0 };
     if v.kind != TYPEWRITER || typewriter::editing() {
         draw.sprite("create:gui/player_inventory", [0.0, 0.0, INV_W, INV_H], [inv_x, inv_y, INV_W, INV_H], None);
         draw.text(&tr(host, "container.inventory"), [inv_x + 8.0, inv_y + 6.0], 0xFF_404040, false);
     }
     if v.kind == TYPEWRITER {
+    } else if v.kind == FREQUENCIES {
+        draw.sprite("loconautics:gui/frequency/frequency_bind", l.bg, [l.left, l.top, 214.0, 95.0], None);
+        for (row, key) in crate::addons::loconautics::transmission::ROWS.iter().enumerate() {
+            let label = tr(host, &format!("gui.loconautics.bind_frequency.{key}"));
+            let x = l.left + 54.0 - (draw.text_width(&label) / 2.0).floor();
+            draw.text(&label, [x, l.top + 36.0 + 29.0 * row as f32], 0xFF_FFFFFF, true);
+        }
     } else if v.kind == 5 {
         draw.sprite("create:gui/requester", l.bg, [l.left - 5.0, l.top, 184.0, 88.0], None);
         let title = tr(host, "create.gui.factory_panel.place_item_to_monitor");
@@ -826,7 +844,7 @@ fn press_button(host: &dyn ClientHost, v: &View, b: &Button, state: usize) {
             }
             Btn::Reset => {
                 if v.kind == 3 { u.address = crate::address::Address::suggesting("", false, None); u.address.focused = true; }
-                if v.kind == 1 || v.kind == 6 {
+                if matches!(v.kind, 1 | 6 | FREQUENCIES) {
                     for g in v.ghosts.iter_mut() {
                         *g = None;
                     }
@@ -1125,11 +1143,13 @@ pub fn jei_view(host: &dyn ClientHost, size: [f32; 2], m: [f32; 2]) -> Option<cr
         k => (l.img_w, l.bg[3] + INV_H + if k == 5 { 0.0 } else { 4.0 }),
     };
     let (x, y) = (l.left, l.top);
+    // Its height without the inventory below.
+    let own = if v.kind == 4 { 228.0 - INV_H } else { l.bg[3] };
     let extra = match v.kind {
-        4 => [x + w, y + h - 50.0, 70.0, 60.0],
-        5 => [x + w, y + h - 30.0, 40.0, 20.0],
-        6 => [x + w + 4.0, y + h - 44.0, 64.0, 56.0],
-        _ => [x + w, y + h - 40.0, 80.0, 48.0],
+        4 => [x + w, y + own - 50.0, 70.0, 60.0],
+        5 => [x + w, y + own - 30.0, 40.0, 20.0],
+        6 => [x + w + 4.0, y + own - 44.0, 64.0, 56.0],
+        _ => [x + w, y + own - 40.0, 80.0, 48.0],
     };
     // «Only accept items in 1st slot» — у фильтра атрибутов.
     let ghosts = slots(v.kind)

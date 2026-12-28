@@ -181,7 +181,22 @@ pub(crate) fn addon_switch(id: &str) -> Option<Bool> {
     SPECS.iter().position(|s| s.kind == Kind::Common && matches!(s.path, ["addons", name] if *name == id)).map(Bool)
 }
 
-fn default(ty: &Type) -> u32 {
+/// The first line of the comment of `addons.<id>`.
+pub(crate) fn addon_comment(id: &str) -> Option<&'static str> {
+    addon_switch(id).and_then(|s| SPECS[s.0].comment.first().copied())
+}
+
+const fn defaults<const N: usize>(specs: &[Spec]) -> [AtomicU32; N] {
+    let mut out = [const { AtomicU32::new(0) }; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = AtomicU32::new(default(&specs[i].ty));
+        i += 1;
+    }
+    out
+}
+
+const fn default(ty: &Type) -> u32 {
     match *ty {
         Type::Bool(v) => v as u32,
         Type::Int(v, ..) => v as u32,
