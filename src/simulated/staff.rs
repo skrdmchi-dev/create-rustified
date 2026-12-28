@@ -713,6 +713,12 @@ pub(super) fn register(r: &mut dyn Registrar) {
     }
     let k = r.item_key(ID);
     r.item_part(k, Staff);
+    // `canAttackBlock`: the held left button breaks nothing, in either hand (`isHolding`).
+    crate::api::clicks::no_mining(ID, true);
+    // The same for the glues and the worldshaper (`SuperGlueItem`, `HoneyGlueItem`, `ZapperItem`).
+    for id in ["create:super_glue", "simulated:honey_glue", "create:handheld_worldshaper"] {
+        crate::api::clicks::no_mining(id, false);
+    }
     bodies::on_tick(bodies_tick);
 }
 

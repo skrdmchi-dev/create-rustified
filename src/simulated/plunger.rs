@@ -971,6 +971,10 @@ pub(crate) fn arm_pose(host: &dyn ClientHost, e: &mod_api::GetArmPoseEvent<'_>) 
 pub(super) fn register(r: &mut dyn Registrar) {
     let k = r.item_key(ID);
     r.item_part(k, Launcher);
+    // `canAttackBlock`: neither breaks blocks of a structure while the button is held.
+    for gun in [ID, potato::CANNON] {
+        crate::api::clicks::no_mining(gun, false);
+    }
     bodies::on_tick(bodies_tick);
     bodies::on_moved(moved);
 }

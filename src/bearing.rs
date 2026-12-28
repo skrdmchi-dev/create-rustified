@@ -530,7 +530,9 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         };
         let prev = with(|b| b.last_speed.insert((dim.to_owned(), *p), speed));
         let start = match prev {
-            Some(old) if speed != 0.0 => (rotary && old == 0.0) || (linear && (old == 0.0 || old.signum() != speed.signum())),
+            // `onSpeedChanged`: every change of speed tries again, not just the start.
+            Some(old) if speed != 0.0 && matches!(n.kind, Kind::Gantry { .. }) => old == 0.0 || old.signum() != speed.signum(),
+            Some(old) if speed != 0.0 => (rotary || linear) && old != speed,
             _ => false,
         };
         if start {
