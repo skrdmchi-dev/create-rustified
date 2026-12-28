@@ -23,6 +23,7 @@ pub(crate) mod ground_hints;
 pub(crate) mod network;
 pub(crate) mod operations;
 mod paving;
+pub(crate) mod rails;
 pub(crate) mod portal;
 pub(crate) mod outline;
 pub(crate) mod roller_profile;

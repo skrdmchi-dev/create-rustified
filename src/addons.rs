@@ -77,9 +77,22 @@ impl LoadCondition for Loaded {
     }
 }
 
+/// `VanillaCrateEnabledCondition` of Farmer's Delight.
+struct VanillaCrates;
+
+impl LoadCondition for VanillaCrates {
+    fn test(&self, _: &mod_api::serde_json::Value) -> Result<bool, ConditionError> {
+        Ok(crate::cfg::FARMERS_VANILLA_CRATES.get())
+    }
+}
+
 pub(crate) fn register_load_conditions(event: &mut mod_api::RegisterLoadConditionsEvent<'_>) {
     let id = Identifier::parse("physblock:addon").unwrap();
     if let Err(e) = event.conditions.register(id, Loaded) {
+        eprintln!("physblock: load condition: {}", e.message);
+    }
+    let id = Identifier::parse("physblock:vanilla_crates_enabled").unwrap();
+    if let Err(e) = event.conditions.register(id, VanillaCrates) {
         eprintln!("physblock: load condition: {}", e.message);
     }
 }

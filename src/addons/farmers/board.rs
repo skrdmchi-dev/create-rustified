@@ -80,8 +80,8 @@ fn cut(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, be: mod_api::Bloc
     let motion = side * 0.2;
     let fortune = tool.enchantments().iter().find(|(id, _)| id == "minecraft:fortune").map_or(0.0, |(_, n)| f64::from(*n));
     for (out, chance) in &recipe.out {
-        // `ChanceResult.rollOutput`; `cuttingBoardFortuneBonus` is 0.1.
-        let n = (0..out.count()).filter(|_| fx::rand() <= f64::from(*chance) + 0.1 * fortune).count() as u32;
+        // `ChanceResult.rollOutput`; `cuttingBoardFortuneBonus` for each level.
+        let n = (0..out.count()).filter(|_| fx::rand() <= f64::from(*chance) + f64::from(crate::cfg::FARMERS_FORTUNE_BONUS.get()) * fortune).count() as u32;
         let mut out = out.clone();
         if n > 0 && out.set_count(n).is_ok() {
             let _ = level.spawn_item_with_motion(host, at.x, at.y, at.z, out, motion.to_array(), 10);

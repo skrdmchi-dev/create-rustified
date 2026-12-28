@@ -19,7 +19,7 @@ fn fail(h: &mut dyn ServerHost, p: PlayerRef) {
 }
 /// `AssemblyException` станции и `failedCarriageIndex` (-1 — не вагон).
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Fault {
+pub(in crate::railway) struct Fault {
     pub carriage: i32,
     /// Ключ без `create.`; пустой — отказ без причины Create.
     pub key: String,
@@ -30,7 +30,7 @@ impl Fault {
         Self { carriage: carriage as i32, key: format!("train_assembly.{key}"), args: args.to_vec() }
     }
     /// Ошибка общего поиска постройки (`exception::error`).
-    fn search(carriage: usize, e: &str) -> Self {
+    pub fn search(carriage: usize, e: &str) -> Self {
         let Some((key, args)) = crate::exception::parts(e) else { return Self::silent() };
         Self { carriage: carriage as i32, key: format!("gui.assembly.exception.{key}"), args }
     }
@@ -79,8 +79,17 @@ fn set_text(h: &mut dyn ServerHost, l: LevelRef, at: IVec3, key: &str, text: &st
         h.block_entity_sync(at.to_array());
     }
 }
+pub(in crate::railway) fn show_fault(h: &mut dyn ServerHost, l: LevelRef, at: IVec3, f: &Fault) {
+    set_text(h, l, at, FAULT, &f.stored());
+}
+/// `lastDisassembledTrainName`: the old one, `name` takes its place.
+pub(in crate::railway) fn swap_name(h: &mut dyn ServerHost, l: LevelRef, at: IVec3, name: &str) -> String {
+    let old = text_of(h, l, at, LAST_NAME);
+    set_text(h, l, at, LAST_NAME, name);
+    old
+}
 /// `StationBlockEntity.clearException`.
-pub(super) fn clear_fault(h: &mut dyn ServerHost, l: LevelRef, at: IVec3) {
+pub(in crate::railway) fn clear_fault(h: &mut dyn ServerHost, l: LevelRef, at: IVec3) {
     set_text(h, l, at, FAULT, "");
 }
 pub(super) fn source(h: &dyn Host, l: LevelRef, p: IVec3) -> Option<Block> {

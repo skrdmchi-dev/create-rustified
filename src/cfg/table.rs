@@ -494,6 +494,18 @@ pub(crate) const CRAFTS_AMULET_RATE: Int = Int(346);
 pub(crate) const CRAFTS_CAPACITOR_CAPACITY: Int = Int(347);
 /// `capacitor_charge_rate` of Create Crafts & Additions.
 pub(crate) const CRAFTS_CAPACITOR_RATE: Int = Int(348);
+/// Loconautics: `foundation.enableSableTrains` and what follows it here.
+pub(crate) const LOCO_SABLE_TRAINS: Bool = Bool(349);
+pub(crate) const LOCO_CREATE_TRAINS: Bool = Bool(350);
+pub(crate) const LOCO_MAX_BOGEYS: Int = Int(351);
+pub(crate) const LOCO_REFERENCE_MASS: Float = Float(352);
+pub(crate) const LOCO_ROLLING_RESISTANCE: Float = Float(353);
+pub(crate) const LOCO_DERAIL_AT_END: Bool = Bool(354);
+pub(crate) const LOCO_BUFFER_SPEED: Float = Float(355);
+/// `enableVanillaCropCrates` of Farmer's Delight.
+pub(crate) const FARMERS_VANILLA_CRATES: Bool = Bool(super::at("farmersDelight", "enableVanillaCropCrates"));
+/// `cuttingBoardFortuneBonus` of Farmer's Delight.
+pub(crate) const FARMERS_FORTUNE_BONUS: Float = Float(super::at("farmersDelight", "cuttingBoardFortuneBonus"));
 /// offroad.blocks.borehead_bearing_rotation_divisor
 pub(crate) const OFFROAD_BOREHEAD_BEARING_ROTATION_DIVISOR: Float = Float(235);
 /// fallingTrees.breakForceMultiplier
@@ -883,6 +895,15 @@ pub(crate) static SPECS: &[Spec] = &[
     Spec { kind: Kind::Common, path: &["createaddition", "misc", "electrum_amulet_charge_rate"], ty: Type::Int(2, 0, 2147483647), comment: &["Passive charge rate of the Electrum Amulet in average FE/t when held in main or offhand."] },
     Spec { kind: Kind::Common, path: &["createaddition", "misc", "capacitor_capacity"], ty: Type::Int(5000, 1, 2147483647), comment: &["Maximum energy the Capacitor item can store in FE."] },
     Spec { kind: Kind::Common, path: &["createaddition", "misc", "capacitor_charge_rate"], ty: Type::Int(500, 1, 2147483647), comment: &["Max FE per transfer operation for the Capacitor item."] },
+    Spec { kind: Kind::Server, path: &["loconautics", "foundation", "enableSableTrains"], ty: Type::Bool(true), comment: &["Lets a Station assemble Loconautics physics Trains."] },
+    Spec { kind: Kind::Server, path: &["loconautics", "foundation", "enableCreateTrains"], ty: Type::Bool(true), comment: &["Lets a Station assemble regular Create Trains."] },
+    Spec { kind: Kind::Server, path: &["loconautics", "train", "maxBogeysPerCarriage"], ty: Type::Int(2, 1, 16), comment: &[] },
+    Spec { kind: Kind::Server, path: &["loconautics", "train", "dynamics", "referenceMass"], ty: Type::Float(400.0, 1.0, 1000000.0), comment: &["The consist mass that gets exactly baseAcceleration. Lighter accelerates harder, heavier softer.", "Rolling resistance is weighed against it too."] },
+    Spec { kind: Kind::Server, path: &["loconautics", "train", "dynamics", "rollingResistance"], ty: Type::Float(0.6, 0.0, 1000.0), comment: &["How hard a car with no power and no brake slows down on its own.", "Raise it and a shunted car coasts a shorter distance, 0 lets it roll forever.", "Scaled by the car's mass against referenceMass, so a loaded car drags harder."] },
+    Spec { kind: Kind::Server, path: &["loconautics", "track", "derailment", "derailAtTrackEnd"], ty: Type::Bool(true), comment: &[] },
+    Spec { kind: Kind::Server, path: &["loconautics", "track", "derailment", "bufferStopSpeed"], ty: Type::Float(2.0, 0.0, 100.0), comment: &["A Carriage reaching a track end slower than this, in blocks per second, stops at the end like a Create Train. Faster, it runs off."] },
+    Spec { kind: Kind::Common, path: &["farmersDelight", "enableVanillaCropCrates"], ty: Type::Bool(true), comment: &["If enabled, storage crates (3x3) for vanilla crops (similar to Quark and Thermal Cultivation) will become craftable."] },
+    Spec { kind: Kind::Common, path: &["farmersDelight", "cuttingBoardFortuneBonus"], ty: Type::Float(0.1, 0.0, 1.0), comment: &["How much (in decimal percentage) should each level of Fortune increase the odds of obtaining rare results on the Cutting Board? Set to 0.0 to disable."] },
 ];
 
 pub(crate) static GROUPS: &[Group] = &[
@@ -898,6 +919,7 @@ pub(crate) static GROUPS: &[Group] = &[
     Group { kind: Kind::Common, path: &["worldgen"], comment: &["Modify Create's impact on your terrain"] },
     Group { kind: Kind::Common, path: &["addons"], comment: &["The other mods in this one. A change needs the world opened again (creative tabs: the game started again)", "Blocks and items of a mod that is off stay in the world"] },
     Group { kind: Kind::Common, path: &["createaddition"], comment: &["Create Crafts & Additions"] },
+    Group { kind: Kind::Common, path: &["farmersDelight"], comment: &["Farmer's Delight"] },
     Group { kind: Kind::Common, path: &["fallingTrees"], comment: &["Falling trees. Which blocks count: the block tags of the data pack namespace fallingtrees"] },
     Group { kind: Kind::Common, path: &["createaddition", "general"], comment: &["General Settings"] },
     Group { kind: Kind::Common, path: &["createaddition", "electric_motor"], comment: &["Electric Motor"] },
@@ -951,4 +973,10 @@ pub(crate) static GROUPS: &[Group] = &[
     Group { kind: Kind::Server, path: &["createaddition", "kinetics"], comment: &["Parameters and abilities of its kinetic mechanisms"] },
     Group { kind: Kind::Server, path: &["createaddition", "kinetics", "stressValues"], comment: &["Fine tune the kinetic stats of individual components"] },
     Group { kind: Kind::Server, path: &["createaddition", "kinetics", "stressValues", "impact"], comment: &["[in Stress Units]", "Configure the individual stress impact of mechanical blocks. Note that this cost is doubled for every speed increase it receives."] },
+    Group { kind: Kind::Server, path: &["loconautics"], comment: &["Create: Loconautics"] },
+    Group { kind: Kind::Server, path: &["loconautics", "foundation"], comment: &[] },
+    Group { kind: Kind::Server, path: &["loconautics", "train"], comment: &[] },
+    Group { kind: Kind::Server, path: &["loconautics", "train", "dynamics"], comment: &[] },
+    Group { kind: Kind::Server, path: &["loconautics", "track"], comment: &[] },
+    Group { kind: Kind::Server, path: &["loconautics", "track", "derailment"], comment: &[] },
 ];

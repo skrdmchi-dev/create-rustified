@@ -1,17 +1,18 @@
 //! Create: Loconautics by Lycoris (code and data MIT, pictures and models All Rights Reserved: the game reads
 //! them from the original file), after version 0.1.6BETA, commit 2335037. So far the grates,
-//! the bolted casings and the transmission.
+//! the bolted casings, the transmission and carriages that roll on the rails (no drive yet).
 
 pub(crate) mod joined;
 mod palette;
 pub(crate) mod sprites;
 pub(crate) mod picker;
+pub(crate) mod train;
 pub(crate) mod transmission;
 
 use mod_api::{BlockPart, InteractionResult, Registrar, ServerHost, SoundSource};
 use rapier3d_f64::glamx::IVec3;
 
-pub(super) const ADDON: super::Addon = super::Addon { id: "loconautics", namespace: "loconautics" };
+pub(crate) const ADDON: super::Addon = super::Addon { id: "loconautics", namespace: "loconautics" };
 
 /// `ColorOrder.ORDER`
 const DYES: [&str; 16] = [
@@ -75,6 +76,7 @@ fn filled(casing: &str, held: &str, axis: usize) -> Option<String> {
 
 pub(super) fn register(r: &mut dyn Registrar) {
     transmission::register(r);
+    train::register();
     picker::register(r);
     for i in 0..COLORS {
         let id = format!("{}_casing", bolted_name(i));

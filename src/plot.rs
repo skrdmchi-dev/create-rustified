@@ -112,6 +112,12 @@ pub fn slot_of(base: IVec3) -> (i32, i32) {
     ((base.x - X0).div_euclid(SLOT), (base.z - Z0).div_euclid(SLOT))
 }
 
+/// Does a body, loaded or not, still have these hidden blocks?
+pub fn is_taken(dim: &str, base: IVec3) -> bool {
+    let (x, z) = slot_of(base);
+    OCCUPANCY.lock().unwrap_or_else(|e| e.into_inner()).taken.contains(&(dim.to_string(), x, z))
+}
+
 /// Участок с началом `base` занят (тело загружено из сохранения, сделанного до учёта).
 pub fn mark(dim: &str, base: IVec3) {
     let (x, z) = slot_of(base);

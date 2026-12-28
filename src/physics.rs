@@ -338,6 +338,8 @@ pub struct Scene {
     ropes: HashMap<u64, Rope>,
     /// Тела, которые сборщик выравнивает по сетке мира: неподвижная точка и шарнир с моторами.
     aligns: HashMap<u64, (RigidBodyHandle, ImpulseJointHandle)>,
+    /// Loconautics' carriages on their rail.
+    rails: HashMap<u64, (RigidBodyHandle, ImpulseJointHandle)>,
     /// Удары за последний шаг.
     hooks: ImpactHooks,
     /// Forces of the bodies a Contraption Diagram looks at, since [`Scene::take_forces`].
@@ -534,6 +536,7 @@ impl Scene {
             ignore_cells: HashSet::new(),
             ropes: HashMap::new(),
             aligns: HashMap::new(),
+            rails: HashMap::new(),
             hooks: ImpactHooks::default(),
             forces: HashMap::new(),
         }
@@ -872,8 +875,39 @@ impl Scene {
         }
     }
 
+    /// `RailGlue.glueBody`, `RIGID`: the body slides along `basis`' X through `point` and nowhere else; its own point
+    /// `anchor` is held there, its rotation at `turn`.
+    pub(crate) fn rail_hold(&mut self, id: u64, point: DVec3, basis: DQuat, anchor: DVec3, turn: DQuat) {
+        let Some(handle) = self.bodies.get(&id).map(|b| b.handle) else { return };
+        let frame = Pose::from_parts(point, basis);
+        let local = Pose::from_parts(anchor, turn.inverse() * basis);
+        if let Some((fixed, joint)) = self.rails.get(&id) {
+            if let Some(rb) = self.world.bodies.get_mut(*fixed) {
+                rb.set_position(frame, false);
+            }
+            if let Some(j) = self.world.impulse_joints.get_mut(*joint, false) {
+                j.data.set_local_frame2(local);
+            }
+            return;
+        }
+        let fixed = self.world.insert_body(RigidBodyBuilder::fixed().pose(frame).build());
+        let axes = JointAxesMask::LIN_Y | JointAxesMask::LIN_Z | JointAxesMask::ANG_X | JointAxesMask::ANG_Y | JointAxesMask::ANG_Z;
+        let mut joint = GenericJoint::new(axes);
+        joint.set_local_frame2(local);
+        let joint = self.world.insert_impulse_joint(fixed, handle, joint);
+        self.rails.insert(id, (fixed, joint));
+    }
+
+    pub(crate) fn rail_release(&mut self, id: u64) {
+        if let Some((fixed, joint)) = self.rails.remove(&id) {
+            self.world.remove_impulse_joint(joint);
+            self.world.remove_body_with_colliders(fixed, true);
+        }
+    }
+
     pub fn remove_body(&mut self, id: u64) -> Option<Body> {
         self.stop_align(id);
+        self.rail_release(id);
         let dead: Vec<u64> = self.hinges.iter().filter(|(_, h)| h.child == id || h.parent == Some(id)).map(|(k, _)| *k).collect();
         for k in dead {
             self.remove_hinge(k);
@@ -2030,7 +2064,12 @@ impl Scene {
 
     /// Шаг с `pre` перед каждым подшагом (силы, зависящие от позы: вода и лава). Сила,
     /// посчитанная раз в тик по позе начала тика, раскачивала плот на воде без конца.
-    pub fn step_with(&mut self, dt: f64, substeps: u32, mut pre: impl FnMut(&mut Scene, f64)) -> Vec<u64> {
+    pub fn step_with(&mut self, dt: f64, substeps: u32, pre: impl FnMut(&mut Scene, f64)) -> Vec<u64> {
+        self.step_around(dt, substeps, pre, |_, _| {})
+    }
+
+    /// The same, with `post` after each substep.
+    pub fn step_around(&mut self, dt: f64, substeps: u32, mut pre: impl FnMut(&mut Scene, f64), mut post: impl FnMut(&mut Scene, f64)) -> Vec<u64> {
         self.tick += 1;
         let mut n = substeps.max(1);
         // Voxel/voxel CCD can miss two opposing thin features when their
@@ -2060,6 +2099,7 @@ impl Scene {
             pre(self, sub);
             self.world.integration_parameters.dt = sub;
             self.world.step_with_events(&self.hooks, &());
+            post(self, sub);
         }
         for joint in std::mem::take(&mut self.holds) {
             self.world.remove_impulse_joint(joint);

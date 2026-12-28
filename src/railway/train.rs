@@ -15,7 +15,7 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 mod rail_contact_tests;
 mod arrival;
 pub(crate) mod commands;
-mod assemble;
+pub(super) mod assemble;
 pub(crate) mod controls;
 pub(crate) mod cells;
 pub(crate) mod hud;
@@ -1587,6 +1587,11 @@ fn update_stations(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
             if berths.get(&stop).is_none_or(|o| (!b.present, b.distance) < (!o.present, o.distance)) {
                 berths.insert(stop, b);
             }
+        }
+    }
+    for (stop, b) in crate::addons::loconautics::train::berths(dim) {
+        if ids.contains(&stop) && berths.get(&stop).is_none_or(|o| !o.present) {
+            berths.insert(stop, b);
         }
     }
     for b in berths.values_mut().filter(|b| b.present) {

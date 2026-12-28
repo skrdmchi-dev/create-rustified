@@ -1421,7 +1421,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     let before: HashMap<u64, BodyPose> = world.scene.body_ids().into_iter().filter_map(|id| world.scene.pose(id).map(|p| (id, p))).collect();
 
     let ts = std::time::Instant::now();
-    let fell = railway::train::move_tick(host,level,dim,world, |host,scene| scene.step_with(DT, SUBSTEPS, |scene, dt| {
+    let fell = railway::train::move_tick(host,level,dim,world, |host,scene| scene.step_around(DT, SUBSTEPS, |scene, dt| {
         for id in scene.body_ids() {
             scene.apply_fluids(id, dt, |p| {
                 let cell = p.floor().as_ivec3();
@@ -1446,7 +1446,8 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         spring::physics_substep(scene, dim, dt);
         docking::physics_substep(scene, dim, dt);
         simulated::endsea::physics_substep(scene, dim, dt);
-    }));
+        addons::loconautics::train::before(scene, dim, dt);
+    }, |scene, dt| addons::loconautics::train::after(scene, dim, dt)));
     prof("physics (rapier)", ts);
     for id in fell {
         remove_visuals(host, dim, world, id);
@@ -3020,6 +3021,9 @@ fn sync_players(host: &mut dyn ServerHost, dim: &str, level: LevelRef, world: &L
                 let states = |c: IVec3| sub.visuals.iter().find(|v| v.local == c).map(|v| v.state);
                 railway::train::visual::send(host,p,dim,*id,train,None,sub.clip,&states);
             }
+            if sub.train.is_none() {
+                addons::loconautics::train::show(host, p, dim, *id, world.tick, !s.poses.contains_key(id));
+            }
 
             let k = pose_key(&pose);
             let moved = s.poses.get(id).is_none_or(|old| {
@@ -4390,6 +4394,7 @@ impl Hooks for Mod {
 
     fn level_save(&self,host:&mut dyn ServerHost,e:&mut mod_api::LevelSaveEvent<'_>){
        railway::train::journal::level_save(host,e.dimension);
+       addons::loconautics::train::save();
        railway::train::transfer::level_saved(e.dimension);
     }
 
@@ -4927,6 +4932,7 @@ impl Hooks for Mod {
         stockticker::server_tick(host, event.level);
         // Физические сборщики: собрать или разобрать.
         assembler::run(host, &mut st);
+        addons::loconautics::train::run(host, &mut st, event.level);
         addons::falling_trees::tick(host, &mut st, event.level);
         prof("create ui/assembly", t);
         let t = std::time::Instant::now();
@@ -5311,7 +5317,7 @@ impl Hooks for Mod {
         let sub = lits.get(1).map(String::as_str).unwrap_or("");
         let mut st = state();
         let reply = match sub {
-            "trains" => railway::train::inspect(&dim),
+            "trains" => railway::train::inspect(&dim) + &addons::loconautics::train::inspect(&dim),
             "rails" => {
                 let Some(CommandArgumentValue::BlockPos(at))=arg("at") else {return Flow::Cancel};
                 railway::network::inspect(&dim,*at)
@@ -5472,6 +5478,9 @@ impl Hooks for Mod {
         simulated::clear_server();
         filters::clear_server();
         addons::loconautics::transmission::clear();
+        // The last save of the levels comes after this.
+        addons::loconautics::train::save();
+        addons::loconautics::train::clear();
         chainconv::clear_server();
         spring::clear_server();
         docking::clear_server();

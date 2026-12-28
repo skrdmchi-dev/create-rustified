@@ -216,6 +216,8 @@ pub(super) fn refresh(h: &dyn ClientHost, p: IVec3, c: &Compound, t: i64, st: &s
 enum Button {
     New,
     Assemble,
+    /// `AssemblyScreenMixin`
+    Sable,
     Disassemble,
     DropSchedule,
     Cancel,
@@ -228,6 +230,10 @@ impl Button {
             Self::New => [84., 65., 26., 18.],
             Self::Disassemble => [94., 65., 26., 18.],
             Self::DropSchedule => [73., 65., 18., 18.],
+            // Loconautics moves both for its own button.
+            Self::Assemble if loose() => [104., 154., 26., 18.],
+            Self::Cancel if loose() => [83., 154., 18., 18.],
+            Self::Sable => [54., 154., 26., 18.],
             Self::Assemble => [94., 154., 26., 18.],
             Self::Cancel => [73., 154., 18., 18.],
             Self::Done => [167., 103., 18., 18.],
@@ -246,7 +252,8 @@ impl Button {
                     && v.shown.as_ref().is_some_and(|s| s.leaving == 0 && s.berth.present && s.berth.can_disassemble)
             }
             Self::DropSchedule => v.shown.as_ref().is_some_and(|s| s.berth.schedule.is_some()),
-            Self::Assemble => v.rail == AssemblyRail::Straight && bogeys > 0,
+            Self::Sable => v.rail == AssemblyRail::Straight && bogeys > 0 && cfg::LOCO_SABLE_TRAINS.get(),
+            Self::Assemble => v.rail == AssemblyRail::Straight && bogeys > 0 && (!loose() || cfg::LOCO_CREATE_TRAINS.get()),
             _ => true,
         }
     }
@@ -257,6 +264,7 @@ impl Button {
             Self::Assemble => Some(4),
             Self::Disassemble => Some(5),
             Self::DropSchedule => Some(7),
+            Self::Sable => Some(9),
             _ => None,
         }
     }
@@ -266,6 +274,7 @@ impl Button {
             Self::Disassemble => ("create:gui/schedule_2", [39., 239., 24., 16.]),
             Self::Assemble => ("create:gui/schedule_2", [64., 239., 24., 16.]),
             Self::DropSchedule => ("create:gui/icons", [192., 48., 16., 16.]),
+            Self::Sable => ("loconautics:gui/widget/sable_button", [0., 0., 24., 16.]),
             Self::Cancel => ("create:gui/icons", [128., 160., 16., 16.]),
             Self::Done => ("create:gui/icons", [0., 16., 16., 16.]),
             Self::Close => ("create:gui/icons", [64., 0., 16., 16.]),
@@ -298,6 +307,9 @@ impl Button {
                 Some(false) => &["station.remove_schedule"],
                 None => &[],
             },
+            Self::Sable if !cfg::LOCO_SABLE_TRAINS.get() => &["Assemble as Sable Train", "loconautics.station.disabled_by_config"],
+            Self::Sable => &["Assemble as Sable Train"],
+            Self::Assemble if loose() && !cfg::LOCO_CREATE_TRAINS.get() => &["station.assemble_train", "loconautics.station.disabled_by_config"],
             Self::Assemble => &["station.assemble_train"],
             Self::Cancel => &["station.cancel"],
             Self::Close | Self::Done => &["station.close"],
@@ -342,8 +354,14 @@ impl Button {
         hover
     }
 }
+/// Loconautics is there and offers its own kind of train.
+fn loose() -> bool {
+    crate::addons::loconautics::ADDON.on()
+}
 fn buttons(v: &View) -> &'static [Button] {
-    if v.assembling {
+    if v.assembling && loose() {
+        &[Button::Sable, Button::Cancel, Button::Assemble, Button::Close]
+    } else if v.assembling {
         &[Button::Assemble, Button::Cancel, Button::Close]
     } else if v.shown.is_some() {
         &[Button::Disassemble, Button::DropSchedule, Button::Done]
@@ -610,7 +628,12 @@ fn wrapped(d: &mut dyn DrawContext, text: &str, at: [f32; 2], width: f32, color:
     rows.len()
 }
 fn tr(h: &dyn ClientHost, key: &str, args: &[String]) -> String {
-    let key = format!("create.{key}");
+    let key = match key {
+        // Not translated in the original either.
+        k if k.contains(' ') => return k.to_owned(),
+        k if k.starts_with("loconautics.") => k.to_owned(),
+        k => format!("create.{k}"),
+    };
     let text = h.translate(&key).unwrap_or(key);
     args.iter().enumerate().fold(text, |t, (i, a)| {
         t.replace(&format!("%{}$s", i + 1), a).replacen("%s", a, 1)
@@ -1000,10 +1023,13 @@ mod assembly_controls_tests {
     fn assembly_confirm_is_disabled_until_a_real_bogey_and_closing_does_not_cancel() {
         let mut v = view(AssemblyRail::Straight);
         v.assembling = true;
-        assert_eq!(clicked(&v, 0, 106., 163.), None);
+        assert_eq!(clicked(&v, 0, 116., 163.), None);
         assert_eq!(Button::Assemble.tips(&v)[0], "station.assemble_train");
-        assert_eq!(clicked(&v, 1, 106., 163.).and_then(Button::op), Some(4));
-        assert_eq!(clicked(&v, 1, 76., 163.).and_then(Button::op), Some(2));
+        assert_eq!(clicked(&v, 1, 116., 163.).and_then(Button::op), Some(4));
+        assert_eq!(clicked(&v, 1, 90., 163.).and_then(Button::op), Some(2));
+        // Loconautics' own button is the first in the row.
+        assert_eq!(clicked(&v, 0, 66., 163.), None);
+        assert_eq!(clicked(&v, 1, 66., 163.).and_then(Button::op), Some(9));
         assert_eq!(clicked(&v, 1, 172., 163.), Some(Button::Close));
         assert!(Button::Close.op().is_none());
     }

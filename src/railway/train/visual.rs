@@ -199,6 +199,28 @@ pub(crate) fn send(
         },
     );
 }
+/// The bogeys of a Loconautics carriage: cell, direction on the body and size. `travel` is what it rolled, `speed` per tick.
+pub(crate) fn send_loose(h: &mut dyn ServerHost, p: PlayerRef, dim: &str, body: u64, train: u128, bogeys: &[(IVec3, DVec3, bool)], travel: f64, speed: f64) {
+    let Some(tok) = PACKET.get() else { return };
+    let bogeys = bogeys.iter().map(|&(c, f, large)| {
+        let r = if large { 12.5 / 16. } else { 6.5 / 16. };
+        BogeyVisual {
+            x: c.x,
+            y: c.y,
+            z: c.z,
+            fx: f.x,
+            fy: f.y,
+            fz: f.z,
+            travel_deg: (-travel / r).to_degrees().rem_euclid(360.) as f32,
+            delta_deg: (-speed / r).to_degrees() as f32,
+            large,
+        }
+    }).collect();
+    let m = TrainVisual {
+        dim: dim.into(), body: body as i64, bogeys, driver: None, cut: None, derailed: false, train: train as i64, car: 0, stalled: false, spacing: 0.,
+    };
+    let _ = tok.send(h, p, &m);
+}
 /// `Train.carriageSpacing`: from the middle of the last bogey of carriage `i` to that of the next one.
 fn spacing_behind(t: &Train, i: usize) -> f32 {
     let last: usize = t.cars[..=i].iter().map(|c| c.axles.len()).sum();

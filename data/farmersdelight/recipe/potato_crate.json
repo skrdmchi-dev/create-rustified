@@ -5,7 +5,7 @@
       "mod": "farmersdelight"
     },
     {
-      "type": "farmersdelight:vanilla_crates_enabled"
+      "type": "physblock:vanilla_crates_enabled"
     }
   ],
   "type": "minecraft:crafting_shaped",
