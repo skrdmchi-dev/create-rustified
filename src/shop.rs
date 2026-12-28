@@ -644,7 +644,7 @@ impl BlockEntityPart for Cloth {
             if !block {
                 draw.rotate_about([0., 1., 0.], -angle, [0.; 3]);
             }
-            beltinv::draw_stack(h, draw, s, block, 1, 0, crate::client::seen_center(p), beltinv::Surface::Shown);
+            beltinv::draw_stack(h, draw, s, block, 1, 0, crate::client::drawn_center(p), beltinv::Surface::Shown);
             draw.pop();
         }
         draw.pop();

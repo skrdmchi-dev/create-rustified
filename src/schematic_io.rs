@@ -261,7 +261,8 @@ fn decode_root(bytes: &[u8]) -> Option<(Template, Tag)> {
     if ps.is_empty() || ps.len() > 8192 {
         return None;
     }
-    let palette = ps.iter().map(state).collect::<Option<Vec<_>>>()?;
+    let mut palette = ps.iter().map(state).collect::<Option<Vec<_>>>()?;
+    let from_file = palette.len();
     let Tag::List(bs) = root.get("blocks")? else {
         return None;
     };
@@ -276,16 +277,22 @@ fn decode_root(bytes: &[u8]) -> Option<(Template, Tag)> {
         let i = int(b.get("state"))?;
         if p.iter().zip(size).any(|(&n, max)| n < 0 || n >= max)
             || i < 0
-            || i as usize >= palette.len()
+            || i as usize >= from_file
             || !visited.insert(p)
         {
             return None;
         }
+        let mut i = i as usize;
         if let Some(Tag::Compound(c)) = b.get("nbt") {
-            let id = crate::kinetics::block_of(&palette[i as usize]);
-            data.insert(p, crate::schematic_data::native(id, c.clone()));
+            data.insert(p, crate::schematic_data::native(crate::kinetics::block_of(&palette[i]), c.clone()));
+            if let Some(s) = crate::schematic_data::mode_state(&palette[i], int(c.get(&"ScrollValue".into()))) {
+                i = palette.iter().position(|o| *o == s).unwrap_or_else(|| {
+                    palette.push(s);
+                    palette.len() - 1
+                });
+            }
         }
-        blocks.push((p, i as usize));
+        blocks.push((p, i));
     }
     let version = int(root.get("DataVersion")).unwrap_or(3955);
     let glue = crate::schematic_data::read_glue(&root);
@@ -319,9 +326,13 @@ pub fn encode(t: &Template) -> Option<Vec<u8>> {
         .iter()
         .map(|&(p, i)| {
             let (pos, state) = (("pos", list_xyz(p)), ("state", Tag::Int(i as i32)));
-            match (t.data.get(&p), t.palette.get(i)) {
+            let mode = t.palette.get(i).and_then(|s| crate::schematic_data::mode_number(s));
+            match (t.data.get(&p).cloned().or(mode.map(|_| Compound::new())), t.palette.get(i)) {
                 (Some(c), Some(s)) => {
-                    let c = crate::schematic_data::original(crate::kinetics::block_of(s), c.clone());
+                    let mut c = crate::schematic_data::original(crate::kinetics::block_of(s), c);
+                    if let Some(n) = mode {
+                        c.insert("ScrollValue".into(), Tag::Int(n));
+                    }
                     Tag::compound([pos, state, ("nbt", Tag::Compound(c))])
                 }
                 _ => Tag::compound([pos, state]),

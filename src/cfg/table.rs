@@ -904,6 +904,8 @@ pub(crate) static SPECS: &[Spec] = &[
     Spec { kind: Kind::Server, path: &["loconautics", "track", "derailment", "bufferStopSpeed"], ty: Type::Float(2.0, 0.0, 100.0), comment: &["A Carriage reaching a track end slower than this, in blocks per second, stops at the end like a Create Train. Faster, it runs off."] },
     Spec { kind: Kind::Common, path: &["farmersDelight", "enableVanillaCropCrates"], ty: Type::Bool(true), comment: &["If enabled, storage crates (3x3) for vanilla crops (similar to Quark and Thermal Cultivation) will become craftable."] },
     Spec { kind: Kind::Common, path: &["farmersDelight", "cuttingBoardFortuneBonus"], ty: Type::Float(0.1, 0.0, 1.0), comment: &["How much (in decimal percentage) should each level of Fortune increase the odds of obtaining rare results on the Cutting Board? Set to 0.0 to disable."] },
+    Spec { kind: Kind::Common, path: &["addons", "createdeco"], ty: Type::Bool(true), comment: &["Create Deco, by talrey"] },
+    Spec { kind: Kind::Common, path: &["addons", "dndecor"], ty: Type::Bool(true), comment: &["Create: Design n' Decor, by BBB"] },
 ];
 
 pub(crate) static GROUPS: &[Group] = &[

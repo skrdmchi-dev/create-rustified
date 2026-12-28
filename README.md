@@ -60,6 +60,8 @@ An addon is a native Horizon mod that depends on this one; its internal id is st
 | **Create Simulated, Aeronautics and Offroad** by The Simulated Team / The Creators of Aeronautics | Flying and driving: the original blocks and their behaviour | MIT (code) |
 | **[Create Crafts & Additions](https://github.com/mrh0/createaddition)** by MRH | Electricity: wires, motor, alternator, rolling mill (still growing), with its pictures and models | MIT |
 | **[Farmer's Delight](https://github.com/vectorwing/FarmersDelight)** by vectorwing | Farming and cooking: foods, crops, knives, cutting board, stove, cooking pot (still growing), with its pictures, models and sounds | MIT |
+| **[Create Deco](https://github.com/talrey/CreateDeco)** by talrey | Decoration: coloured bricks and metal items (still growing), with its pictures | CC0 1.0 |
+| **[Create: Design n' Decor](https://github.com/DrMango14/Create-Design-n-Decor)** by BBB | Decoration: nine more stones in all of Create's cuts, dark metal, stone metal, tiles (still growing) | Code MIT, art from the original file |
 | **[Just Enough Items](https://github.com/mezz/JustEnoughItems)** by mezz, ported to Horizon by ckris Gamer / Hark | The item list and the recipe pages | MIT |
 | **[Falling Trees](https://github.com/PhillXD/Falling-Trees)** by Phillip | Trees that fall when they are cut | MIT |
 | **[Sable](https://github.com/ryanhcode/sable)** by RyanHCode | Parts of the block physics | MIT with attribution |

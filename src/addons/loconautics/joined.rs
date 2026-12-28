@@ -34,7 +34,7 @@ pub(crate) fn register(event: &mut mod_api::RegisterFaceSpritePickersEvent<'_>) 
 }
 
 /// The tile `n` of an 8 by 8 sheet whose four pictures start at `first`.
-fn tile(first: u32, n: usize) -> SpritePick {
+pub(in crate::addons) fn tile(first: u32, n: usize) -> SpritePick {
     let (x, y) = (n % 8, n / 8);
     let (u, v) = ((x % 4) as f32 / 4.0, (y % 4) as f32 / 4.0);
     SpritePick::Sprite { sprite: first + (y / 4 * 2 + x / 4) as u32, uv: [u, v, u + 0.25, v + 0.25] }
@@ -42,19 +42,19 @@ fn tile(first: u32, n: usize) -> SpritePick {
 
 /// `CTContext`
 #[derive(Clone, Copy, Default)]
-struct Context {
-    up: bool,
-    down: bool,
-    left: bool,
-    right: bool,
-    tl: bool,
-    tr: bool,
-    bl: bool,
-    br: bool,
+pub(in crate::addons) struct Context {
+    pub up: bool,
+    pub down: bool,
+    pub left: bool,
+    pub right: bool,
+    pub tl: bool,
+    pub tr: bool,
+    pub bl: bool,
+    pub br: bool,
 }
 
 /// `buildContext`: what `joins` says of the places around, by the ways right and up on the sheet.
-fn context(side: IVec3, flip_h: bool, flip_v: bool, joins: impl Fn(IVec3) -> bool) -> Context {
+pub(in crate::addons) fn context(side: IVec3, flip_h: bool, flip_v: bool, joins: impl Fn(IVec3) -> bool) -> Context {
     let mut v = if side.y == 0 { IVec3::Y } else { IVec3::NEG_Z };
     let mut h = if side.x != 0 { IVec3::Z } else { IVec3::NEG_X };
     if side.max_element() > 0 {
@@ -79,7 +79,7 @@ fn context(side: IVec3, flip_h: bool, flip_v: bool, joins: impl Fn(IVec3) -> boo
 }
 
 /// `AllCTTypes.OMNIDIRECTIONAL`
-fn omni(c: Context) -> usize {
+pub(in crate::addons) fn omni(c: Context) -> usize {
     let n = |b: bool| i32::from(b);
     let (mut x, mut y) = (n(c.up) + 2 * n(c.down), n(c.left) + 2 * n(c.right));
     let borders = 4 - n(c.up) - n(c.down) - n(c.left) - n(c.right);

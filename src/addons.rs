@@ -10,6 +10,8 @@
 //! To add one: a line in [`ALL`], and at the end of `cfg/table.rs` a value in `VALUES` and a line in `SPECS`.
 
 pub(crate) mod crafts;
+pub(crate) mod deco;
+pub(crate) mod dndecor;
 pub(crate) mod falling_trees;
 pub(crate) mod farmers;
 pub(crate) mod loconautics;
@@ -25,10 +27,12 @@ pub(crate) struct Addon {
     pub namespace: &'static str,
 }
 
-pub(crate) const ALL: &[Addon] = &[crafts::ADDON, falling_trees::ADDON, farmers::ADDON, loconautics::ADDON, crate::viewer::ADDON];
+pub(crate) const ALL: &[Addon] = &[crafts::ADDON, deco::ADDON, dndecor::ADDON, falling_trees::ADDON, farmers::ADDON, loconautics::ADDON, crate::viewer::ADDON];
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     crafts::register(r);
+    dndecor::register(r);
+    deco::register(r);
     farmers::register(r);
     loconautics::register(r);
 }

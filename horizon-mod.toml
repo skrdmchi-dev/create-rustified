@@ -12,7 +12,7 @@ capabilities = ["registries"]
 # Блоки Create, Create Simulated и Create Aeronautics (их модели и текстуры — из jar-файлов ниже,
 # в мод они не копируются).
 # NeoForge-compatible block maps: fire, oxidation, waxing.
-namespaces = ["create", "create_jei", "simulated", "aeronautics", "offroad", "createaddition", "fallingtrees", "farmersdelight", "loconautics", "neoforge"]
+namespaces = ["create", "create_jei", "simulated", "aeronautics", "offroad", "createaddition", "fallingtrees", "farmersdelight", "loconautics", "createdeco", "dndecor", "neoforge"]
 
 # Optional native bridge; the machine mod remains playable without JEI.
 [dependencies]
@@ -30,6 +30,15 @@ target = "horizon_client::game::Game::pick"
 fingerprint = "ba1ef82ccb0b5159899de9b39a2daa5899ecf7d4be0fbf0f9ec487a68caf50ac"
 kind = "OVERWRITE"
 helper = "src/mixins/pick.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
+
+# Клиент: чужому моду, который спрашивает цель прицела (Jade и другие подсказки), — блок тела на участке.
+[[native.mixin]]
+id = "guest_target"
+target = "horizon_client::game::pick_entity::Game::crosshair_target"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/guest_target.rs"
 bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
 
 # Клиент: столкновения игрока с телами. Ваниль тел не видит; её ход за тик пересчитывается
@@ -375,6 +384,13 @@ version = "0.1.5BETA"
 sha512 = "53d4a921b5dad147f49d81dfea06f523aafbc92b41da34f4772b5ca95df469261715eb9659cc1b44499164c0fff2486cabde67fbe6968468826caaaa141dbe67"
 url = "https://cdn.modrinth.com/data/VeDZqxHa/versions/dG5XuXq7/loconautics-0.1.5BETA.jar"
 take = ["assets/loconautics"]
+
+[[jar]]
+id = "dndecor"
+version = "2.2b"
+sha512 = "d888553c8a254c3654f8da2ae2cae0bb642594546c71988739c93bf6b18668145e0ce5b1c20ae0544b9b6019f17e4da944bd5bc17e4c6b73e7f1374cfa2c9db9"
+url = "https://cdn.modrinth.com/data/x49wilh8/versions/uQsIRky8/Design-n-Decor-1.21.1-2.2b.jar"
+take = ["assets/dndecor"]
 
 # Read the original engine selection/outline boxes for arm connection points.
 [[native.mixin]]

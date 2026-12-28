@@ -151,6 +151,29 @@ pub(crate) fn turned(mut c: Compound, p: Placement) -> Compound {
     c
 }
 
+/// Modes that are a property of our block are a number (`ScrollValue`) in the block entity of the original:
+/// the place in the enum, or the range itself for a chassis. `None`: nothing to change.
+pub(crate) fn mode_state(state: &str, scroll: Option<i32>) -> Option<String> {
+    let set = crate::bearing::mode_set(block_of(state))?;
+    if prop(state, set.prop).is_some() {
+        return None;
+    }
+    let n = usize::try_from(scroll?).ok()?;
+    let (value, _) = set.values.get(if set.prop == "range" { n.checked_sub(1)? } else { n })?;
+    Some(match state.strip_suffix(']') {
+        Some(s) => format!("{s},{}={value}]", set.prop),
+        None => format!("{state}[{}={value}]", set.prop),
+    })
+}
+
+/// The way back, for the original mod.
+pub(crate) fn mode_number(state: &str) -> Option<i32> {
+    let set = crate::bearing::mode_set(block_of(state))?;
+    let mode = prop(state, set.prop)?;
+    let n = set.values.iter().position(|v| v.0 == mode)? as i32;
+    Some(if set.prop == "range" { n + 1 } else { n })
+}
+
 /// Adds the original's names, so the original mod can read a file of ours.
 pub(crate) fn original(id: &str, mut c: Compound) -> Compound {
     if is_copycat(id) {
@@ -184,6 +207,10 @@ pub(crate) fn safe(h: &dyn Host, id: &str, c: &Compound) -> Option<Compound> {
     const WHOLE: [&str; 14] = [
         "ScrollValue", COPYCAT, BRACKET, FREQ, TIRE, STRENGTH, "Window", "front_text", "back_text", "is_waxed", "patterns", "base_color", "PbLastTrainName", "PbTrainPostbox",
     ];
+    // Settings of the Simulated blocks in `create:safe_nbt`.
+    const SIMULATED: [&str; 18] = [
+        "Keys", "typedEntry", "ScrollValue1", "ScrollValue2", "ScrollValueTowards", "high_signal", "low_signal", "LaserColor", "Rainbow", "Opacity", "DelayTicks", "MinRange", "MaxRange", "Name", "TextColor", "Glow", "Waxed", "Width",
+    ];
     const FILTERS: [&str; 5] = ["Filter", "FilterItem", "PbFilter", "PbDetectorFilter", "PbSmartPipeFilter"];
     const INNER: [&str; 7] = ["Instructions", "FilterAmount", "UpTo", "Max", "Mode", "Casing", "Points"];
     let ghost = |t: &Tag| match t {
@@ -203,7 +230,9 @@ pub(crate) fn safe(h: &dyn Host, id: &str, c: &Compound) -> Option<Compound> {
         } else if name == "Material" && !is_copycat(id) {
             // Water wheels and steering wheels.
             out.insert(k.clone(), v.clone());
-        } else if name == "State" && id == "create:analog_lever" {
+        } else if id.starts_with("simulated:") && SIMULATED.contains(&name.as_str()) {
+            out.insert(k.clone(), v.clone());
+        } else if name == "State" && matches!(id, "create:analog_lever" | "simulated:throttle_lever") {
             out.insert(k.clone(), v.clone());
         } else if let (true, Tag::Compound(inner)) = (name.starts_with("Pb"), v) {
             let mut keep: Compound = inner
@@ -295,7 +324,7 @@ pub(crate) fn placed_glue(b: &GlueBox, p: Placement) -> Option<GlueBox> {
 
 /// `ItemRequirement.of(state, blockEntity)`: the items and how many of each; nothing for a block that
 /// costs nothing, `None` for one the cannon cannot print.
-pub(crate) fn cost(h: &dyn Host, state: &str, item: Option<String>, data: Option<&Compound>) -> Option<Vec<(String, u32)>> {
+pub(crate) fn cost(state: &str, item: Option<String>, data: Option<&Compound>) -> Option<Vec<(String, u32)>> {
     let id = block_of(state);
     let (space, name) = id.split_once(':')?;
     let one = |s: &str| vec![(s.to_owned(), 1)];
@@ -318,6 +347,17 @@ pub(crate) fn cost(h: &dyn Host, state: &str, item: Option<String>, data: Option
         ("create", "elevator_contact") => one("create:redstone_contact"),
         ("create", "small_bogey" | "large_bogey") => one("create:railway_casing"),
         ("create", n) if n.ends_with("nixie_tube") => one("create:nixie_tube"),
+        // `BlankSailBlockItem.registerBlocks`: the white sail is the item of every colour.
+        ("create", n) if n.ends_with("_sail") => one("create:white_sail"),
+        // `SymmetricSailBlock.getRequiredItems`
+        ("simulated", n) if n.ends_with("_symmetric_sail") => one("simulated:white_symmetric_sail"),
+        // `BacktankBlock.getRequiredItems`: worn and placed are one item.
+        ("create", "copper_backtank" | "netherite_backtank") => one(id),
+        // Loconautics' casings are Create's encased blocks.
+        ("loconautics", n) if n.ends_with("_encased_shaft") => one("create:shaft"),
+        ("loconautics", n) if n.ends_with("_encased_large_cogwheel") => one("create:large_cogwheel"),
+        ("loconautics", n) if n.ends_with("_encased_cogwheel") => one("create:cogwheel"),
+        ("loconautics", n) if n.ends_with("_encased_fluid_pipe") => one("create:fluid_pipe"),
         ("create", "lectern_controller") => vec![("minecraft:lectern".into(), 1), ("create:linked_controller".into(), 1)],
         ("create", "blaze_burner") => one(if prop(state, "blaze") == Some("none") { "create:empty_blaze_burner" } else { "create:blaze_burner" }),
         ("create", "cart_assembler") => {
@@ -364,7 +404,6 @@ pub(crate) fn cost(h: &dyn Host, state: &str, item: Option<String>, data: Option
             None => rows.push((s, n)),
         }
     }
-    let _ = h;
     Some(rows)
 }
 
@@ -431,6 +470,55 @@ pub(crate) fn settled(state: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A block without an item of its own is left out of the print, so each one needs a rule in `cost`.
+    #[test]
+    fn blocks_without_an_item_have_a_price() {
+        // Without one in the original too: parts of something bigger, or made by the game itself.
+        const NONE: [&str; 14] = [
+            "create:copycat_bars", "create:copycat_base", "create:lit_blaze_burner", "create:mechanical_piston_head",
+            "create:minecart_anchor", "create:powered_shaft", "create:pulley_magnet", "create:rope", "create:steam_whistle_extension",
+            "create:water_wheel_structure", "simulated:merging_glue", "simulated:paired_docking_connector", "simulated:spring",
+            "simulated:swivel_bearing_link_block",
+        ];
+        // Planted with their seeds, which are items for that block.
+        const SEEDS: [&str; 2] = ["farmersdelight:cabbages", "farmersdelight:onions"];
+        let mut lost = vec![];
+        let mut seen = 0;
+        for space in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/data")).unwrap().flatten() {
+            let Ok(files) = std::fs::read_dir(space.path().join("horizon/block")) else { continue };
+            for f in files.flatten() {
+                let text = std::fs::read_to_string(f.path()).unwrap().replace("\": ", "\":");
+                let id = format!("{}:{}", space.file_name().to_string_lossy(), f.path().file_stem().unwrap().to_string_lossy());
+                if !text.contains("\"item\":false") || id.starts_with("physblock:") {
+                    continue;
+                }
+                seen += 1;
+                if cost(&id, None, None).is_none() && !NONE.contains(&id.as_str()) && !SEEDS.contains(&id.as_str()) {
+                    lost.push(id);
+                }
+            }
+        }
+        assert!(seen > 100, "only {seen} blocks read");
+        assert!(lost.is_empty(), "the cannon would leave out {lost:?}");
+        let one = |s: &str| Some(vec![(s.to_owned(), 1)]);
+        assert_eq!(cost("create:orange_sail[facing=up,waterlogged=false]", None, None), one("create:white_sail"));
+        assert_eq!(cost("simulated:black_symmetric_sail[axis=x]", None, None), one("simulated:white_symmetric_sail"));
+        assert_eq!(cost("create:sail_frame[facing=up]", Some("create:sail_frame".into()), None), one("create:sail_frame"));
+    }
+    #[test]
+    fn the_typewriter_keeps_its_keys() {
+        use mod_api::testing::FakeHost;
+        let h = FakeHost::new();
+        let id = "simulated:linked_typewriter";
+        let key = compound([("GLFWKey", Tag::Int(87)), ("FirstItem", compound([("id", text("minecraft:red_wool")), ("count", Tag::Int(1))]))]);
+        let c = Compound::from_iter([("Keys".into(), Tag::List([key].into_iter().collect())), ("Powered".into(), Tag::Byte(1))]);
+        let out = safe(&h, id, &native(id, c.clone())).unwrap();
+        assert_eq!(get(&out, "Keys"), get(&c, "Keys"));
+        assert_eq!(out.len(), 1);
+        assert!(safe(&h, "minecraft:chest", &c).is_none());
+        let lever = Compound::from_iter([("State".into(), Tag::Int(7))]);
+        assert!(safe(&h, "simulated:throttle_lever", &lever).is_some());
+    }
     #[test]
     fn original_settings_are_translated_and_back() {
         let material = Tag::compound([("Name", text("minecraft:oak_log")), ("Properties", Tag::compound([("axis", text("x"))]))]);
@@ -448,6 +536,20 @@ mod tests {
         let mut only = Compound::new();
         only.insert(FREQ.into(), get(&n, FREQ).unwrap().clone());
         assert_eq!(get(&original("create:redstone_link", only), "FrequencyLast"), get(&c, "FrequencyLast"));
+    }
+    #[test]
+    fn modes_of_the_original_become_properties_and_back() {
+        for (state, n, want) in [
+            ("create:mechanical_bearing[facing=north]", 2, "create:mechanical_bearing[facing=north,mode=never_place]"),
+            ("create:rope_pulley[axis=x]", 1, "create:rope_pulley[axis=x,mode=place_returned]"),
+            ("create:linear_chassis", 3, "create:linear_chassis[range=3]"),
+        ] {
+            assert_eq!(mode_state(state, Some(n)).as_deref(), Some(want));
+            assert_eq!(mode_number(want), Some(n));
+            assert_eq!(mode_state(want, Some(0)), None);
+        }
+        assert_eq!(mode_state("create:mechanical_bearing[facing=north]", Some(9)), None);
+        assert_eq!(mode_state("simulated:torsion_spring[facing=west]", Some(27)), None);
     }
     #[test]
     fn a_belt_is_laid_from_its_last_end() {

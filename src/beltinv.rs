@@ -1262,7 +1262,7 @@ fn draw_on_belt<S>(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDra
         }
         draw.translate([0.0, 0.125, 0.0]);
     }
-    let at = crate::client::seen_center(seg) + base.as_dvec3() - 0.5;
+    let at = crate::client::drawn_center(seg) + base.as_dvec3() - 0.5;
     draw_stack(host, draw, stack, block, count, it.angle, at, Surface::Belt);
     draw.pop();
 }

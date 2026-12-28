@@ -183,14 +183,47 @@ impl Bodies<'_> {
         Some((at.to_array(), (p.rotation.inverse() * c.rotation).to_array()))
     }
 
+    /// Подвести `child` к `parent`: точка участка `at` должна прийти в точку участка `to`, а поворот
+    /// `child` в сетке `parent` стать `turn`. За этот тик проходится доля `share` остатка пути;
+    /// тела при этом не сталкиваются друг с другом. Звать каждый тик.
+    pub fn draw_together(&mut self, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4], share: f64) -> bool {
+        let scene = &mut self.world.scene;
+        let (Some(c), Some(p)) = (scene.pose(child), scene.pose(parent)) else { return false };
+        let base = |id: u64| self.world.subs.get(&id).and_then(|s| s.plot).map(|b| b.as_dvec3());
+        let (Some(own), Some(home)) = (base(child), base(parent)) else { return false };
+        let point = DVec3::from_array(at) - own;
+        let now = p.to_local(c.to_world(point));
+        let spin = p.rotation.inverse() * c.rotation;
+        let turn = rapier3d_f64::glamx::DQuat::from_array(turn);
+        if share >= 1.0 {
+            return scene.hold(Some(parent), child, DVec3::from_array(to) - home, point, turn.normalize());
+        }
+        scene.hold(Some(parent), child, now.lerp(DVec3::from_array(to) - home, share), point, spin.slerp(turn, share).normalize())
+    }
+
+    /// То же с местом в мире: точка участка `at` идёт в точку мира `to`, `turn` — поворот тела в мире.
+    /// Пока тело так держат, ни силы, ни касания его не сдвинут, а с блоками мира оно не сталкивается.
+    pub fn moor(&mut self, body: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4], share: f64) -> bool {
+        let (Some(pose), Some(base)) = (self.world.scene.pose(body), self.base(body)) else { return false };
+        let point = DVec3::from_array(at) - base;
+        let turn = rapier3d_f64::glamx::DQuat::from_array(turn);
+        // Готовая сцепка от положения тела не зависит: иначе она никогда не уснула бы.
+        let (goal, turn) = if share >= 1.0 {
+            (DVec3::from_array(to), turn.normalize())
+        } else {
+            (pose.to_world(point).lerp(DVec3::from_array(to), share), pose.rotation.slerp(turn, share).normalize())
+        };
+        self.world.scene.hold(None, body, goal, point, turn)
+    }
+
     /// Подвести `child` к `parent` за этот тик: точка участка `at` приходит в точку участка `to`, поворот
     /// `child` в сетке `parent` становится `turn`. Двигаются оба, по массам и моментам; друг с другом
     /// тела в это время не сталкиваются. Звать каждый тик.
-    pub fn draw_together(&mut self, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4]) -> bool {
+    pub fn pull_together(&mut self, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4]) -> bool {
         let base = |id: u64| self.world.subs.get(&id).and_then(|s| s.plot).map(|b| b.as_dvec3());
         let (Some(own), Some(home)) = (base(child), base(parent)) else { return false };
         let turn = rapier3d_f64::glamx::DQuat::from_array(turn).normalize();
-        self.world.scene.hold(parent, child, DVec3::from_array(to) - home, DVec3::from_array(at) - own, turn, TICK)
+        self.world.scene.pull(parent, child, DVec3::from_array(to) - home, DVec3::from_array(at) - own, turn, TICK)
     }
 
     fn docked(&self, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4]) -> Option<(DVec3, rapier3d_f64::glamx::DQuat)> {

@@ -475,7 +475,7 @@ impl BlockEntityPart for Station {
 // `DepotRenderer.renderItemsOf`.
             e.draw.push(); e.draw.translate([0.5,15./16.,0.5]);
             let block = crate::beltinv::item_is_3d(h, &s.item().id(h), s.item());
-            let at = crate::client::seen_center(IVec3::from_array(e.pos));
+            let at = crate::client::drawn_center(IVec3::from_array(e.pos));
             crate::beltinv::draw_stack(h, &mut *e.draw, &s, block, s.count(), 0, at, crate::beltinv::Surface::Depot(crate::beltinv::JavaRandom::new(0)));
             e.draw.pop();
         }

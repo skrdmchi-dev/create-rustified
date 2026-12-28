@@ -101,7 +101,7 @@ pub(crate) fn answer(event: &mut mod_api::SpriteSourceReadEvent<'_>) {
         let (w, h, first) = red;
         let new = colors.paint(first, color);
         if let Some(sheet) = sheet {
-            cut(&mut out, &sheet, *w, *h, new.as_ref().unwrap_or(first));
+            cut(&mut out, &format!("physblock:loconautics/{sheet}"), *w, *h, new.as_ref().unwrap_or(first));
         }
         if let (Some(rgba), Some(sprite)) = (new, whole.and_then(|w| id(&w))) {
             out.push(SpriteSourceOutput::Pixels { sprite, width: *w as u32, height: *h as u32, rgba });
@@ -135,19 +135,19 @@ pub(crate) fn answer(event: &mut mod_api::SpriteSourceReadEvent<'_>) {
     let plain = (format!("boltedcasing/{PLAIN}/casing_connected"), format!("bolted/{PLAIN}/casing"));
     for (from, to) in wraps.into_iter().chain([plain]) {
         if let Some((w, h, sheet)) = file(&from) {
-            cut(&mut out, &to, w, h, &sheet);
+            cut(&mut out, &format!("physblock:loconautics/{to}"), w, h, &sheet);
         }
     }
     event.output.extend(out);
 }
 
-/// The parts of a connected sheet as sprites `physblock:loconautics/<name>/<number>`.
-fn cut(out: &mut Vec<SpriteSourceOutput>, name: &str, w: usize, h: usize, sheet: &[u8]) {
+/// The parts of a connected sheet as sprites `<name>/<number>`.
+pub(in crate::addons) fn cut(out: &mut Vec<SpriteSourceOutput>, name: &str, w: usize, h: usize, sheet: &[u8]) {
     let (tw, th) = (w / GRID, h / GRID);
     for n in (0..GRID * GRID).filter(|_| tw > 0 && th > 0) {
         let (x, y) = (n % GRID * tw, n / GRID * th);
         let rgba: Vec<u8> = (y..y + th).flat_map(|row| sheet[(row * w + x) * 4..(row * w + x + tw) * 4].iter().copied()).collect();
-        if let Some(sprite) = id(&format!("physblock:loconautics/{name}/{n}")) {
+        if let Some(sprite) = id(&format!("{name}/{n}")) {
             out.push(SpriteSourceOutput::Pixels { sprite, width: tw as u32, height: th as u32, rgba });
         }
     }
@@ -165,7 +165,7 @@ mod tests {
             sheet[(y * 4 + x) * 4..][..4].copy_from_slice(&[1, 2, 3, 255]);
         }
         let mut out = vec![];
-        cut(&mut out, "grate/red/net", 4, 4, &sheet);
+        cut(&mut out, "physblock:loconautics/grate/red/net", 4, 4, &sheet);
         assert_eq!(out.len(), 4);
         let SpriteSourceOutput::Pixels { sprite, width: 2, height: 2, rgba } = &out[2] else { panic!("{out:?}") };
         assert_eq!(sprite.to_string(), "physblock:loconautics/grate/red/net/2");

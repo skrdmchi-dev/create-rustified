@@ -7,6 +7,8 @@
     "create:iron_sheet",
     "create:golden_sheet",
     "#c:plates/electrum",
-    "#c:plates/zinc"
+    "#c:plates/zinc",
+    "#c:plates/andesite_alloy",
+    "#c:plates/industrial_iron"
   ]
 }

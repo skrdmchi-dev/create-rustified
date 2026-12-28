@@ -39,11 +39,11 @@ pub(crate) fn register(out: &mut Vec<mod_api::Command>) {
 const CLIENT_USAGES: &[(&str, u8)] = &[
     ("dismissFabulousWarning", 0),
     ("util camera reset", 0),
-    ("util camera <multiplier:float>", 0),
-    ("util angle <players:players> yaw <degrees:float>", 2),
-    ("util angle <players:players> pitch <degrees:float>", 2),
+    ("util camera <multiplier:number>", 0),
+    ("util angle <players:players> yaw <degrees:number>", 2),
+    ("util angle <players:players> pitch <degrees:number>", 2),
     ("util angle <players:players> mode <mode:word>", 2),
-    ("util angle <players:players> mode <mode:word> <speed:float>", 2),
+    ("util angle <players:players> mode <mode:word> <speed:number>", 2),
 ];
 
 pub(crate) fn register_client(out: &mut Vec<mod_api::Command>) {

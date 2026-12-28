@@ -51,6 +51,7 @@ mod valuesettings;
 mod wrenchmenu;
 mod chassisrange;
 pub mod client;
+mod viewpoint;
 pub mod look;
 pub mod mobs;
 mod jei;
@@ -931,7 +932,9 @@ impl State {
         let mut data: HashMap<IVec3, mod_api::Compound> = HashMap::new();
         for &p in cells {
             let Some(state) = level.block_state(&*host, arr_i(p)) else { continue };
-            if !movable(&*host, state) {
+            // The physics assembler takes glued water and lava along (`SimAssemblyContraption`).
+            let liquid = one_body && is_fluid_block(&block_id(&*host, state));
+            if !liquid && !movable(&*host, state) {
                 continue;
             }
             let boxes = block_boxes(&*host, level, p);
@@ -1404,7 +1407,18 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         let Some(sub) = world.subs.get(&id) else { continue };
         let sails = sail_cells(&*host, sub);
         if !sails.is_empty() {
-            world.scene.apply_lift(id, &sails, DT, |p| air_pressure(p.y, top));
+            // `KinematicContraption`: a part on a bearing is a contraption of the structure that carries it,
+            // so its wings push that structure. `PropellerBearingContraptionEntityMixin`: a propeller has no
+            // wings at all. A swivel bearing holds a structure of its own.
+            let on = sub.bearing.map(|(p, _)| (p, bearing::block_at(&*host, level, p)));
+            let carrier = match &on {
+                Some((_, b)) if bigprops::is_bearing(b) => None,
+                Some((p, b)) if api::bearings::swivel(b).is_none() => Some(world.scene.hinge_parent(bearing::hinge_key(*p)).unwrap_or(id)),
+                _ => Some(id),
+            };
+            if let Some(carrier) = carrier {
+                world.scene.apply_lift_to(id, carrier, &sails, DT, |p| air_pressure(p.y, top));
+            }
         }
         let drags = drag_cells(&*host, sub);
         if !drags.is_empty() {
@@ -3652,7 +3666,7 @@ fn predict_use(host: &dyn ClientHost, hit: &client::AimHit) -> Option<i64> {
 impl Hooks for Mod {
     // Register the original Create sheets as runtime regions, not bundled images.
     fn register_texture_atlases(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterTextureAtlasesEvent<'_>) {
-        for id in ["physblock:create_ctm", "physblock:crafts_ctm"] {
+        for id in ["physblock:create_ctm", "physblock:crafts_ctm", "physblock:deco_ctm"] {
             let id = mod_api::Identifier::parse(id).expect("literal atlas ID");
             event.atlases.push(mod_api::TextureAtlasRegistration { atlas: id.clone(), definition: id });
         }
@@ -3660,14 +3674,17 @@ impl Hooks for Mod {
 
     fn register_sprite_sources(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterSpriteSourcesEvent<'_>) {
         event.sources.push(addons::loconautics::sprites::SOURCE.to_owned());
+        event.sources.push(addons::dndecor::SOURCE.to_owned());
     }
 
     fn register_face_sprite_pickers(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterFaceSpritePickersEvent<'_>) {
         addons::loconautics::joined::register(event);
+        addons::dndecor::register_pickers(event);
     }
 
     fn sprite_source_read(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::SpriteSourceReadEvent<'_>) {
         addons::loconautics::sprites::answer(event);
+        addons::dndecor::answer(event);
     }
 
     fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
@@ -3846,6 +3863,7 @@ impl Hooks for Mod {
         cfg::ui::tick(host);
         look::tick();
         client::zoom_tick();
+        viewpoint::tick(&*host);
         commands::client_tick(host);
         kinetics::client_tick();
         steering::client_tick(&*host);
@@ -4079,11 +4097,13 @@ impl Hooks for Mod {
     }
 
     fn player_turn(&self, host: &dyn ClientHost, event: &mut mod_api::PlayerTurnEvent) -> Flow {
-        if simulated::staff::turn(host, event.xo, event.yo) || assembler::client::turn(host, event.yo) || api::hold::turn(host, event.xo, event.yo) { Flow::Cancel } else { Flow::Continue }
+        if simulated::staff::turn(host, event.xo, event.yo) || assembler::client::turn(host, event.yo) || api::hold::turn(host, event.xo, event.yo) { return Flow::Cancel; }
+        viewpoint::turn(event.xo, event.yo);
+        Flow::Continue
     }
 
     fn mouse_scrolling(&self, host: &mut dyn ClientHost, e: &mut mod_api::MouseScrollingEvent) -> Flow {
-        if addons::loconautics::picker::world_scroll(host, e.scroll[1]) || simulated::staff::scroll(host, e.scroll[1]) || api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
+        if addons::loconautics::picker::world_scroll(host, e.scroll[1]) || simulated::staff::scroll(host, e.scroll[1]) || api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) || viewpoint::scroll(e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseScrolledPreEvent<'_>) -> Flow {
@@ -4186,6 +4206,20 @@ impl Hooks for Mod {
     /// `CameraDistanceModifier`: в поезде камера от третьего лица дальше.
     fn map_decorations(&self, host: &dyn ClientHost, event: &mut mod_api::MapDecorationsEvent<'_>) {
         railway::station_map::draw(host, event);
+    }
+
+    fn camera_type_cycle(&self, host: &mut dyn ClientHost, e: &mut mod_api::CameraTypeCycleEvent<'_>) {
+        viewpoint::cycle(host, e.previous, e.next);
+    }
+
+    fn camera_pose(&self, host: &dyn ClientHost, e: &mut mod_api::CameraPoseEvent<'_>) {
+        viewpoint::pose(host, f64::from(e.partial), &mut e.position, &mut e.yaw, &mut e.pitch);
+    }
+
+    fn camera_roll(&self, _: &dyn ClientHost, e: &mut mod_api::CameraRollEvent) {
+        if let Some(roll) = viewpoint::roll(f64::from(e.partial)) {
+            e.roll += roll;
+        }
     }
 
     fn camera_distance(&self, _host: &dyn ClientHost, e: &mut mod_api::CameraDistanceEvent<'_>) {

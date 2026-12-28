@@ -441,7 +441,7 @@ mod tests {
         let (dim, at) = plot_to_world([chest[0] as f64 + 0.5, chest[1] as f64 + 0.5, chest[2] as f64 + 0.5]).unwrap();
         assert_eq!((dim.as_str(), at), ("t", DVec3::new(101.5, 64.5, 1.5)));
         assert_eq!(plot_to_world([1.0, 64.0, 1.0]), None);
-        clear_reach();
+        publish_reach("t", vec![]);
     }
 }
 

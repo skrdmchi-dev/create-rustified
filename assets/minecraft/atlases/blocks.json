@@ -788,6 +788,9 @@
     },
     {
       "type": "physblock:loconautics_colors"
+    },
+    {
+      "type": "physblock:dndecor_sheets"
     }
   ]
 }

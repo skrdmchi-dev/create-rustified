@@ -721,7 +721,7 @@ pub(crate) fn preferred_facing(shaft_toward: &impl Fn(IVec3) -> bool) -> Option<
 
 /// Блоки, которые крутит и снимает ключ (`IWrenchable` в Create).
 fn wrenchable(block: &str) -> bool {
-    if crate::girders::is_girder(block) || block==crate::rose_lamp::ID || crate::api::wrench::allowed(block) || kinetics::casing(block).is_some() { return true; }
+    if crate::girders::is_girder(block) || crate::decor::ladder(block) || block==crate::rose_lamp::ID || crate::api::wrench::allowed(block) || kinetics::casing(block).is_some() { return true; }
     crate::railway::operations::is_device(block) || matches!(block,crate::railway::ID | crate::railway::station::ID|"create:small_bogey"|"create:large_bogey") || crate::sliding_doors::is_door(block) || crate::valve::is_handle(block) || crate::nixie::is_nixie(block) || matches!(
         block,
         "create:framed_glass_trapdoor" | "create:train_trapdoor" | "create:railway_casing"

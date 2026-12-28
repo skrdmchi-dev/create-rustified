@@ -1187,7 +1187,7 @@ fn lid(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: [i32; 
         } else {
             (if upright { 180 } else { 0 }, crate::beltinv::JavaRandom::new(0))
         };
-        let at = crate::client::seen_center(IVec3::from_array(pos));
+        let at = crate::client::drawn_center(IVec3::from_array(pos));
         crate::beltinv::draw_stack(host, draw, stack, block, *n, angle, at, crate::beltinv::Surface::Depot(random));
         draw.pop();
     }

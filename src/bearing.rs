@@ -76,6 +76,9 @@ struct Bear {
     /// Скорость на валу собранного механизма прошлым тиком и крутился ли он уже (после загрузки
     /// мира сеть считается не сразу, и ноль ещё не значит, что вал остановили).
     ran: HashMap<(String, IVec3), (f64, bool)>,
+    /// `MechanicalBearingBlockEntity.angle`: where the shaft has turned the structure to (radians around
+    /// the facing), and which structure. The hinge follows it, so a push from outside never adds up.
+    aim: HashMap<(String, IVec3), (u64, f64)>,
     /// Last real downward travel of the same assembled pulley body.
     pulley_offset: HashMap<(String, IVec3), (u64, f64)>,
 }
@@ -114,7 +117,7 @@ pub(crate) fn start(dim: &str, pos: IVec3) {
 }
 
 /// Ключ шарнира подшипника в клетке `pos`.
-fn hinge_key(pos: IVec3) -> u64 {
+pub(crate) fn hinge_key(pos: IVec3) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     ("bearing", pos.x, pos.y, pos.z).hash(&mut h);
     h.finish()
@@ -315,7 +318,7 @@ fn machine_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Option<(IVec3, Ma
     Some((kinetics::unit(axis) * dir, mach))
 }
 
-fn block_at(host: &dyn Host, level: LevelRef, p: IVec3) -> String {
+pub(crate) fn block_at(host: &dyn Host, level: LevelRef, p: IVec3) -> String {
     level.block_state(host, arr_i(p)).map(|b| block_id(host, b)).unwrap_or_default()
 }
 
@@ -420,6 +423,18 @@ fn limits(mach: Mach, x: IVec3) -> [f64; 2] {
         Mach::Gantry => [-x.z as f64, x.y as f64],
         _ => [0.0, x.y as f64],
     }
+}
+
+/// One tick of a shaft turning at `turn` rad/s: the new angle to be at, and the speed that brings a
+/// structure now at `angle` there. A structure held far off by something solid starts again from where it is.
+fn follow(aim: f64, angle: f64, turn: f64) -> (f64, f64) {
+    const TICK: f64 = 0.05;
+    let to = wrap(aim + turn * TICK);
+    let off = wrap(to - angle);
+    if off.abs() > 1.0 + (turn * TICK).abs() {
+        return (wrap(angle + turn * TICK), turn);
+    }
+    (to, off / TICK)
 }
 
 /// `MechanicalBearingBlockEntity.isNearInitialAngle`
@@ -1053,7 +1068,18 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             // Угловая скорость вокруг положительного конца оси подшипника, как у вала.
             let sign = f.x + f.y + f.z;
             let rpm = if windmill { rpm } else { crate::sequencer::limit_angle(dim, bp, rpm) };
-            world.scene.set_hinge_speed(hk, rpm * std::f64::consts::TAU / 60.0 * sign as f64);
+            let turn = rpm * std::f64::consts::TAU / 60.0 * sign as f64;
+            let speed = if windmill {
+                turn
+            } else {
+                with(|b| {
+                    let aim = b.aim.entry(key.clone()).or_insert((child, angle));
+                    let (to, speed) = follow(if aim.0 == child { aim.1 } else { angle }, angle, turn);
+                    *aim = (child, to);
+                    speed
+                })
+            };
+            world.scene.set_hinge_speed(hk, speed);
             continue;
         }
         // Остановка (`MechanicalBearingBlockEntity.disassemble`): мельница — в исходное
@@ -1114,7 +1140,11 @@ fn add_joint(world: &mut LevelWorld, mach: Mach, key: u64, parent: Option<u64>, 
     } else {
         // Подшипник аддона может наклонять ось: точка наклона — внутри его клетки.
         let k = if mach == Mach::Addon { crate::api::bearings::PIVOT } else { 0.5 };
-        world.scene.add_hinge(key, parent, child, here + fv * k, start.as_dvec3() + 0.5 - fv * (1.0 - k), fv)
+        let done = world.scene.add_hinge(key, parent, child, here + fv * k, start.as_dvec3() + 0.5 - fv * (1.0 - k), fv);
+        if mach == Mach::Swivel {
+            world.scene.hinge_apart(key);
+        }
+        done
     }
 }
 
@@ -2405,4 +2435,26 @@ fn pulley_milestone_is_actual_downward_crossing_of_same_body() {
     assert!(!pulley_crossed(Some((3, 200.0)), 3, 200.1));
     assert!(!pulley_crossed(Some((3, 200.01)), 3, 199.99));
     assert!(!pulley_crossed(Some((2, 199.99)), 3, 200.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rudder turned out and back many times against the wind ends where it began.
+    #[test]
+    fn a_pushed_bearing_does_not_drift() {
+        let (mut aim, mut angle) = (0.0f64, 0.0f64);
+        let step = 9f64.to_radians() / 0.05;
+        for _ in 0..50 {
+            for turn in [step, step, step, 0.0, 0.0, -step, -step, -step, 0.0] {
+                let (to, speed) = follow(aim, angle, turn);
+                aim = to;
+                // The wind takes a tenth of every move and pushes a little on top.
+                angle += speed * 0.05 * 0.9 - 0.002;
+            }
+        }
+        assert!(aim.abs() < 1e-9 && angle.abs() < 0.03, "{aim} {angle}");
+        assert_eq!(follow(0.0, 2.0, 0.0), (2.0, 0.0));
+    }
 }

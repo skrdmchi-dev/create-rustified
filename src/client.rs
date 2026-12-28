@@ -655,12 +655,19 @@ pub fn seen_center(p: IVec3) -> DVec3 {
     shown_point(c.to_array(), [0.0; 3]).map_or(c, |(at, _)| DVec3::from_array(at))
 }
 
+/// The middle of block `p` where the camera of the current drawing sees it: while the blocks of a
+/// structure are drawn, `host.camera()` is in the plot as well.
+pub fn drawn_center(p: IVec3) -> DVec3 {
+    if plot_camera().is_some() { p.as_dvec3() + 0.5 } else { seen_center(p) }
+}
+
 /// Сообщение для измерения `dim` относится к текущему уровню клиента.
 pub fn in_dim(dim: &str) -> bool {
     with(|st| st.dim.is_empty() || st.dim == dim)
 }
 
 pub fn clear() {
+    crate::viewpoint::clear();
     crate::look::clear();
     with(|st| {
         st.bodies.clear();
@@ -1699,6 +1706,23 @@ pub fn soften(body: u64, fast: bool) {
 /// The body whose seat the player sits on.
 pub(crate) fn seated_on() -> Option<u64> {
     with(|st| st.seat.and_then(|s| u64::try_from(s.body).ok()))
+}
+
+/// The contraption the player sits or stands on; not a train, which has its own view.
+pub(crate) fn standing_or_seated_on() -> Option<u64> {
+    let seat = seated_on();
+    with(|st| seat.or_else(|| st.riding.first().copied()).filter(|id| st.bodies.get(id).is_some_and(|b| !b.train)))
+}
+
+/// The middle of a contraption in its own cells, and half its longest way through.
+pub(crate) fn body_middle(id: u64) -> Option<(DVec3, f64)> {
+    with(|st| {
+        let b = st.bodies.get(&id)?;
+        let first = *b.outline.keys().next().or_else(|| b.shape.cells.keys().next())?;
+        let (lo, hi) = b.outline.keys().chain(b.shape.cells.keys()).fold((first, first), |(lo, hi), c| (lo.min(*c), hi.max(*c)));
+        let (lo, hi) = (lo.as_dvec3(), hi.as_dvec3() + 1.0);
+        Some(((lo + hi) * 0.5, (hi - lo).length() * 0.5))
+    })
 }
 
 /// `sable$getTrackingSubLevel`: is the player on any contraption.

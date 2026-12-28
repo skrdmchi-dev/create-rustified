@@ -390,7 +390,7 @@ impl BlockEntityPart for Depot {
                 }
                 (angle, random) = beltinv::depot_angle(host, &stack, slot - 1);
             }
-            beltinv::draw_stack(host, draw, &stack, block, *count as u32, angle, crate::client::seen_center(IVec3::from_array(e.pos)), beltinv::Surface::Depot(random));
+            beltinv::draw_stack(host, draw, &stack, block, *count as u32, angle, crate::client::drawn_center(IVec3::from_array(e.pos)), beltinv::Surface::Depot(random));
             draw.pop();
         }
     }

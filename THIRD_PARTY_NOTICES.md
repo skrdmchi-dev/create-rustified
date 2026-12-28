@@ -1282,6 +1282,12 @@ This repository includes audio from:
 https://github.com/PhillXD/Falling-Trees, commit `9d6e52f`. `src/addons/falling_trees.rs`, `src/addons/falling_trees/find.rs` and
 `data/fallingtrees/` are a port of its code and settings. MIT, Copyright (c) 2026 Phillip: `LICENSE-falling-trees.txt`.
 
+## Create Deco
+
+https://github.com/talrey/CreateDeco (branch 1.21-neo, `0863b77`) by talrey. `src/addons/deco.rs`, `data/createdeco/` and
+`assets/createdeco/` come from it, pictures included. CC0 1.0: `LICENSE-create-deco.txt`. Modrinth lists the mod as MIT;
+the line "All Rights Reserved" in its `gradle.properties` is the default of the mod template.
+
 ## Farmer's Delight
 
 https://github.com/vectorwing/FarmersDelight (branch 1.21, `44d06e4`). `src/addons/farmers.rs` and `src/addons/farmers/` are a
@@ -1318,6 +1324,13 @@ Create: Loconautics by Lycoris, versions 0.1.5BETA and 0.1.6BETA (commit `233503
 `src/addons/loconautics/` and `data/loconautics/` are a port of its code and data. MIT, Copyright (c) 2026 Lycoris:
 `LICENSE-loconautics.txt`. Its pictures, models, sounds and texts are All Rights Reserved and are not included:
 the game reads them from the original file, which the launcher fetches with the player's permission.
+
+## Create: Design n' Decor
+
+https://github.com/DrMango14/Create-Design-n-Decor (branch 1.21.1, `f022793`) by BBB (DrMangoTea, LopyLuna, Pepa).
+`src/addons/dndecor.rs` and `data/dndecor/` are a port of its code and data. MIT, Copyright (c) 2025 BBB:
+`LICENSE-design-n-decor.txt`. Its pictures, models and texts are All Rights Reserved and are not included: the game
+reads them from the original file on Modrinth, which the launcher fetches with the player's permission.
 
 ## Just Enough Items
 

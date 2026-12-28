@@ -115,7 +115,7 @@ fn step(host: &mut dyn ServerHost, b: &mut crate::api::bodies::Bodies<'_>, p: &m
     if let Some((from, spin)) = p.start {
         let (moved, turned) = progress(p.age);
         let goal = from.lerp(DVec3::from_array(to), moved);
-        b.draw_together(other, own, at, goal.to_array(), spin.slerp(p.turn, turned).to_array());
+        b.pull_together(other, own, at, goal.to_array(), spin.slerp(p.turn, turned).to_array());
     }
     if p.age <= DURATION as u32 + WAIT {
         return true;

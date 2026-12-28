@@ -94,7 +94,7 @@ fn glue_item(g: &create::GlueBox) -> &'static str {
     if g.honey { crate::honey::ID } else { crate::super_glue::ID }
 }
 fn cost(h: &dyn Host, name: &str, st: BlockState, data: Option<&Compound>) -> Option<Vec<(String, u32)>> {
-    schematic_data::cost(h, name, sch::mat(h, st).map(|s| s.item().id(h)), data)
+    schematic_data::cost(name, sch::mat(h, st).map(|s| s.item().id(h)), data)
 }
 /// What the storages beside the cannon hold of one item.
 fn stock(h: &mut dyn ServerHost, l: LevelRef, at: [i32; 3], id: &str) -> u32 {

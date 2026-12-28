@@ -84,7 +84,7 @@ fn is_create_diode(id: &str) -> bool {
 }
 
 fn is_metal_ladder(id: &str) -> bool {
-    matches!(id, "create:andesite_ladder" | "create:brass_ladder" | "create:copper_ladder")
+    crate::decor::ladder(id)
 }
 
 fn is_create_bell(id: &str) -> bool {

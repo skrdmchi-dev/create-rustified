@@ -1343,7 +1343,8 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
 /// `filterItemRenderDistance`: предмет в окошке фильтра рисуется только вблизи.
 pub(crate) fn filter_near(host: &dyn ClientHost, pos: [i32; 3]) -> bool {
     let far = cfg::FILTER_ITEM_RENDER_DISTANCE.get() as f64;
-    host.camera().is_none_or(|c| crate::client::seen_center(IVec3::from_array(pos)).distance_squared(DVec3::from_array(c.position)) <= far * far)
+    let center = crate::client::drawn_center(IVec3::from_array(pos));
+    host.camera().is_none_or(|c| center.distance_squared(DVec3::from_array(c.position)) <= far * far)
 }
 
 /// Количество в окошке фильтра (`getCountLabelForValueBox`).

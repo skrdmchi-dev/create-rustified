@@ -143,7 +143,7 @@ fn start(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3, play
             leave(host, l, &d, p);
         }
     }
-    uses(|m| m.insert(cell, Use { player: player.uuid(), at: pos.as_dvec3() + 0.5, pressed: Vec::new() }));
+    uses(|m| m.insert(cell, Use { player: player.uuid(), at: crate::plot::seen_center(pos), pressed: Vec::new() }));
     chime(host, dim, pos, "create:controller_put");
     say(host, level, pos, player, "start_controlling");
     true
@@ -328,7 +328,8 @@ pub(super) fn tick(t: &mut Ticked<'_>) {
     let cell = (t.dim.to_owned(), t.pos);
     let user = uses(|m| m.get(&cell).map(|u| u.player));
     if let Some(user) = user {
-        let at = probe(t.dim, t.pos, Want::Pose).map_or(t.pos.as_dvec3() + 0.5, |g| g.at);
+        // Not `probe`: that has no answer on the first tick, and the user would be let go as too far away.
+        let at = crate::plot::seen_center(t.pos);
         uses(|m| if let Some(u) = m.get_mut(&cell) {
             u.at = at;
         });
